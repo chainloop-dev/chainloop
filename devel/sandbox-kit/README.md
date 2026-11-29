@@ -99,9 +99,16 @@ sbx run --clone \
 ```
 
 Allow those hosts with `sbx policy allow network`. A custom CA goes in `CHAINLOOP_CONTROL_PLANE_API_CA` (and the
-`_ARTIFACT_CAS_` / `_PLATFORM_` equivalents), and the host must trust it too for the proxy to add the token. If
-it does not, or the control plane has no TLS, pass the real token with `-e CHAINLOOP_TOKEN=…` instead; it is
-then in the sandbox's environment.
+`_ARTIFACT_CAS_` / `_PLATFORM_` equivalents), and the host must trust it too for the proxy to add the token.
+
+**On Linux, run `sbx daemon restart` after trusting the CA.** The daemon reads the system's trusted CAs only
+when it starts; until it restarts, every call fails with `502 (Bad Gateway)`, and the cause,
+`certificate signed by unknown authority`, is only in `sbx daemon logs`. On macOS no restart is needed: the
+daemon checks the keychain on every connection.
+
+If the host cannot trust the CA, or the control plane has no TLS, pass the real token with
+`-e CHAINLOOP_TOKEN=…` instead; it is then in the sandbox's environment. Without TLS, also pass
+`-e CHAINLOOP_API_INSECURE=true`.
 
 ---
 
