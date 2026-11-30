@@ -77,7 +77,7 @@ For `add`, `push`, `status`, and `reset` with local state, the organization in t
 - Why: the local state records the organization where `init` made the run. A later command that uses a different organization fails with "workflow run not found". R-003 of issue-3063-attestation-repo-config puts the file before the saved default only, not before the organization of a run.
 - Rejected: the repository config before the local state (#3518). After `init --org`, the next commands then use the organization of the file, and they do not find the run.
 - Deciders: migmartri
-- Source: recorded directly, 2026-11-30, [#3861](https://github.com/chainloop-dev/chainloop/issues/3861). It keeps [#2823](https://github.com/chainloop-dev/chainloop/pull/2823) and corrects [#3518](https://github.com/chainloop-dev/chainloop/pull/3518), within R-003 and R-004 of [issue-3063-attestation-repo-config](../specs/issue-3063-attestation-repo-config.md).
+- Source: recorded directly, 2026-11-30, [#3862](https://github.com/chainloop-dev/chainloop/pull/3862), for [#3861](https://github.com/chainloop-dev/chainloop/issues/3861). It keeps [#2823](https://github.com/chainloop-dev/chainloop/pull/2823) and corrects [#3518](https://github.com/chainloop-dev/chainloop/pull/3518), within R-003 and R-004 of [issue-3063-attestation-repo-config](../specs/issue-3063-attestation-repo-config.md).
 - Code: verified: `resolveAttestationOrganization` in `app/cli/cmd/attestation.go`. The tests `TestAttestationOrganizationPrecedence` and `TestAttestationLocalStateOrganizationOverRepository` in `app/cli/cmd/attestation_test.go` show the order.
 
 Not shown: 6 smaller decisions of [issue-3063-attestation-repo-config](../specs/issue-3063-attestation-repo-config.md).
