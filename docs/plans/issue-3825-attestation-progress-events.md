@@ -335,13 +335,14 @@ Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-sec
 <details>
 <summary><strong>07 / 07 · Show the progress in workflow run describe (R-004)</strong></summary>
 
-`describe` calls `ListEvents` for each run. When the run state is initialized, it joins the contract materials of the run view with the latest material event for each `MaterialAttributes.name`. It adds the other materials as not in the contract. It groups the timeline by key, with durations. For a finished run, it prints the timeline after the attestation. An `Unimplemented` answer keeps the current output.
+`describe` calls `ListEvents` for each run. When the run state is initialized, it joins the contract materials of the run view with the latest material event for each `MaterialAttributes.name`. It adds the other materials as not in the contract. It groups the timeline by key, with durations. For a finished run, it prints the timeline after the attestation. Any error from `ListEvents` keeps the current output, and `describe` does not fail. `Unimplemented` gives a debug log, and other errors give a warning.
 
 | File | Change |
 |------|--------|
 | `app/cli/pkg/action/workflow_run_describe.go` | Call `ListEvents`, build the checklist and the steps. |
 | `app/cli/cmd/workflow_workflow_run_describe.go` | Print the materials, policies, and timeline. |
-| `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: failed then repeated add, material not in the contract, required material missing, expired run, `Unimplemented`. |
+| `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: failed then repeated add, material not in the contract, required material missing, expired run, `Unimplemented`, other error. |
+| `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` and `describe` get `Unimplemented`, and neither fails nor panics. |
 
 </details>
 

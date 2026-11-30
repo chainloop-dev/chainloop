@@ -78,7 +78,7 @@ For a run in progress, `chainloop workflow run describe` MUST show:
 - the policy results so far: passed, violated, and skipped
 - the timeline, with the events of one key grouped into one step with its duration
 
-It labels the material and policy data as reported progress. For a finished run, the materials and policy results come from the signed attestation, as today. The timeline shows as history.
+It labels the material and policy data as reported progress. For a finished run, the materials and policy results come from the signed attestation, as today. The timeline shows as history. When the control plane cannot return events, for example an older control plane, `describe` MUST show the run as today and MUST NOT fail.
 - Done when: a run with a failed `add` shows that material as missing, with the error, until a later `add` of it succeeds.
 
 ### R-005: Only safe data in automatic events
