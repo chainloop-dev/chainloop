@@ -84,7 +84,7 @@ It labels the material and policy data as reported progress. For a finished run,
 An automatic event MUST contain only names, types, statuses, counts, digests, timestamps, and the error text of a failed action. It also holds the material value that `attestation status` shows, cut to 256 characters. That is the text of a string material, and the reference or file name of other materials. It MUST NOT contain environment variables, annotations, commit data, file content, policy arguments, or raw policy input and output.
 
 ### R-006: The run closes its timeline
-The control plane MUST record the closing event of the attestation when it stores, cancels, or expires the run. The status is succeeded on store. On `attestation reset`, it is canceled for a cancellation and failed for a failure. It is failed on expiry. The CLI never records it. It writes the event in the same place as the change of run status. It MUST accept new events for a run only while the run is in progress.
+The control plane MUST record the closing event of the attestation when it stores, cancels, or expires the run. The status is succeeded on store, with the attestation digest and no message. On `attestation reset`, it is canceled for a cancellation and failed for a failure, with the reset reason as the message, cut to 1 KB. It is failed on expiry, with the message "expired". The CLI never records it. It writes the event in the same place as the change of run status. It MUST accept new events for a run only while the run is in progress.
 - Done when: the last event of each finished run agrees with the status of the run, also for an expired run.
 
 ### R-007: Retention
@@ -115,7 +115,7 @@ The control plane MUST reject an event that goes past a limit. The limits are 1,
 - an optional message
 - typed attributes for its type
 
-The key groups events into a step. `chainloop.attestation` runs from `init` to the end of the run. `chainloop.material.<name>` holds each `add` of one material. `chainloop.push` holds the push, with the names of the gates that block it. The policy results go in the event of the action that evaluates them. Material policies go in the material event. The start event holds the attestation policies of `init`. The push event holds all attestation policies of the run. The status describes the step, not the policy result. When the CLI adds a material that has a policy violation, the status is succeeded, and the attributes hold the policy counts. Automatic events that succeed have no message. The CLI and the UI build the text from the type and the attributes. The Appendix lists the events of a regular attestation.
+The key groups events into a step. `chainloop.attestation` runs from `init` to the end of the run. `chainloop.material.<name>` holds each `add` of one material. A failed `add` with no material name uses the key `chainloop.material`. `chainloop.push` holds the push. A blocked push has the names of the blocking policies, and the message `blocked by policy gates: <names>`. The policy results go in the event of the action that evaluates them. Material policies go in the material event. The start event holds the attestation policies of `init`. The push event holds all attestation policies of the run. The status describes the step, not the policy result. When the CLI adds a material that has a policy violation, the status is succeeded, and the attributes hold the policy counts. Automatic events that succeed have no message. The CLI and the UI build the text from the type and the attributes. The Appendix lists the events of a regular attestation.
 
 **CLI.** The attestation commands record events through the new write call of the attestation API. That API already holds the run-scoped authentication of the CI token. Each call is best effort (R-002). The CLI sends each event when the action happens. It does not batch events, so the receive time stays close to the action time. `chainloop workflow run describe` reads the run, its contract, and its events. It builds the list of provided and missing materials from the contract (the run view already returns it) and the material events. So the events are the only new data.
 
@@ -197,10 +197,23 @@ The run read API gets a new call for the events of a run (R-003). The run view c
   - Add the events to the run view: one call, but heavy polling.
 - Source: drafting
 
+### D-008: The limits of R-008 stay as proposed
+The limits are 1,000 events for each run, 64 characters for a custom key, and 1 KB for a message.
+- Why: this answers an open question of the spec review. A regular attestation records about 10 events, and a large one about 100. So 1,000 leaves space for custom events.
+- Alternatives considered:
+  - Higher limits: more storage for each run, and no known pipeline needs them.
+- Source: drafting
+
+### D-009: The error text of a failed `add` stays in the event
+The CLI keeps the error text as the message of the failed event, cut to 1 KB (R-008).
+- Why: this answers an open question of the spec review. The error text is the main help to debug a run. Some validation errors can quote a part of the file, and the 1 KB limit caps that.
+- Alternatives considered:
+  - A fixed error class with no detail: safer, but a user cannot see why the `add` failed.
+- Source: drafting
+
 ## Open Questions
 
-- [ ] **Do the limits of R-008 fit real pipelines?** Proposed: yes. A regular attestation records about 10 events, and a large one about 100, so 1,000 leaves space for custom events.
-- [ ] **Does the error text of a failed `add` stay in the event?** Proposed: yes, cut to 1 KB (R-008). It is the main help to debug a run. Some validation errors can quote a part of the file. The alternative is a fixed error class with no detail.
+None.
 
 ## Milestones
 
@@ -213,7 +226,7 @@ The run read API gets a new call for the events of a run (R-003). The run view c
 |------|------------|
 | A failed send leaves a gap, so `describe` shows a material as missing that is in the attestation state. | `describe` labels the data as reported progress. After the run is stored, the signed attestation is the source (D-003). |
 | Material values stay in events of runs that never finish. Today the control plane clears their state. | Values are cut to 256 characters and deleted after the retention period. Run viewers can already read the same values in stored attestations. |
-| The error text of a failed `add` quotes part of a file. | The 1 KB message limit. See Open Questions. |
+| The error text of a failed `add` quotes part of a file. | The 1 KB message limit (D-009). |
 | Event volume grows the database. | The limit for each run and the retention period. |
 | The start event comes at the end of `init`, so its time is a few seconds after the start of the run. | The run keeps its exact creation time. |
 | The push event shows the gate result, not the store result. A retry of the push records it again. A store that fails leaves a succeeded push event on a run in progress. | `describe` uses the latest push event. The closing event of the control plane shows the store (R-006). |

@@ -166,11 +166,11 @@ $ chainloop workflow run describe --id 7c1e...
 INF the attestation crafting process is in progress, it has not been received yet
 ```
 
-After. JSON output (`-o json`) gets an `events` list with the fields of the API message.
+After. JSON output (`-o json`) gets an `events` list with the fields of the API message. It also gets a `progress` object with the materials, the required counts, the attestation policy counts, and the steps.
 
 ```console
 $ chainloop workflow run describe --id 7c1e...
-│ State          │ initialized         │
+│ State          │ in progress         │
 │ Running for    │ 5m45s               │
 Materials (reported progress)                     1 of 2 required provided
   sbom         SBOM_CYCLONEDX_JSON  required  provided  2 passed   (1 failed add)
@@ -179,9 +179,9 @@ Materials (reported progress)                     1 of 2 required provided
   build-log    ARTIFACT             not in contract
 Policies (reported progress)   attestation: 2 passed
 Timeline
-  10:00:02  attestation   started              5m43s
+  10:00:02  attestation   started    5m43s
   10:02:21  sast-report   succeeded
-  10:03:10  sbom          failed     invalid CycloneDX document: missing bomFormat
+  10:03:10  sbom          failed     55s    invalid CycloneDX document: missing bomFormat
   10:04:05  sbom          succeeded
   10:05:30  build-log     succeeded
 ```
@@ -242,7 +242,7 @@ Add the calls and messages of the API snippet, without the custom type. Classify
 <details>
 <summary><strong>02 / 07 · Store events with the run, only while the run is in progress (R-006, R-008)</strong></summary>
 
-Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete. Follow the repository rule for indexes: `CREATE INDEX CONCURRENTLY` and `atlas:txmode none`. Add a use case with `Record(ctx, runID, event) error`, `List(ctx, runID, afterID)`, and `DeleteOlderThan(ctx, t, limit)`. `Record` locks the run row in a transaction. It rejects a run that is not initialized or that has 1,000 events, then inserts. So no event lands after the closing event. `List` finds the `afterID` event only inside the same run, and returns the oldest first. Run `make generate`, `make migration_sync`, and `wire ./...`.
+Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete. Follow the repository rule for indexes: `CREATE INDEX CONCURRENTLY` and `atlas:txmode none`. Add a use case with `Record(ctx, runID, event) (*WorkflowRunEvent, error)`, `List(ctx, runID, afterID)`, and `DeleteOlderThan(ctx, t, limit)`. `Record` locks the run row in a transaction. It rejects a run that is not initialized or that has 1,000 events, then inserts. Both rejections return a new biz `ErrFailedPrecondition`, which maps to the gRPC code `FailedPrecondition`. So no event lands after the closing event. `List` finds the `afterID` event only inside the same run, and returns the oldest first. Run `make generate`, `make migration_sync`, and `wire ./...`.
 
 | File | Change |
 |------|--------|
@@ -270,7 +270,8 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 | File | Change |
 |------|--------|
 | `app/controlplane/pkg/data/workflowrun.go` | Use a transaction in `MarkAsFinished` and `Expire`, and insert the event. |
-| `app/controlplane/pkg/data/workflowrun_integration_test.go` | Add a table test for the four rows, and a test that expiry skips a stored run. Change the existing test that expires a finished run, because expiry now skips it. |
+| `app/controlplane/pkg/data/workflowrunevent_integration_test.go` | Add a table test for the four rows, and a test that expiry skips a stored run. |
+| `app/controlplane/pkg/biz/attestationstate_integration_test.go` | Change the existing test that expires a finished run to use a run in progress, because expiry now skips a finished run. |
 
 </details>
 
@@ -292,14 +293,14 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 |------|--------|
 | `app/controlplane/internal/service/attestation.go` | Add `RecordEvent`. |
 | `app/controlplane/internal/service/workflowrun.go` | Add `ListEvents`. |
-| `app/controlplane/internal/service/attestation_test.go`, `workflowrun_test.go` | Add a table test for each row, and for a type that does not match its attributes. |
+| `app/controlplane/internal/service/workflowrunevent_integration_test.go` | Add an integration table test for each row, and for a type that does not match its attributes. For each row, check that `Store` and `View` give the same result. |
 
 </details>
 
 <details>
 <summary><strong>05 / 07 · Delete events after the retention period, in the run expiry job (R-007)</strong></summary>
 
-Add a retention duration to the attestations section of the config, with a default of 90 days. Give the expirer the run events use case of step 02. In the existing expiry loop, after it expires runs, call `DeleteOlderThan` in batches. Add the Helm value, regenerate the chart README, and bump the chart patch version.
+Add a retention duration to the attestations section of the config, with a default of 90 days. Give the expirer the run events use case of step 02. In the existing expiry loop, after it expires runs, call `DeleteOlderThan` in batches. Add the Helm value, add its row to the chart README by hand, and bump the chart patch version.
 
 | File | Change |
 |------|--------|
@@ -307,8 +308,10 @@ Add a retention duration to the attestations section of the config, with a defau
 | `app/controlplane/pkg/biz/workflowrun.go` | Add the use case to the expirer constructor, and delete old events in the sweep. |
 | `app/controlplane/pkg/data/workflowrunevent.go` | Add the batched delete. |
 | `app/controlplane/cmd/main.go`, `wire_gen.go`, `main_test.go` | Pass the retention to the expirer options, run `wire ./...`, add the field to the options mapping test. |
-| `deployment/chainloop/values.yaml`, `README.md`, `templates/controlplane/configmap.yaml`, `Chart.yaml` | Add the value and its `@param` line, regenerate the README, render the value, bump the patch version. |
+| `deployment/chainloop/values.yaml`, `README.md`, `templates/controlplane/configmap.yaml`, `Chart.yaml` | Add the value and its `@param` line, add the README row by hand (the repository has no README generator), render the value, bump the patch version. |
+| `app/controlplane/pkg/biz/mocks/WorkflowRunEventRepo.go`, `.mockery.yml` | Add the repository interface to mockery, and generate the mock. |
 | `app/controlplane/pkg/biz/workflowrun_test.go` | Add a test: only events older than the period go. |
+| `app/controlplane/pkg/biz/workflowrun_options_test.go` | Add a test of the retention default. |
 
 </details>
 
@@ -389,7 +392,6 @@ Not checked: the load of 1,000 events for each run on the largest installs. Also
 
 | Risk | Mitigation |
 |------|------------|
-| The spec has two open questions (the limits, and the error text in an event). M1 builds on their proposed answers. | Settle them in the spec PR before M1 starts. |
 | The run row lock in `Record` adds wait on a busy run. | One short transaction for each event, and at most 1,000 events for each run. |
 | One more call on each `add` slows the CI job. | The 2-second timeout, and the recorder turns off after "not supported". |
 | `describe` shows a material as missing after a lost event. | It labels the data as reported progress (spec D-003). |
