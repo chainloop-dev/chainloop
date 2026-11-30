@@ -20,11 +20,19 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
+	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
+	"github.com/rs/zerolog"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type WorkflowRunDescribeTestSuite struct {
@@ -153,6 +161,204 @@ func TestPBPolicyEvaluationsRefToAction(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, pbPolicyEvaluationsRefToAction(tc.in))
+		})
+	}
+}
+
+func materialRunEvent(at time.Time, name, status, message string) *RunEvent {
+	return &RunEvent{
+		CreatedAt: &at, Type: "material", Key: "chainloop.material." + name, Status: status, Message: message,
+		Material: &RunEventMaterial{Name: name, MaterialType: "SBOM_CYCLONEDX_JSON", Value: name + ".json"},
+	}
+}
+
+func TestBuildRunProgress(t *testing.T) {
+	start := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	now := start.Add(5*time.Minute + 45*time.Second)
+	contract := []*schemaapi.CraftingSchema_Material{
+		{Name: "sbom", Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
+		{Name: "image", Type: schemaapi.CraftingSchema_Material_CONTAINER_IMAGE},
+		{Name: "sast-report", Type: schemaapi.CraftingSchema_Material_SARIF, Optional: true},
+	}
+	started := &RunEvent{CreatedAt: &start, Type: "attestation", Key: "chainloop.attestation", Status: "started"}
+
+	testCases := []struct {
+		name   string
+		events []*RunEvent
+		// expected state of each material, by name
+		want             map[string]RunProgressMaterial
+		wantRequired     [2]int // provided, total
+		wantStepDuration map[string]time.Duration
+	}{
+		{
+			name: "failed add shows the material as missing with the error",
+			events: []*RunEvent{
+				started,
+				materialRunEvent(start.Add(3*time.Minute), "sbom", "failed", "invalid CycloneDX document"),
+			},
+			want: map[string]RunProgressMaterial{
+				"sbom":        {Required: true, InContract: true, Provided: false, FailedAdds: 1, Error: "invalid CycloneDX document"},
+				"image":       {Required: true, InContract: true},
+				"sast-report": {InContract: true},
+			},
+			wantRequired:     [2]int{0, 2},
+			wantStepDuration: map[string]time.Duration{"chainloop.attestation": 5*time.Minute + 45*time.Second},
+		},
+		{
+			name: "failed then repeated add shows the material as provided",
+			events: []*RunEvent{
+				started,
+				materialRunEvent(start.Add(3*time.Minute), "sbom", "failed", "invalid CycloneDX document"),
+				materialRunEvent(start.Add(4*time.Minute), "sbom", "succeeded", ""),
+			},
+			want: map[string]RunProgressMaterial{
+				"sbom":  {Required: true, InContract: true, Provided: true, FailedAdds: 1, Value: "sbom.json"},
+				"image": {Required: true, InContract: true},
+			},
+			wantRequired:     [2]int{1, 2},
+			wantStepDuration: map[string]time.Duration{"chainloop.material.sbom": time.Minute},
+		},
+		{
+			name: "material not in the contract",
+			events: []*RunEvent{
+				started,
+				materialRunEvent(start.Add(time.Minute), "build-log", "succeeded", ""),
+			},
+			want: map[string]RunProgressMaterial{
+				"build-log": {InContract: false, Provided: true, Value: "build-log.json"},
+				"sbom":      {Required: true, InContract: true},
+			},
+			wantRequired: [2]int{0, 2},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := buildRunProgress(contract, tc.events, now)
+
+			byName := make(map[string]*RunProgressMaterial)
+			for _, m := range got.Materials {
+				byName[m.Name] = m
+			}
+
+			for name, want := range tc.want {
+				m, ok := byName[name]
+				require.True(t, ok, "material %q", name)
+				assert.Equal(t, want.Required, m.Required, "required %q", name)
+				assert.Equal(t, want.InContract, m.InContract, "in contract %q", name)
+				assert.Equal(t, want.Provided, m.Provided, "provided %q", name)
+				assert.Equal(t, want.FailedAdds, m.FailedAdds, "failed adds %q", name)
+				assert.Equal(t, want.Error, m.Error, "error %q", name)
+				assert.Equal(t, want.Value, m.Value, "value %q", name)
+			}
+
+			assert.Equal(t, tc.wantRequired[0], got.RequiredProvided)
+			assert.Equal(t, tc.wantRequired[1], got.RequiredTotal)
+
+			for key, d := range tc.wantStepDuration {
+				var found bool
+				for _, s := range got.Steps {
+					if s.Key == key {
+						found = true
+						assert.Equal(t, d, s.Duration, "duration of %q", key)
+					}
+				}
+				assert.True(t, found, "step %q", key)
+			}
+		})
+	}
+}
+
+// fakeRunViewServer serves View for one run, and ListEvents with a configured answer
+type fakeRunViewServer struct {
+	pb.UnimplementedWorkflowRunServiceServer
+	status    pb.RunStatus
+	events    []*pb.WorkflowRunEvent
+	eventsErr error
+}
+
+func (f *fakeRunViewServer) View(context.Context, *pb.WorkflowRunServiceViewRequest) (*pb.WorkflowRunServiceViewResponse, error) {
+	return &pb.WorkflowRunServiceViewResponse{Result: &pb.WorkflowRunServiceViewResponse_Result{
+		WorkflowRun: &pb.WorkflowRunItem{
+			Id: testRunID, Status: f.status, CreatedAt: timestamppb.Now(),
+			ContractVersion: &pb.WorkflowContractVersionItem{
+				Contract: &pb.WorkflowContractVersionItem_V1{V1: &schemaapi.CraftingSchema{Materials: []*schemaapi.CraftingSchema_Material{
+					{Name: "sbom", Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
+				}}},
+			},
+		},
+	}}, nil
+}
+
+func (f *fakeRunViewServer) ListEvents(context.Context, *pb.WorkflowRunServiceListEventsRequest) (*pb.WorkflowRunServiceListEventsResponse, error) {
+	if f.eventsErr != nil {
+		return nil, f.eventsErr
+	}
+
+	return &pb.WorkflowRunServiceListEventsResponse{Events: f.events}, nil
+}
+
+func TestWorkflowRunDescribeEvents(t *testing.T) {
+	sbomFailed := &pb.WorkflowRunEvent{
+		Id: "1", CreatedAt: timestamppb.Now(), Source: pb.WorkflowRunEvent_SOURCE_CLI, Type: pb.WorkflowRunEvent_TYPE_MATERIAL,
+		Key: "chainloop.material.sbom", Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "invalid CycloneDX document",
+		Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: "sbom", InContract: true}},
+	}
+	expired := &pb.WorkflowRunEvent{
+		Id: "2", CreatedAt: timestamppb.Now(), Source: pb.WorkflowRunEvent_SOURCE_CONTROL_PLANE, Type: pb.WorkflowRunEvent_TYPE_ATTESTATION,
+		Key: "chainloop.attestation", Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "expired",
+	}
+
+	testCases := []struct {
+		name         string
+		server       *fakeRunViewServer
+		wantEvents   int
+		wantProgress bool
+	}{
+		{
+			name:         "run in progress",
+			server:       &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, events: []*pb.WorkflowRunEvent{sbomFailed}},
+			wantEvents:   1,
+			wantProgress: true,
+		},
+		{
+			name:       "expired run shows the timeline as history",
+			server:     &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_EXPIRED, events: []*pb.WorkflowRunEvent{sbomFailed, expired}},
+			wantEvents: 2,
+		},
+		{
+			name:   "run in progress with no events, as from an older CLI",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED},
+		},
+		{
+			name:   "older control plane",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, eventsErr: status.Error(codes.Unimplemented, "unknown method")},
+		},
+		{
+			name:   "other error",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, eventsErr: status.Error(codes.Internal, "boom")},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := newBufConn(t, func(s *grpc.Server) { pb.RegisterWorkflowRunServiceServer(s, tc.server) })
+
+			got, err := NewWorkflowRunDescribe(&ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()}).
+				Run(context.Background(), &WorkflowRunDescribeOpts{RunID: testRunID})
+			require.NoError(t, err, "describe never fails because of events")
+
+			assert.Len(t, got.Events, tc.wantEvents)
+			if !tc.wantProgress {
+				assert.Nil(t, got.Progress)
+				return
+			}
+
+			require.NotNil(t, got.Progress)
+			require.Len(t, got.Progress.Materials, 1)
+			sbom := got.Progress.Materials[0]
+			assert.False(t, sbom.Provided)
+			assert.Equal(t, "invalid CycloneDX document", sbom.Error)
 		})
 	}
 }

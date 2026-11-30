@@ -237,6 +237,10 @@ func (action *AttestationPush) Run(ctx context.Context, attestationID string, ru
 		return nil, fmt.Errorf("evaluating attestation policies: %w", err)
 	}
 
+	// Progress events are best effort, they never stop the push
+	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger)
+	_ = events.Record(ctx, policiesEvent(crafter.CraftingState.CraftingState, policies.EvalPhasePush))
+
 	// Update the status result with the definitive push-phase evaluation against the final statement
 	attestationStatus.PolicyEvaluations, attestationStatus.HasPolicyViolations = getPolicyEvaluations(crafter)
 

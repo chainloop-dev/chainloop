@@ -23,9 +23,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
+	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
 	attv1 "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/renderer/chainloop"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/verifier"
@@ -37,6 +39,8 @@ import (
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	sigdsee "github.com/sigstore/sigstore/pkg/signature/dsse"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type WorkflowRunDescribe struct {
@@ -48,6 +52,10 @@ type WorkflowRunItemFull struct {
 	Workflow    *WorkflowItem               `json:"workflow"`
 	Attestation *WorkflowRunAttestationItem `json:"attestation,omitempty"`
 	Verified    bool                        `json:"verified"`
+	// Progress events reported during the attestation. Unsigned, informational data.
+	Events []*RunEvent `json:"events,omitempty"`
+	// Progress of a run in progress, built from the contract and the events
+	Progress *RunProgress `json:"progress,omitempty"`
 }
 
 type WorkflowRunAttestationItem struct {
@@ -207,6 +215,12 @@ func (action *WorkflowRunDescribe) Run(ctx context.Context, opts *WorkflowRunDes
 
 	if wr.FinishedAt != nil {
 		item.WorkflowRun.FinishedAt = toTimePtr(wr.FinishedAt.AsTime())
+	}
+
+	// Progress events are optional: with no events, describe shows the run as before
+	item.Events = action.listRunEvents(ctx, wr.GetId())
+	if wr.GetStatus() == pb.RunStatus_RUN_STATUS_INITIALIZED && len(item.Events) > 0 {
+		item.Progress = buildRunProgress(runContractMaterials(wr.GetContractVersion()), item.Events, time.Now())
 	}
 
 	att := resp.GetResult().GetAttestation()
@@ -513,4 +527,281 @@ func loadCertificates(certPath string) ([]*x509.Certificate, error) {
 	}
 
 	return certs, nil
+}
+
+// RunEvent is a progress event of a run. It is unsigned, reported data, never part of the attestation.
+type RunEvent struct {
+	ID          string                     `json:"id"`
+	CreatedAt   *time.Time                 `json:"created_at,omitempty"`
+	Source      string                     `json:"source"`
+	Type        string                     `json:"type"`
+	Key         string                     `json:"key"`
+	Status      string                     `json:"status"`
+	Message     string                     `json:"message,omitempty"`
+	Attestation *RunEventAttestation       `json:"attestation,omitempty"`
+	Material    *RunEventMaterial          `json:"material,omitempty"`
+	Policies    *RunEventPoliciesAttribute `json:"policies,omitempty"`
+}
+
+type RunEventAttestation struct {
+	ContractName      string   `json:"contract_name,omitempty"`
+	ContractRevision  int32    `json:"contract_revision,omitempty"`
+	RunnerType        string   `json:"runner_type,omitempty"`
+	RemoteState       bool     `json:"remote_state,omitempty"`
+	CLIVersion        string   `json:"cli_version,omitempty"`
+	AttestationDigest string   `json:"attestation_digest,omitempty"`
+	BlockingPolicies  []string `json:"blocking_policies,omitempty"`
+}
+
+type RunEventMaterial struct {
+	Name             string               `json:"name"`
+	MaterialType     string               `json:"material_type,omitempty"`
+	Value            string               `json:"value,omitempty"`
+	Digest           string               `json:"digest,omitempty"`
+	InContract       bool                 `json:"in_contract"`
+	AddedByCollector bool                 `json:"added_by_collector,omitempty"`
+	Policies         *RunEventPolicyCount `json:"policies,omitempty"`
+}
+
+type RunEventPoliciesAttribute struct {
+	Phase    string               `json:"phase"`
+	Policies *RunEventPolicyCount `json:"policies,omitempty"`
+}
+
+type RunEventPolicyCount struct {
+	Evaluated        int32    `json:"evaluated"`
+	Passed           int32    `json:"passed"`
+	Violated         int32    `json:"violated"`
+	Skipped          int32    `json:"skipped"`
+	ViolatedPolicies []string `json:"violated_policies,omitempty"`
+}
+
+// RunProgress is the progress of a run in progress, built from the contract and the reported events
+type RunProgress struct {
+	Materials []*RunProgressMaterial `json:"materials"`
+	// Results of the attestation policies of the latest evaluation phase
+	AttestationPolicies *RunEventPolicyCount `json:"attestation_policies,omitempty"`
+	RequiredTotal       int                  `json:"required_total"`
+	RequiredProvided    int                  `json:"required_provided"`
+	Steps               []*RunProgressStep   `json:"steps"`
+}
+
+type RunProgressMaterial struct {
+	Name       string               `json:"name"`
+	Type       string               `json:"type"`
+	InContract bool                 `json:"in_contract"`
+	Required   bool                 `json:"required"`
+	Provided   bool                 `json:"provided"`
+	Value      string               `json:"value,omitempty"`
+	Policies   *RunEventPolicyCount `json:"policies,omitempty"`
+	FailedAdds int                  `json:"failed_adds,omitempty"`
+	// error of the latest add, when it failed
+	Error string `json:"error,omitempty"`
+}
+
+// RunProgressStep groups the events with the same key
+type RunProgressStep struct {
+	Key       string        `json:"key"`
+	Name      string        `json:"name"`
+	StartedAt *time.Time    `json:"started_at,omitempty"`
+	Duration  time.Duration `json:"duration"`
+	Status    string        `json:"status"`
+	Events    int           `json:"events"`
+}
+
+// listRunEvents returns the events of the run. It returns nil when the control plane cannot
+// return them, for example an older one, so that describe shows the run as before.
+func (action *WorkflowRunDescribe) listRunEvents(ctx context.Context, runID string) []*RunEvent {
+	client := pb.NewWorkflowRunServiceClient(action.cfg.CPConnection)
+	resp, err := client.ListEvents(ctx, &pb.WorkflowRunServiceListEventsRequest{WorkflowRunId: runID})
+	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			action.cfg.Logger.Debug().Err(err).Msg("the control plane does not support run events")
+		} else {
+			action.cfg.Logger.Warn().Err(err).Msg("failed to retrieve the progress events of the run")
+		}
+		return nil
+	}
+
+	events := make([]*RunEvent, 0, len(resp.GetEvents()))
+	for _, e := range resp.GetEvents() {
+		events = append(events, pbRunEventToAction(e))
+	}
+
+	return events
+}
+
+func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
+	out := &RunEvent{
+		ID:      in.GetId(),
+		Source:  strings.ToLower(strings.TrimPrefix(in.GetSource().String(), "SOURCE_")),
+		Type:    strings.ToLower(strings.TrimPrefix(in.GetType().String(), "TYPE_")),
+		Key:     in.GetKey(),
+		Status:  strings.ToLower(strings.TrimPrefix(in.GetStatus().String(), "STATUS_")),
+		Message: in.GetMessage(),
+	}
+
+	if in.GetCreatedAt() != nil {
+		out.CreatedAt = toTimePtr(in.GetCreatedAt().AsTime())
+	}
+
+	if a := in.GetAttestation(); a != nil {
+		out.Attestation = &RunEventAttestation{
+			ContractName: a.GetContractName(), ContractRevision: a.GetContractRevision(), RunnerType: a.GetRunnerType(),
+			RemoteState: a.GetRemoteState(), CLIVersion: a.GetCliVersion(), AttestationDigest: a.GetAttestationDigest(),
+			BlockingPolicies: a.GetBlockingPolicies(),
+		}
+	}
+
+	if m := in.GetMaterial(); m != nil {
+		out.Material = &RunEventMaterial{
+			Name: m.GetName(), MaterialType: m.GetMaterialType(), Value: m.GetValue(), Digest: m.GetDigest(),
+			InContract: m.GetInContract(), AddedByCollector: m.GetAddedByCollector(), Policies: pbRunEventPolicyCountToAction(m.GetPolicies()),
+		}
+	}
+
+	if p := in.GetPolicies(); p != nil {
+		out.Policies = &RunEventPoliciesAttribute{Phase: p.GetPhase(), Policies: pbRunEventPolicyCountToAction(p.GetPolicies())}
+	}
+
+	return out
+}
+
+func pbRunEventPolicyCountToAction(in *pb.WorkflowRunEvent_PolicyCounts) *RunEventPolicyCount {
+	if in == nil {
+		return nil
+	}
+
+	return &RunEventPolicyCount{
+		Evaluated: in.GetEvaluated(), Passed: in.GetPassed(), Violated: in.GetViolated(), Skipped: in.GetSkipped(),
+		ViolatedPolicies: in.GetViolatedPolicies(),
+	}
+}
+
+// runContractMaterials returns the materials of the contract of the run, from the V2 schema when present
+func runContractMaterials(cv *pb.WorkflowContractVersionItem) []*schemaapi.CraftingSchema_Material {
+	if v2 := parseContractV2(cv.GetRawContract()); v2 != nil && v2.GetSpec() != nil {
+		return v2.GetSpec().GetMaterials()
+	}
+
+	//nolint:staticcheck // the V1 schema is the fallback for contracts with no V2 body
+	return cv.GetV1().GetMaterials()
+}
+
+// buildRunProgress joins the contract materials with the latest event of each material, and
+// groups the events by key into steps. now is the time used for the duration of open steps.
+func buildRunProgress(contractMaterials []*schemaapi.CraftingSchema_Material, events []*RunEvent, now time.Time) *RunProgress {
+	progress := &RunProgress{Materials: make([]*RunProgressMaterial, 0)}
+
+	// latest event and failed adds of each material, in the order they were first reported
+	latest := make(map[string]*RunEvent)
+	failed := make(map[string]int)
+	var order []string
+	for _, e := range events {
+		switch {
+		case e.Material != nil && e.Material.Name != "":
+			name := e.Material.Name
+			if _, ok := latest[name]; !ok {
+				order = append(order, name)
+			}
+			latest[name] = e
+			if e.Status == "failed" {
+				failed[name]++
+			}
+		case e.Policies != nil:
+			progress.AttestationPolicies = e.Policies.Policies
+		}
+	}
+
+	fill := func(m *RunProgressMaterial) {
+		e, ok := latest[m.Name]
+		if !ok {
+			return
+		}
+
+		m.FailedAdds = failed[m.Name]
+		if e.Status == "failed" {
+			m.Error = e.Message
+			return
+		}
+
+		m.Provided = true
+		m.Value = e.Material.Value
+		m.Policies = e.Material.Policies
+		if m.Type == "" {
+			m.Type = e.Material.MaterialType
+		}
+	}
+
+	inContract := make(map[string]struct{}, len(contractMaterials))
+	for _, cm := range contractMaterials {
+		inContract[cm.GetName()] = struct{}{}
+		// Grouped materials are required at the group level, as attestation status shows them
+		m := &RunProgressMaterial{
+			Name: cm.GetName(), Type: cm.GetType().String(), InContract: true,
+			Required: !cm.GetOptional() && cm.GetGroup() == "",
+		}
+		fill(m)
+		if m.Required {
+			progress.RequiredTotal++
+			if m.Provided {
+				progress.RequiredProvided++
+			}
+		}
+		progress.Materials = append(progress.Materials, m)
+	}
+
+	for _, name := range order {
+		if _, ok := inContract[name]; ok {
+			continue
+		}
+		m := &RunProgressMaterial{Name: name}
+		fill(m)
+		progress.Materials = append(progress.Materials, m)
+	}
+
+	progress.Steps = buildRunSteps(events, now)
+
+	return progress
+}
+
+// buildRunSteps groups the events by key, in the order of their first event
+func buildRunSteps(events []*RunEvent, now time.Time) []*RunProgressStep {
+	steps := make([]*RunProgressStep, 0)
+	byKey := make(map[string]*RunProgressStep)
+	last := make(map[string]*time.Time)
+
+	for _, e := range events {
+		step, ok := byKey[e.Key]
+		if !ok {
+			step = &RunProgressStep{Key: e.Key, Name: RunStepName(e.Key), StartedAt: e.CreatedAt}
+			byKey[e.Key] = step
+			steps = append(steps, step)
+		}
+		step.Events++
+		step.Status = e.Status
+		last[e.Key] = e.CreatedAt
+	}
+
+	for _, s := range steps {
+		end := last[s.Key]
+		if s.Status == "started" {
+			end = &now
+		}
+		if s.StartedAt != nil && end != nil && end.After(*s.StartedAt) {
+			s.Duration = end.Sub(*s.StartedAt)
+		}
+	}
+
+	return steps
+}
+
+// RunStepName is the name of a step shown to the user: the key with no automatic prefix
+func RunStepName(key string) string {
+	name := strings.TrimPrefix(key, "chainloop.")
+	if material, ok := strings.CutPrefix(name, "material."); ok {
+		return material
+	}
+
+	return name
 }

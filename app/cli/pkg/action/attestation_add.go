@@ -147,6 +147,23 @@ func (action *AttestationAdd) Run(ctx context.Context, attestationID, materialNa
 		return nil, err
 	}
 
+	// Progress events are best effort, they never change the result of the add
+	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger)
+	results, err := action.addMaterial(ctx, crafter, attestationID, materialName, materialValue, materialType, annotations, policyInputFiles, runtimeInputs)
+	if err != nil {
+		_ = events.Record(ctx, materialFailedEvent(crafter, materialName, materialType, materialValue, err))
+		return nil, err
+	}
+
+	for _, r := range results {
+		_ = events.Record(ctx, materialAddedEvent(crafter, r, false))
+	}
+
+	return results, nil
+}
+
+// addMaterial adds the material, or the materials of an archive, to the loaded crafting state
+func (action *AttestationAdd) addMaterial(ctx context.Context, crafter *crafter.Crafter, attestationID, materialName, materialValue, materialType string, annotations map[string]string, policyInputFiles []*PolicyInputFromFile, runtimeInputs *policies.RuntimeInputs) ([]*AttestationStatusMaterial, error) {
 	// Default to inline CASBackend and override if we are not in dry-run mode
 	casBackend := &casclient.CASBackend{
 		Name: "not-set",
