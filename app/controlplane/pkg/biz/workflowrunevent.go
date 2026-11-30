@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/chainloop-dev/chainloop/pkg/attestation/renderer/chainloop"
 	"github.com/chainloop-dev/chainloop/pkg/otelx"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
@@ -41,6 +42,10 @@ const (
 	workflowRunEventKeyPrefix = "chainloop."
 	// workflowRunEventExpiredMessage is the message of the closing event of an expired run
 	workflowRunEventExpiredMessage = "expired"
+	// maxWorkflowRunEventStringBytes and maxWorkflowRunEventPolicyNames are the API bounds of
+	// an attribute string and of a list of policy names
+	maxWorkflowRunEventStringBytes = 256
+	maxWorkflowRunEventPolicyNames = 100
 )
 
 type WorkflowRunEventSource string
@@ -60,12 +65,11 @@ type WorkflowRunEventType string
 const (
 	WorkflowRunEventTypeAttestation WorkflowRunEventType = "attestation"
 	WorkflowRunEventTypeMaterial    WorkflowRunEventType = "material"
-	WorkflowRunEventTypePush        WorkflowRunEventType = "push"
 )
 
 // Values implements the ent enum interface
 func (WorkflowRunEventType) Values() []string {
-	return []string{string(WorkflowRunEventTypeAttestation), string(WorkflowRunEventTypeMaterial), string(WorkflowRunEventTypePush)}
+	return []string{string(WorkflowRunEventTypeAttestation), string(WorkflowRunEventTypeMaterial)}
 }
 
 type WorkflowRunEventStatus string
@@ -106,7 +110,6 @@ type WorkflowRunEvent struct {
 type WorkflowRunEventAttributes struct {
 	Attestation *WorkflowRunEventAttestationAttributes `json:"attestation,omitempty"`
 	Material    *WorkflowRunEventMaterialAttributes    `json:"material,omitempty"`
-	Push        *WorkflowRunEventPushAttributes        `json:"push,omitempty"`
 }
 
 type WorkflowRunEventAttestationAttributes struct {
@@ -116,8 +119,12 @@ type WorkflowRunEventAttestationAttributes struct {
 	RemoteState       bool   `json:"remote_state,omitempty"`
 	CLIVersion        string `json:"cli_version,omitempty"`
 	AttestationDigest string `json:"attestation_digest,omitempty"`
-	// Results of the attestation policies evaluated at init
+	// Results of the attestation policies: the ones evaluated at init on the start event,
+	// the ones of the stored attestation on the closing event
 	Policies *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
+	// Gated policies with violations in the stored attestation, empty when the check was
+	// bypassed. Set on the closing event only.
+	BlockingPolicies []string `json:"blocking_policies,omitempty"`
 }
 
 type WorkflowRunEventMaterialAttributes struct {
@@ -128,13 +135,6 @@ type WorkflowRunEventMaterialAttributes struct {
 	InContract       bool                          `json:"in_contract,omitempty"`
 	AddedByCollector bool                          `json:"added_by_collector,omitempty"`
 	Policies         *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
-}
-
-type WorkflowRunEventPushAttributes struct {
-	// Results of the attestation policies evaluated at push
-	Policies *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
-	// Gated policies with violations that block the push
-	BlockingPolicies []string `json:"blocking_policies,omitempty"`
 }
 
 type WorkflowRunEventPolicyCounts struct {
@@ -208,9 +208,6 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 		if attrs.Material != nil {
 			set = append(set, WorkflowRunEventTypeMaterial)
 		}
-		if attrs.Push != nil {
-			set = append(set, WorkflowRunEventTypePush)
-		}
 	}
 
 	if !slices.Contains(ev.Type.Values(), string(ev.Type)) {
@@ -266,9 +263,73 @@ func (uc *WorkflowRunEventUseCase) DeleteOlderThan(ctx context.Context, t time.T
 	}
 }
 
+// WorkflowRunPolicyResults are the policy results of a stored attestation. The closing
+// event of its run carries them.
+type WorkflowRunPolicyResults struct {
+	// Results of the attestation policies
+	Policies *WorkflowRunEventPolicyCounts
+	// Gated policies with violations, empty when the check was bypassed
+	BlockingPolicies []string
+}
+
+// PolicyResultsFromPredicate returns the policy results of a stored attestation. It returns
+// nil when the predicate does not hold its evaluations, for example when they are in the CAS.
+func PolicyResultsFromPredicate(p chainloop.NormalizablePredicate) *WorkflowRunPolicyResults {
+	if p == nil || len(p.GetPolicyEvaluations()) == 0 {
+		return nil
+	}
+
+	res := &WorkflowRunPolicyResults{Policies: &WorkflowRunEventPolicyCounts{}}
+	for key, evs := range p.GetPolicyEvaluations() {
+		for _, ev := range evs {
+			violated := slices.ContainsFunc(ev.Violations, func(v *chainloop.PolicyViolation) bool { return !v.Suppress })
+			if violated && ev.Gate {
+				res.BlockingPolicies = append(res.BlockingPolicies, truncateBytes(ev.Name, maxWorkflowRunEventStringBytes))
+			}
+
+			// The materials have their own events
+			if key != chainloop.AttPolicyEvaluation {
+				continue
+			}
+
+			counts := res.Policies
+			counts.Evaluated++
+			switch {
+			case ev.Skipped:
+				counts.Skipped++
+			case violated:
+				counts.Violated++
+				if len(counts.ViolatedPolicies) < maxWorkflowRunEventPolicyNames {
+					counts.ViolatedPolicies = append(counts.ViolatedPolicies, truncateBytes(ev.Name, maxWorkflowRunEventStringBytes))
+				}
+			default:
+				counts.Passed++
+			}
+		}
+	}
+
+	if status := p.GetPolicyEvaluationStatus(); status != nil && status.Bypassed {
+		res.BlockingPolicies = nil
+	}
+
+	// A policy attached to several materials is one blocking policy
+	slices.Sort(res.BlockingPolicies)
+	res.BlockingPolicies = slices.Compact(res.BlockingPolicies)
+	if len(res.BlockingPolicies) > maxWorkflowRunEventPolicyNames {
+		res.BlockingPolicies = res.BlockingPolicies[:maxWorkflowRunEventPolicyNames]
+	}
+
+	if res.Policies.Evaluated == 0 {
+		res.Policies = nil
+	}
+
+	return res
+}
+
 // ClosingWorkflowRunEvent returns the event that closes the timeline of a run when it
 // gets the given status. It returns nil for a status that does not finish the run.
-func ClosingWorkflowRunEvent(runID uuid.UUID, runStatus WorkflowRunStatus, reason, attestationDigest string) *WorkflowRunEvent {
+// The policy results are set only on the event of a stored attestation.
+func ClosingWorkflowRunEvent(runID uuid.UUID, runStatus WorkflowRunStatus, reason, attestationDigest string, policies *WorkflowRunPolicyResults) *WorkflowRunEvent {
 	ev := &WorkflowRunEvent{
 		WorkflowRunID: runID,
 		Source:        WorkflowRunEventSourceControlPlane,
@@ -280,10 +341,13 @@ func ClosingWorkflowRunEvent(runID uuid.UUID, runStatus WorkflowRunStatus, reaso
 	case WorkflowRunSuccess:
 		// Automatic events that succeed have no message
 		ev.Status = WorkflowRunEventStatusSucceeded
-		if attestationDigest != "" {
-			ev.Attributes = &WorkflowRunEventAttributes{
-				Attestation: &WorkflowRunEventAttestationAttributes{AttestationDigest: attestationDigest},
-			}
+		attrs := &WorkflowRunEventAttestationAttributes{AttestationDigest: attestationDigest}
+		if policies != nil {
+			attrs.Policies = policies.Policies
+			attrs.BlockingPolicies = policies.BlockingPolicies
+		}
+		if attrs.AttestationDigest != "" || attrs.Policies != nil || len(attrs.BlockingPolicies) > 0 {
+			ev.Attributes = &WorkflowRunEventAttributes{Attestation: attrs}
 		}
 	case WorkflowRunCancelled:
 		ev.Status = WorkflowRunEventStatusCanceled

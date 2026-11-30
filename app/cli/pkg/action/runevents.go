@@ -48,7 +48,7 @@ const (
 	// see the max_len rule of WorkflowRunEvent.MaterialAttributes.value in workflow_run.proto
 	runEventMaxValueChars = 256
 	// runEventMaxPolicyNames is the limit of the control plane for a list of policy names,
-	// see the max_items rules of PolicyCounts and PushAttributes in workflow_run.proto
+	// see the max_items rules of PolicyCounts in workflow_run.proto
 	runEventMaxPolicyNames = 100
 	// runEventMaxArchiveMaterials is the number of materials of an archive add above which
 	// the add records one summary event instead of one event for each material
@@ -58,7 +58,6 @@ const (
 	runEventKeyAttestation    = runEventKeyPrefix + "attestation"
 	runEventKeyMaterial       = runEventKeyPrefix + "material"
 	runEventKeyMaterialPrefix = runEventKeyMaterial + "."
-	runEventKeyPush           = runEventKeyPrefix + "push"
 
 	runEventStatusStarted = "started"
 	runEventStatusFailed  = "failed"
@@ -111,12 +110,6 @@ func (r *runEventRecorder) Record(ctx context.Context, event *pb.WorkflowRunEven
 	if a := event.GetAttestation(); a != nil {
 		capPolicyNames(a.GetPolicies())
 	}
-	if p := event.GetPush(); p != nil {
-		capPolicyNames(p.GetPolicies())
-		if len(p.BlockingPolicies) > runEventMaxPolicyNames {
-			p.BlockingPolicies = p.BlockingPolicies[:runEventMaxPolicyNames]
-		}
-	}
 
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
@@ -162,27 +155,6 @@ func attestationStartedEvent(state *api.CraftingState, remoteState bool, cliVers
 			Policies:         policyCounts(state, ""),
 		}},
 	}
-}
-
-// pushEvent is sent after the push-phase policies and before the attestation is stored.
-// It fails when policy gates block the push, that is when blocking is not empty.
-func pushEvent(state *api.CraftingState, blocking []string) *pb.WorkflowRunEvent {
-	ev := &pb.WorkflowRunEvent{
-		Type:   pb.WorkflowRunEvent_TYPE_PUSH,
-		Key:    runEventKeyPush,
-		Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
-		Attributes: &pb.WorkflowRunEvent_Push{Push: &pb.WorkflowRunEvent_PushAttributes{
-			Policies:         policyCounts(state, ""),
-			BlockingPolicies: blocking,
-		}},
-	}
-
-	if len(blocking) > 0 {
-		ev.Status = pb.WorkflowRunEvent_STATUS_FAILED
-		ev.Message = "blocked by policy gates: " + strings.Join(blocking, ", ")
-	}
-
-	return ev
 }
 
 // materialAddedEvent describes a material in the crafting state. It holds only the

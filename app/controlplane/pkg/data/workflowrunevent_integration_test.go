@@ -93,7 +93,7 @@ func (s *workflowRunEventIntegrationTestSuite) TestCreate() {
 			name: "finished run is rejected",
 			setup: func() uuid.UUID {
 				id := s.newRun()
-				s.Require().NoError(s.Repos.WorkflowRunRepo.MarkAsFinished(ctx, id, biz.WorkflowRunSuccess, ""))
+				s.Require().NoError(s.Repos.WorkflowRunRepo.MarkAsFinished(ctx, id, biz.WorkflowRunSuccess, "", nil))
 				return id
 			},
 			maxEvents: 10,
@@ -256,13 +256,17 @@ func (s *workflowRunEventIntegrationTestSuite) TestClosingEvent() {
 	ctx := context.Background()
 	runRepo := s.Repos.WorkflowRunRepo
 	const digest = "sha256:deadbeef"
+	policies := &biz.WorkflowRunPolicyResults{
+		Policies:         &biz.WorkflowRunEventPolicyCounts{Evaluated: 2, Passed: 1, Violated: 1, ViolatedPolicies: []string{"gate"}},
+		BlockingPolicies: []string{"gate"},
+	}
 
 	testCases := []struct {
 		name        string
 		finish      func(id uuid.UUID) error
 		wantStatus  biz.WorkflowRunEventStatus
 		wantMessage string
-		wantDigest  string
+		wantAttrs   *biz.WorkflowRunEventAttestationAttributes
 	}{
 		{
 			name: "store",
@@ -270,15 +274,17 @@ func (s *workflowRunEventIntegrationTestSuite) TestClosingEvent() {
 				if err := runRepo.SaveAttestationDigest(ctx, id, digest, false); err != nil {
 					return err
 				}
-				return runRepo.MarkAsFinished(ctx, id, biz.WorkflowRunSuccess, "")
+				return runRepo.MarkAsFinished(ctx, id, biz.WorkflowRunSuccess, "", policies)
 			},
 			wantStatus: biz.WorkflowRunEventStatusSucceeded,
-			wantDigest: digest,
+			wantAttrs: &biz.WorkflowRunEventAttestationAttributes{
+				AttestationDigest: digest, Policies: policies.Policies, BlockingPolicies: policies.BlockingPolicies,
+			},
 		},
 		{
 			name: "reset with cancellation",
 			finish: func(id uuid.UUID) error {
-				return runRepo.MarkAsFinished(ctx, id, biz.WorkflowRunCancelled, "user canceled")
+				return runRepo.MarkAsFinished(ctx, id, biz.WorkflowRunCancelled, "user canceled", nil)
 			},
 			wantStatus:  biz.WorkflowRunEventStatusCanceled,
 			wantMessage: "user canceled",
@@ -286,7 +292,7 @@ func (s *workflowRunEventIntegrationTestSuite) TestClosingEvent() {
 		{
 			name: "reset with failure",
 			finish: func(id uuid.UUID) error {
-				return runRepo.MarkAsFinished(ctx, id, biz.WorkflowRunError, "build failed")
+				return runRepo.MarkAsFinished(ctx, id, biz.WorkflowRunError, "build failed", nil)
 			},
 			wantStatus:  biz.WorkflowRunEventStatusFailed,
 			wantMessage: "build failed",
@@ -317,9 +323,9 @@ func (s *workflowRunEventIntegrationTestSuite) TestClosingEvent() {
 			s.Equal(biz.WorkflowRunEventKeyAttestation, last.Key)
 			s.Equal(tc.wantStatus, last.Status)
 			s.Equal(tc.wantMessage, last.Message)
-			if tc.wantDigest != "" {
+			if tc.wantAttrs != nil {
 				s.Require().NotNil(last.Attributes)
-				s.Equal(tc.wantDigest, last.Attributes.Attestation.AttestationDigest)
+				s.Equal(tc.wantAttrs, last.Attributes.Attestation)
 			} else {
 				s.Nil(last.Attributes)
 			}
@@ -331,7 +337,7 @@ func (s *workflowRunEventIntegrationTestSuite) TestClosingEvent() {
 func (s *workflowRunEventIntegrationTestSuite) TestExpireSkipsFinishedRun() {
 	ctx := context.Background()
 	runID := s.newRun()
-	s.Require().NoError(s.Repos.WorkflowRunRepo.MarkAsFinished(ctx, runID, biz.WorkflowRunSuccess, ""))
+	s.Require().NoError(s.Repos.WorkflowRunRepo.MarkAsFinished(ctx, runID, biz.WorkflowRunSuccess, "", nil))
 
 	err := s.Repos.WorkflowRunRepo.Expire(ctx, runID)
 	s.True(biz.IsErrFailedPrecondition(err), "the sweep skips a run that is no longer in progress, got %v", err)

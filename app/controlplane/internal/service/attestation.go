@@ -423,7 +423,14 @@ func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte
 		}
 	}
 
-	if err := s.wrUseCase.MarkAsFinished(ctx, workflowRunID, biz.WorkflowRunSuccess, ""); err != nil {
+	// The closing event of the run shows the policy results of the stored attestation.
+	// They are informational, so a predicate that can't be read does not fail the store.
+	var policyResults *biz.WorkflowRunPolicyResults
+	if predicate, err := chainloop.ExtractPredicate(dsseEnv); err == nil {
+		policyResults = biz.PolicyResultsFromPredicate(predicate)
+	}
+
+	if err := s.wrUseCase.MarkAsFinished(ctx, workflowRunID, biz.WorkflowRunSuccess, "", biz.WithPolicyResults(policyResults)); err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
 

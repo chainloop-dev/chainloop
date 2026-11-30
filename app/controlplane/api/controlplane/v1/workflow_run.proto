@@ -255,8 +255,9 @@ message WorkflowRunEvent {
   oneof attributes {
     AttestationAttributes attestation = 10;
     MaterialAttributes material = 11;
-    PushAttributes push = 12;
   }
+  reserved 12;
+  reserved "push";
 
   enum Source {
     SOURCE_UNSPECIFIED = 0;
@@ -268,7 +269,8 @@ message WorkflowRunEvent {
     TYPE_UNSPECIFIED = 0;
     TYPE_ATTESTATION = 1;
     TYPE_MATERIAL = 2;
-    TYPE_PUSH = 3;
+    reserved 3;
+    reserved "TYPE_PUSH";
   }
 
   enum Status {
@@ -286,8 +288,17 @@ message WorkflowRunEvent {
     bool remote_state = 4;
     string cli_version = 5 [(buf.validate.field).string.max_len = 256];
     string attestation_digest = 6 [(buf.validate.field).string.max_len = 256];
-    // results of the attestation policies evaluated at init
+    // results of the attestation policies: the ones evaluated at init on the start event,
+    // the ones of the stored attestation on the closing event
     PolicyCounts policies = 7;
+    // gated policies with violations in the stored attestation, empty when the check
+    // was bypassed. Set on the closing event only.
+    repeated string blocking_policies = 8 [(buf.validate.field).repeated = {
+      max_items: 100
+      items: {
+        string: {max_len: 256}
+      }
+    }];
   }
 
   message MaterialAttributes {
@@ -299,18 +310,6 @@ message WorkflowRunEvent {
     bool in_contract = 5;
     bool added_by_collector = 6;
     PolicyCounts policies = 7;
-  }
-
-  message PushAttributes {
-    // results of the attestation policies evaluated at push
-    PolicyCounts policies = 1;
-    // gated policies with violations that block the push
-    repeated string blocking_policies = 2 [(buf.validate.field).repeated = {
-      max_items: 100
-      items: {
-        string: {max_len: 256}
-      }
-    }];
   }
 
   message PolicyCounts {

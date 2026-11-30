@@ -259,7 +259,6 @@ export interface WorkflowRunEvent {
   message: string;
   attestation?: WorkflowRunEvent_AttestationAttributes | undefined;
   material?: WorkflowRunEvent_MaterialAttributes | undefined;
-  push?: WorkflowRunEvent_PushAttributes | undefined;
 }
 
 export enum WorkflowRunEvent_Source {
@@ -305,7 +304,6 @@ export enum WorkflowRunEvent_Type {
   TYPE_UNSPECIFIED = 0,
   TYPE_ATTESTATION = 1,
   TYPE_MATERIAL = 2,
-  TYPE_PUSH = 3,
   UNRECOGNIZED = -1,
 }
 
@@ -320,9 +318,6 @@ export function workflowRunEvent_TypeFromJSON(object: any): WorkflowRunEvent_Typ
     case 2:
     case "TYPE_MATERIAL":
       return WorkflowRunEvent_Type.TYPE_MATERIAL;
-    case 3:
-    case "TYPE_PUSH":
-      return WorkflowRunEvent_Type.TYPE_PUSH;
     case -1:
     case "UNRECOGNIZED":
     default:
@@ -338,8 +333,6 @@ export function workflowRunEvent_TypeToJSON(object: WorkflowRunEvent_Type): stri
       return "TYPE_ATTESTATION";
     case WorkflowRunEvent_Type.TYPE_MATERIAL:
       return "TYPE_MATERIAL";
-    case WorkflowRunEvent_Type.TYPE_PUSH:
-      return "TYPE_PUSH";
     case WorkflowRunEvent_Type.UNRECOGNIZED:
     default:
       return "UNRECOGNIZED";
@@ -404,8 +397,16 @@ export interface WorkflowRunEvent_AttestationAttributes {
   remoteState: boolean;
   cliVersion: string;
   attestationDigest: string;
-  /** results of the attestation policies evaluated at init */
+  /**
+   * results of the attestation policies: the ones evaluated at init on the start event,
+   * the ones of the stored attestation on the closing event
+   */
   policies?: WorkflowRunEvent_PolicyCounts;
+  /**
+   * gated policies with violations in the stored attestation, empty when the check
+   * was bypassed. Set on the closing event only.
+   */
+  blockingPolicies: string[];
 }
 
 export interface WorkflowRunEvent_MaterialAttributes {
@@ -417,13 +418,6 @@ export interface WorkflowRunEvent_MaterialAttributes {
   inContract: boolean;
   addedByCollector: boolean;
   policies?: WorkflowRunEvent_PolicyCounts;
-}
-
-export interface WorkflowRunEvent_PushAttributes {
-  /** results of the attestation policies evaluated at push */
-  policies?: WorkflowRunEvent_PolicyCounts;
-  /** gated policies with violations that block the push */
-  blockingPolicies: string[];
 }
 
 export interface WorkflowRunEvent_PolicyCounts {
@@ -2450,7 +2444,6 @@ function createBaseWorkflowRunEvent(): WorkflowRunEvent {
     message: "",
     attestation: undefined,
     material: undefined,
-    push: undefined,
   };
 }
 
@@ -2482,9 +2475,6 @@ export const WorkflowRunEvent = {
     }
     if (message.material !== undefined) {
       WorkflowRunEvent_MaterialAttributes.encode(message.material, writer.uint32(90).fork()).ldelim();
-    }
-    if (message.push !== undefined) {
-      WorkflowRunEvent_PushAttributes.encode(message.push, writer.uint32(98).fork()).ldelim();
     }
     return writer;
   },
@@ -2559,13 +2549,6 @@ export const WorkflowRunEvent = {
 
           message.material = WorkflowRunEvent_MaterialAttributes.decode(reader, reader.uint32());
           continue;
-        case 12:
-          if (tag !== 98) {
-            break;
-          }
-
-          message.push = WorkflowRunEvent_PushAttributes.decode(reader, reader.uint32());
-          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2588,7 +2571,6 @@ export const WorkflowRunEvent = {
         ? WorkflowRunEvent_AttestationAttributes.fromJSON(object.attestation)
         : undefined,
       material: isSet(object.material) ? WorkflowRunEvent_MaterialAttributes.fromJSON(object.material) : undefined,
-      push: isSet(object.push) ? WorkflowRunEvent_PushAttributes.fromJSON(object.push) : undefined,
     };
   },
 
@@ -2606,8 +2588,6 @@ export const WorkflowRunEvent = {
       : undefined);
     message.material !== undefined &&
       (obj.material = message.material ? WorkflowRunEvent_MaterialAttributes.toJSON(message.material) : undefined);
-    message.push !== undefined &&
-      (obj.push = message.push ? WorkflowRunEvent_PushAttributes.toJSON(message.push) : undefined);
     return obj;
   },
 
@@ -2630,9 +2610,6 @@ export const WorkflowRunEvent = {
     message.material = (object.material !== undefined && object.material !== null)
       ? WorkflowRunEvent_MaterialAttributes.fromPartial(object.material)
       : undefined;
-    message.push = (object.push !== undefined && object.push !== null)
-      ? WorkflowRunEvent_PushAttributes.fromPartial(object.push)
-      : undefined;
     return message;
   },
 };
@@ -2646,6 +2623,7 @@ function createBaseWorkflowRunEvent_AttestationAttributes(): WorkflowRunEvent_At
     cliVersion: "",
     attestationDigest: "",
     policies: undefined,
+    blockingPolicies: [],
   };
 }
 
@@ -2671,6 +2649,9 @@ export const WorkflowRunEvent_AttestationAttributes = {
     }
     if (message.policies !== undefined) {
       WorkflowRunEvent_PolicyCounts.encode(message.policies, writer.uint32(58).fork()).ldelim();
+    }
+    for (const v of message.blockingPolicies) {
+      writer.uint32(66).string(v!);
     }
     return writer;
   },
@@ -2731,6 +2712,13 @@ export const WorkflowRunEvent_AttestationAttributes = {
 
           message.policies = WorkflowRunEvent_PolicyCounts.decode(reader, reader.uint32());
           continue;
+        case 8:
+          if (tag !== 66) {
+            break;
+          }
+
+          message.blockingPolicies.push(reader.string());
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2749,6 +2737,9 @@ export const WorkflowRunEvent_AttestationAttributes = {
       cliVersion: isSet(object.cliVersion) ? String(object.cliVersion) : "",
       attestationDigest: isSet(object.attestationDigest) ? String(object.attestationDigest) : "",
       policies: isSet(object.policies) ? WorkflowRunEvent_PolicyCounts.fromJSON(object.policies) : undefined,
+      blockingPolicies: Array.isArray(object?.blockingPolicies)
+        ? object.blockingPolicies.map((e: any) => String(e))
+        : [],
     };
   },
 
@@ -2762,6 +2753,11 @@ export const WorkflowRunEvent_AttestationAttributes = {
     message.attestationDigest !== undefined && (obj.attestationDigest = message.attestationDigest);
     message.policies !== undefined &&
       (obj.policies = message.policies ? WorkflowRunEvent_PolicyCounts.toJSON(message.policies) : undefined);
+    if (message.blockingPolicies) {
+      obj.blockingPolicies = message.blockingPolicies.map((e) => e);
+    } else {
+      obj.blockingPolicies = [];
+    }
     return obj;
   },
 
@@ -2784,6 +2780,7 @@ export const WorkflowRunEvent_AttestationAttributes = {
     message.policies = (object.policies !== undefined && object.policies !== null)
       ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
       : undefined;
+    message.blockingPolicies = object.blockingPolicies?.map((e) => e) || [];
     return message;
   },
 };
@@ -2935,88 +2932,6 @@ export const WorkflowRunEvent_MaterialAttributes = {
     message.policies = (object.policies !== undefined && object.policies !== null)
       ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
       : undefined;
-    return message;
-  },
-};
-
-function createBaseWorkflowRunEvent_PushAttributes(): WorkflowRunEvent_PushAttributes {
-  return { policies: undefined, blockingPolicies: [] };
-}
-
-export const WorkflowRunEvent_PushAttributes = {
-  encode(message: WorkflowRunEvent_PushAttributes, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
-    if (message.policies !== undefined) {
-      WorkflowRunEvent_PolicyCounts.encode(message.policies, writer.uint32(10).fork()).ldelim();
-    }
-    for (const v of message.blockingPolicies) {
-      writer.uint32(18).string(v!);
-    }
-    return writer;
-  },
-
-  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunEvent_PushAttributes {
-    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
-    let end = length === undefined ? reader.len : reader.pos + length;
-    const message = createBaseWorkflowRunEvent_PushAttributes();
-    while (reader.pos < end) {
-      const tag = reader.uint32();
-      switch (tag >>> 3) {
-        case 1:
-          if (tag !== 10) {
-            break;
-          }
-
-          message.policies = WorkflowRunEvent_PolicyCounts.decode(reader, reader.uint32());
-          continue;
-        case 2:
-          if (tag !== 18) {
-            break;
-          }
-
-          message.blockingPolicies.push(reader.string());
-          continue;
-      }
-      if ((tag & 7) === 4 || tag === 0) {
-        break;
-      }
-      reader.skipType(tag & 7);
-    }
-    return message;
-  },
-
-  fromJSON(object: any): WorkflowRunEvent_PushAttributes {
-    return {
-      policies: isSet(object.policies) ? WorkflowRunEvent_PolicyCounts.fromJSON(object.policies) : undefined,
-      blockingPolicies: Array.isArray(object?.blockingPolicies)
-        ? object.blockingPolicies.map((e: any) => String(e))
-        : [],
-    };
-  },
-
-  toJSON(message: WorkflowRunEvent_PushAttributes): unknown {
-    const obj: any = {};
-    message.policies !== undefined &&
-      (obj.policies = message.policies ? WorkflowRunEvent_PolicyCounts.toJSON(message.policies) : undefined);
-    if (message.blockingPolicies) {
-      obj.blockingPolicies = message.blockingPolicies.map((e) => e);
-    } else {
-      obj.blockingPolicies = [];
-    }
-    return obj;
-  },
-
-  create<I extends Exact<DeepPartial<WorkflowRunEvent_PushAttributes>, I>>(base?: I): WorkflowRunEvent_PushAttributes {
-    return WorkflowRunEvent_PushAttributes.fromPartial(base ?? {});
-  },
-
-  fromPartial<I extends Exact<DeepPartial<WorkflowRunEvent_PushAttributes>, I>>(
-    object: I,
-  ): WorkflowRunEvent_PushAttributes {
-    const message = createBaseWorkflowRunEvent_PushAttributes();
-    message.policies = (object.policies !== undefined && object.policies !== null)
-      ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
-      : undefined;
-    message.blockingPolicies = object.blockingPolicies?.map((e) => e) || [];
     return message;
   },
 };

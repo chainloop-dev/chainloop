@@ -33,9 +33,6 @@
       "maxLength": 1024,
       "type": "string"
     },
-    "push": {
-      "$ref": "controlplane.v1.WorkflowRunEvent.PushAttributes.jsonschema.json"
-    },
     "source": {
       "anyOf": [
         {
@@ -80,8 +77,7 @@
           "enum": [
             "TYPE_UNSPECIFIED",
             "TYPE_ATTESTATION",
-            "TYPE_MATERIAL",
-            "TYPE_PUSH"
+            "TYPE_MATERIAL"
           ],
           "title": "Type",
           "type": "string"

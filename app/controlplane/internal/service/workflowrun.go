@@ -638,12 +638,10 @@ var (
 	pbToBizRunEventType = map[pb.WorkflowRunEvent_Type]biz.WorkflowRunEventType{
 		pb.WorkflowRunEvent_TYPE_ATTESTATION: biz.WorkflowRunEventTypeAttestation,
 		pb.WorkflowRunEvent_TYPE_MATERIAL:    biz.WorkflowRunEventTypeMaterial,
-		pb.WorkflowRunEvent_TYPE_PUSH:        biz.WorkflowRunEventTypePush,
 	}
 	bizToPbRunEventType = map[biz.WorkflowRunEventType]pb.WorkflowRunEvent_Type{
 		biz.WorkflowRunEventTypeAttestation: pb.WorkflowRunEvent_TYPE_ATTESTATION,
 		biz.WorkflowRunEventTypeMaterial:    pb.WorkflowRunEvent_TYPE_MATERIAL,
-		biz.WorkflowRunEventTypePush:        pb.WorkflowRunEvent_TYPE_PUSH,
 	}
 	pbToBizRunEventStatus = map[pb.WorkflowRunEvent_Status]biz.WorkflowRunEventStatus{
 		pb.WorkflowRunEvent_STATUS_STARTED:   biz.WorkflowRunEventStatusStarted,
@@ -695,6 +693,7 @@ func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, er
 			CLIVersion:        a.GetCliVersion(),
 			AttestationDigest: a.GetAttestationDigest(),
 			Policies:          pbPolicyCountsToBiz(a.GetPolicies()),
+			BlockingPolicies:  a.GetBlockingPolicies(),
 		}}
 	case *pb.WorkflowRunEvent_Material:
 		m := attrs.Material
@@ -706,12 +705,6 @@ func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, er
 			InContract:       m.GetInContract(),
 			AddedByCollector: m.GetAddedByCollector(),
 			Policies:         pbPolicyCountsToBiz(m.GetPolicies()),
-		}}
-	case *pb.WorkflowRunEvent_Push:
-		p := attrs.Push
-		out.Attributes = &biz.WorkflowRunEventAttributes{Push: &biz.WorkflowRunEventPushAttributes{
-			Policies:         pbPolicyCountsToBiz(p.GetPolicies()),
-			BlockingPolicies: p.GetBlockingPolicies(),
 		}}
 	}
 
@@ -773,6 +766,7 @@ func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
 			CliVersion:        a.CLIVersion,
 			AttestationDigest: a.AttestationDigest,
 			Policies:          bizPolicyCountsToPb(a.Policies),
+			BlockingPolicies:  a.BlockingPolicies,
 		}}
 	case attrs.Material != nil:
 		m := attrs.Material
@@ -784,12 +778,6 @@ func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
 			InContract:       m.InContract,
 			AddedByCollector: m.AddedByCollector,
 			Policies:         bizPolicyCountsToPb(m.Policies),
-		}}
-	case attrs.Push != nil:
-		p := attrs.Push
-		out.Attributes = &pb.WorkflowRunEvent_Push{Push: &pb.WorkflowRunEvent_PushAttributes{
-			Policies:         bizPolicyCountsToPb(p.Policies),
-			BlockingPolicies: p.BlockingPolicies,
 		}}
 	}
 

@@ -143,7 +143,6 @@ const (
 	WorkflowRunEvent_TYPE_UNSPECIFIED WorkflowRunEvent_Type = 0
 	WorkflowRunEvent_TYPE_ATTESTATION WorkflowRunEvent_Type = 1
 	WorkflowRunEvent_TYPE_MATERIAL    WorkflowRunEvent_Type = 2
-	WorkflowRunEvent_TYPE_PUSH        WorkflowRunEvent_Type = 3
 )
 
 // Enum value maps for WorkflowRunEvent_Type.
@@ -152,13 +151,11 @@ var (
 		0: "TYPE_UNSPECIFIED",
 		1: "TYPE_ATTESTATION",
 		2: "TYPE_MATERIAL",
-		3: "TYPE_PUSH",
 	}
 	WorkflowRunEvent_Type_value = map[string]int32{
 		"TYPE_UNSPECIFIED": 0,
 		"TYPE_ATTESTATION": 1,
 		"TYPE_MATERIAL":    2,
-		"TYPE_PUSH":        3,
 	}
 )
 
@@ -1312,7 +1309,6 @@ type WorkflowRunEvent struct {
 	//
 	//	*WorkflowRunEvent_Attestation
 	//	*WorkflowRunEvent_Material
-	//	*WorkflowRunEvent_Push
 	Attributes    isWorkflowRunEvent_Attributes `protobuf_oneof:"attributes"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1422,15 +1418,6 @@ func (x *WorkflowRunEvent) GetMaterial() *WorkflowRunEvent_MaterialAttributes {
 	return nil
 }
 
-func (x *WorkflowRunEvent) GetPush() *WorkflowRunEvent_PushAttributes {
-	if x != nil {
-		if x, ok := x.Attributes.(*WorkflowRunEvent_Push); ok {
-			return x.Push
-		}
-	}
-	return nil
-}
-
 type isWorkflowRunEvent_Attributes interface {
 	isWorkflowRunEvent_Attributes()
 }
@@ -1443,15 +1430,9 @@ type WorkflowRunEvent_Material struct {
 	Material *WorkflowRunEvent_MaterialAttributes `protobuf:"bytes,11,opt,name=material,proto3,oneof"`
 }
 
-type WorkflowRunEvent_Push struct {
-	Push *WorkflowRunEvent_PushAttributes `protobuf:"bytes,12,opt,name=push,proto3,oneof"`
-}
-
 func (*WorkflowRunEvent_Attestation) isWorkflowRunEvent_Attributes() {}
 
 func (*WorkflowRunEvent_Material) isWorkflowRunEvent_Attributes() {}
-
-func (*WorkflowRunEvent_Push) isWorkflowRunEvent_Attributes() {}
 
 type WorkflowRunServiceListRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2137,10 +2118,14 @@ type WorkflowRunEvent_AttestationAttributes struct {
 	RemoteState       bool                   `protobuf:"varint,4,opt,name=remote_state,json=remoteState,proto3" json:"remote_state,omitempty"`
 	CliVersion        string                 `protobuf:"bytes,5,opt,name=cli_version,json=cliVersion,proto3" json:"cli_version,omitempty"`
 	AttestationDigest string                 `protobuf:"bytes,6,opt,name=attestation_digest,json=attestationDigest,proto3" json:"attestation_digest,omitempty"`
-	// results of the attestation policies evaluated at init
-	Policies      *WorkflowRunEvent_PolicyCounts `protobuf:"bytes,7,opt,name=policies,proto3" json:"policies,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// results of the attestation policies: the ones evaluated at init on the start event,
+	// the ones of the stored attestation on the closing event
+	Policies *WorkflowRunEvent_PolicyCounts `protobuf:"bytes,7,opt,name=policies,proto3" json:"policies,omitempty"`
+	// gated policies with violations in the stored attestation, empty when the check
+	// was bypassed. Set on the closing event only.
+	BlockingPolicies []string `protobuf:"bytes,8,rep,name=blocking_policies,json=blockingPolicies,proto3" json:"blocking_policies,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *WorkflowRunEvent_AttestationAttributes) Reset() {
@@ -2218,6 +2203,13 @@ func (x *WorkflowRunEvent_AttestationAttributes) GetAttestationDigest() string {
 func (x *WorkflowRunEvent_AttestationAttributes) GetPolicies() *WorkflowRunEvent_PolicyCounts {
 	if x != nil {
 		return x.Policies
+	}
+	return nil
+}
+
+func (x *WorkflowRunEvent_AttestationAttributes) GetBlockingPolicies() []string {
+	if x != nil {
+		return x.BlockingPolicies
 	}
 	return nil
 }
@@ -2315,60 +2307,6 @@ func (x *WorkflowRunEvent_MaterialAttributes) GetPolicies() *WorkflowRunEvent_Po
 	return nil
 }
 
-type WorkflowRunEvent_PushAttributes struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// results of the attestation policies evaluated at push
-	Policies *WorkflowRunEvent_PolicyCounts `protobuf:"bytes,1,opt,name=policies,proto3" json:"policies,omitempty"`
-	// gated policies with violations that block the push
-	BlockingPolicies []string `protobuf:"bytes,2,rep,name=blocking_policies,json=blockingPolicies,proto3" json:"blocking_policies,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *WorkflowRunEvent_PushAttributes) Reset() {
-	*x = WorkflowRunEvent_PushAttributes{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *WorkflowRunEvent_PushAttributes) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*WorkflowRunEvent_PushAttributes) ProtoMessage() {}
-
-func (x *WorkflowRunEvent_PushAttributes) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use WorkflowRunEvent_PushAttributes.ProtoReflect.Descriptor instead.
-func (*WorkflowRunEvent_PushAttributes) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{19, 2}
-}
-
-func (x *WorkflowRunEvent_PushAttributes) GetPolicies() *WorkflowRunEvent_PolicyCounts {
-	if x != nil {
-		return x.Policies
-	}
-	return nil
-}
-
-func (x *WorkflowRunEvent_PushAttributes) GetBlockingPolicies() []string {
-	if x != nil {
-		return x.BlockingPolicies
-	}
-	return nil
-}
-
 type WorkflowRunEvent_PolicyCounts struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Evaluated        int32                  `protobuf:"varint,1,opt,name=evaluated,proto3" json:"evaluated,omitempty"`
@@ -2382,7 +2320,7 @@ type WorkflowRunEvent_PolicyCounts struct {
 
 func (x *WorkflowRunEvent_PolicyCounts) Reset() {
 	*x = WorkflowRunEvent_PolicyCounts{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2394,7 +2332,7 @@ func (x *WorkflowRunEvent_PolicyCounts) String() string {
 func (*WorkflowRunEvent_PolicyCounts) ProtoMessage() {}
 
 func (x *WorkflowRunEvent_PolicyCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2407,7 +2345,7 @@ func (x *WorkflowRunEvent_PolicyCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunEvent_PolicyCounts.ProtoReflect.Descriptor instead.
 func (*WorkflowRunEvent_PolicyCounts) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{19, 3}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{19, 2}
 }
 
 func (x *WorkflowRunEvent_PolicyCounts) GetEvaluated() int32 {
@@ -2458,7 +2396,7 @@ type WorkflowRunServiceViewResponse_Result struct {
 
 func (x *WorkflowRunServiceViewResponse_Result) Reset() {
 	*x = WorkflowRunServiceViewResponse_Result{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2470,7 +2408,7 @@ func (x *WorkflowRunServiceViewResponse_Result) String() string {
 func (*WorkflowRunServiceViewResponse_Result) ProtoMessage() {}
 
 func (x *WorkflowRunServiceViewResponse_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2526,7 +2464,7 @@ type WorkflowRunServiceViewResponse_VerificationResult struct {
 
 func (x *WorkflowRunServiceViewResponse_VerificationResult) Reset() {
 	*x = WorkflowRunServiceViewResponse_VerificationResult{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2538,7 +2476,7 @@ func (x *WorkflowRunServiceViewResponse_VerificationResult) String() string {
 func (*WorkflowRunServiceViewResponse_VerificationResult) ProtoMessage() {}
 
 func (x *WorkflowRunServiceViewResponse_VerificationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2578,7 +2516,7 @@ type AttestationServiceGetUploadCredsResponse_Result struct {
 
 func (x *AttestationServiceGetUploadCredsResponse_Result) Reset() {
 	*x = AttestationServiceGetUploadCredsResponse_Result{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[36]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2590,7 +2528,7 @@ func (x *AttestationServiceGetUploadCredsResponse_Result) String() string {
 func (*AttestationServiceGetUploadCredsResponse_Result) ProtoMessage() {}
 
 func (x *AttestationServiceGetUploadCredsResponse_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[36]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2714,7 +2652,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x0fworkflow_run_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\rworkflowRunId\x121\n" +
 	"\x0eafter_event_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\fafterEventId\"a\n" +
 	"$WorkflowRunServiceListEventsResponse\x129\n" +
-	"\x06events\x18\x01 \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\"\xa1\x0f\n" +
+	"\x06events\x18\x01 \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\"\x88\x0e\n" +
 	"\x10WorkflowRunEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x129\n" +
 	"\n" +
@@ -2729,8 +2667,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\amessage\x18\a \x01(\tB\b\xbaH\x05r\x03(\x80\bR\amessage\x12[\n" +
 	"\vattestation\x18\n" +
 	" \x01(\v27.controlplane.v1.WorkflowRunEvent.AttestationAttributesH\x00R\vattestation\x12R\n" +
-	"\bmaterial\x18\v \x01(\v24.controlplane.v1.WorkflowRunEvent.MaterialAttributesH\x00R\bmaterial\x12F\n" +
-	"\x04push\x18\f \x01(\v20.controlplane.v1.WorkflowRunEvent.PushAttributesH\x00R\x04push\x1a\xf1\x02\n" +
+	"\bmaterial\x18\v \x01(\v24.controlplane.v1.WorkflowRunEvent.MaterialAttributesH\x00R\bmaterial\x1a\xaf\x03\n" +
 	"\x15AttestationAttributes\x12-\n" +
 	"\rcontract_name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fcontractName\x12+\n" +
 	"\x11contract_revision\x18\x02 \x01(\x05R\x10contractRevision\x12)\n" +
@@ -2740,7 +2677,8 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\vcli_version\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\n" +
 	"cliVersion\x127\n" +
 	"\x12attestation_digest\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x11attestationDigest\x12J\n" +
-	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\xbe\x02\n" +
+	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x12<\n" +
+	"\x11blocking_policies\x18\b \x03(\tB\x0f\xbaH\f\x92\x01\t\x10d\"\x05r\x03\x18\x80\x02R\x10blockingPolicies\x1a\xbe\x02\n" +
 	"\x12MaterialAttributes\x12\x1c\n" +
 	"\x04name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x04name\x12-\n" +
 	"\rmaterial_type\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fmaterialType\x12\x1e\n" +
@@ -2749,10 +2687,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\vin_contract\x18\x05 \x01(\bR\n" +
 	"inContract\x12,\n" +
 	"\x12added_by_collector\x18\x06 \x01(\bR\x10addedByCollector\x12J\n" +
-	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\x9a\x01\n" +
-	"\x0ePushAttributes\x12J\n" +
-	"\bpolicies\x18\x01 \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x12<\n" +
-	"\x11blocking_policies\x18\x02 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10d\"\x05r\x03\x18\x80\x02R\x10blockingPolicies\x1a\xb8\x01\n" +
+	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\xb8\x01\n" +
 	"\fPolicyCounts\x12\x1c\n" +
 	"\tevaluated\x18\x01 \x01(\x05R\tevaluated\x12\x16\n" +
 	"\x06passed\x18\x02 \x01(\x05R\x06passed\x12\x1a\n" +
@@ -2763,12 +2698,11 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"SOURCE_CLI\x10\x01\x12\x18\n" +
-	"\x14SOURCE_CONTROL_PLANE\x10\x02\"T\n" +
+	"\x14SOURCE_CONTROL_PLANE\x10\x02\"V\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TYPE_ATTESTATION\x10\x01\x12\x11\n" +
-	"\rTYPE_MATERIAL\x10\x02\x12\r\n" +
-	"\tTYPE_PUSH\x10\x03\"r\n" +
+	"\rTYPE_MATERIAL\x10\x02\"\x04\b\x03\x10\x03*\tTYPE_PUSH\"r\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_STARTED\x10\x01\x12\x14\n" +
@@ -2776,7 +2710,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\rSTATUS_FAILED\x10\x03\x12\x13\n" +
 	"\x0fSTATUS_CANCELED\x10\x04B\f\n" +
 	"\n" +
-	"attributes\"\x83\b\n" +
+	"attributesJ\x04\b\f\x10\rR\x04push\"\x83\b\n" +
 	"\x1dWorkflowRunServiceListRequest\x12\xac\x01\n" +
 	"\rworkflow_name\x18\x01 \x01(\tB\x86\x01\xbaH\x82\x01\xba\x01|\n" +
 	"\rname.dns-1123\x12:must contain only lowercase letters, numbers, and hyphens.\x1a/this.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')\xd8\x01\x01R\fworkflowName\x12!\n" +
@@ -2848,7 +2782,7 @@ func file_controlplane_v1_workflow_run_proto_rawDescGZIP() []byte {
 }
 
 var file_controlplane_v1_workflow_run_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_controlplane_v1_workflow_run_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_controlplane_v1_workflow_run_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_controlplane_v1_workflow_run_proto_goTypes = []any{
 	(AttestationServiceCancelRequest_TriggerType)(0),          // 0: controlplane.v1.AttestationServiceCancelRequest.TriggerType
 	(WorkflowRunEvent_Source)(0),                              // 1: controlplane.v1.WorkflowRunEvent.Source
@@ -2886,96 +2820,93 @@ var file_controlplane_v1_workflow_run_proto_goTypes = []any{
 	(*AttestationServiceStoreResponse_Result)(nil),            // 33: controlplane.v1.AttestationServiceStoreResponse.Result
 	(*WorkflowRunEvent_AttestationAttributes)(nil),            // 34: controlplane.v1.WorkflowRunEvent.AttestationAttributes
 	(*WorkflowRunEvent_MaterialAttributes)(nil),               // 35: controlplane.v1.WorkflowRunEvent.MaterialAttributes
-	(*WorkflowRunEvent_PushAttributes)(nil),                   // 36: controlplane.v1.WorkflowRunEvent.PushAttributes
-	(*WorkflowRunEvent_PolicyCounts)(nil),                     // 37: controlplane.v1.WorkflowRunEvent.PolicyCounts
-	(*WorkflowRunServiceViewResponse_Result)(nil),             // 38: controlplane.v1.WorkflowRunServiceViewResponse.Result
-	(*WorkflowRunServiceViewResponse_VerificationResult)(nil), // 39: controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
-	(*AttestationServiceGetUploadCredsResponse_Result)(nil),   // 40: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
-	(*WorkflowItem)(nil),                                      // 41: controlplane.v1.WorkflowItem
-	(*v1.Policy)(nil),                                         // 42: workflowcontract.v1.Policy
-	(*v1.PolicyGroup)(nil),                                    // 43: workflowcontract.v1.PolicyGroup
-	(v1.CraftingSchema_Runner_RunnerType)(0),                  // 44: workflowcontract.v1.CraftingSchema.Runner.RunnerType
-	(*timestamppb.Timestamp)(nil),                             // 45: google.protobuf.Timestamp
-	(RunStatus)(0),                                            // 46: controlplane.v1.RunStatus
-	(PolicyViolationsFilter)(0),                               // 47: controlplane.v1.PolicyViolationsFilter
-	(PolicyStatusFilter)(0),                                   // 48: controlplane.v1.PolicyStatusFilter
-	(PolicyGatesFilter)(0),                                    // 49: controlplane.v1.PolicyGatesFilter
-	(*CursorPaginationRequest)(nil),                           // 50: controlplane.v1.CursorPaginationRequest
-	(*WorkflowRunItem)(nil),                                   // 51: controlplane.v1.WorkflowRunItem
-	(*CursorPaginationResponse)(nil),                          // 52: controlplane.v1.CursorPaginationResponse
-	(*WorkflowContractVersionItem)(nil),                       // 53: controlplane.v1.WorkflowContractVersionItem
-	(*AttestationItem)(nil),                                   // 54: controlplane.v1.AttestationItem
-	(*CASBackendItem)(nil),                                    // 55: controlplane.v1.CASBackendItem
+	(*WorkflowRunEvent_PolicyCounts)(nil),                     // 36: controlplane.v1.WorkflowRunEvent.PolicyCounts
+	(*WorkflowRunServiceViewResponse_Result)(nil),             // 37: controlplane.v1.WorkflowRunServiceViewResponse.Result
+	(*WorkflowRunServiceViewResponse_VerificationResult)(nil), // 38: controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
+	(*AttestationServiceGetUploadCredsResponse_Result)(nil),   // 39: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
+	(*WorkflowItem)(nil),                                      // 40: controlplane.v1.WorkflowItem
+	(*v1.Policy)(nil),                                         // 41: workflowcontract.v1.Policy
+	(*v1.PolicyGroup)(nil),                                    // 42: workflowcontract.v1.PolicyGroup
+	(v1.CraftingSchema_Runner_RunnerType)(0),                  // 43: workflowcontract.v1.CraftingSchema.Runner.RunnerType
+	(*timestamppb.Timestamp)(nil),                             // 44: google.protobuf.Timestamp
+	(RunStatus)(0),                                            // 45: controlplane.v1.RunStatus
+	(PolicyViolationsFilter)(0),                               // 46: controlplane.v1.PolicyViolationsFilter
+	(PolicyStatusFilter)(0),                                   // 47: controlplane.v1.PolicyStatusFilter
+	(PolicyGatesFilter)(0),                                    // 48: controlplane.v1.PolicyGatesFilter
+	(*CursorPaginationRequest)(nil),                           // 49: controlplane.v1.CursorPaginationRequest
+	(*WorkflowRunItem)(nil),                                   // 50: controlplane.v1.WorkflowRunItem
+	(*CursorPaginationResponse)(nil),                          // 51: controlplane.v1.CursorPaginationResponse
+	(*WorkflowContractVersionItem)(nil),                       // 52: controlplane.v1.WorkflowContractVersionItem
+	(*AttestationItem)(nil),                                   // 53: controlplane.v1.AttestationItem
+	(*CASBackendItem)(nil),                                    // 54: controlplane.v1.CASBackendItem
 }
 var file_controlplane_v1_workflow_run_proto_depIdxs = []int32{
-	41, // 0: controlplane.v1.FindOrCreateWorkflowResponse.result:type_name -> controlplane.v1.WorkflowItem
-	42, // 1: controlplane.v1.AttestationServiceGetPolicyResponse.policy:type_name -> workflowcontract.v1.Policy
+	40, // 0: controlplane.v1.FindOrCreateWorkflowResponse.result:type_name -> controlplane.v1.WorkflowItem
+	41, // 1: controlplane.v1.AttestationServiceGetPolicyResponse.policy:type_name -> workflowcontract.v1.Policy
 	8,  // 2: controlplane.v1.AttestationServiceGetPolicyResponse.reference:type_name -> controlplane.v1.RemotePolicyReference
-	43, // 3: controlplane.v1.AttestationServiceGetPolicyGroupResponse.group:type_name -> workflowcontract.v1.PolicyGroup
+	42, // 3: controlplane.v1.AttestationServiceGetPolicyGroupResponse.group:type_name -> workflowcontract.v1.PolicyGroup
 	8,  // 4: controlplane.v1.AttestationServiceGetPolicyGroupResponse.reference:type_name -> controlplane.v1.RemotePolicyReference
 	30, // 5: controlplane.v1.AttestationServiceGetContractResponse.result:type_name -> controlplane.v1.AttestationServiceGetContractResponse.Result
-	44, // 6: controlplane.v1.AttestationServiceInitRequest.runner:type_name -> workflowcontract.v1.CraftingSchema.Runner.RunnerType
+	43, // 6: controlplane.v1.AttestationServiceInitRequest.runner:type_name -> workflowcontract.v1.CraftingSchema.Runner.RunnerType
 	31, // 7: controlplane.v1.AttestationServiceInitResponse.result:type_name -> controlplane.v1.AttestationServiceInitResponse.Result
 	33, // 8: controlplane.v1.AttestationServiceStoreResponse.result:type_name -> controlplane.v1.AttestationServiceStoreResponse.Result
 	0,  // 9: controlplane.v1.AttestationServiceCancelRequest.trigger:type_name -> controlplane.v1.AttestationServiceCancelRequest.TriggerType
 	23, // 10: controlplane.v1.AttestationServiceRecordEventRequest.event:type_name -> controlplane.v1.WorkflowRunEvent
 	23, // 11: controlplane.v1.WorkflowRunServiceListEventsResponse.events:type_name -> controlplane.v1.WorkflowRunEvent
-	45, // 12: controlplane.v1.WorkflowRunEvent.created_at:type_name -> google.protobuf.Timestamp
+	44, // 12: controlplane.v1.WorkflowRunEvent.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 13: controlplane.v1.WorkflowRunEvent.source:type_name -> controlplane.v1.WorkflowRunEvent.Source
 	2,  // 14: controlplane.v1.WorkflowRunEvent.type:type_name -> controlplane.v1.WorkflowRunEvent.Type
 	3,  // 15: controlplane.v1.WorkflowRunEvent.status:type_name -> controlplane.v1.WorkflowRunEvent.Status
 	34, // 16: controlplane.v1.WorkflowRunEvent.attestation:type_name -> controlplane.v1.WorkflowRunEvent.AttestationAttributes
 	35, // 17: controlplane.v1.WorkflowRunEvent.material:type_name -> controlplane.v1.WorkflowRunEvent.MaterialAttributes
-	36, // 18: controlplane.v1.WorkflowRunEvent.push:type_name -> controlplane.v1.WorkflowRunEvent.PushAttributes
-	46, // 19: controlplane.v1.WorkflowRunServiceListRequest.status:type_name -> controlplane.v1.RunStatus
-	47, // 20: controlplane.v1.WorkflowRunServiceListRequest.policy_violations:type_name -> controlplane.v1.PolicyViolationsFilter
-	48, // 21: controlplane.v1.WorkflowRunServiceListRequest.policy_status:type_name -> controlplane.v1.PolicyStatusFilter
-	49, // 22: controlplane.v1.WorkflowRunServiceListRequest.policy_gates:type_name -> controlplane.v1.PolicyGatesFilter
-	50, // 23: controlplane.v1.WorkflowRunServiceListRequest.pagination:type_name -> controlplane.v1.CursorPaginationRequest
-	51, // 24: controlplane.v1.WorkflowRunServiceListResponse.result:type_name -> controlplane.v1.WorkflowRunItem
-	52, // 25: controlplane.v1.WorkflowRunServiceListResponse.pagination:type_name -> controlplane.v1.CursorPaginationResponse
-	38, // 26: controlplane.v1.WorkflowRunServiceViewResponse.result:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.Result
-	40, // 27: controlplane.v1.AttestationServiceGetUploadCredsResponse.result:type_name -> controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
-	41, // 28: controlplane.v1.AttestationServiceGetContractResponse.Result.workflow:type_name -> controlplane.v1.WorkflowItem
-	53, // 29: controlplane.v1.AttestationServiceGetContractResponse.Result.contract:type_name -> controlplane.v1.WorkflowContractVersionItem
-	51, // 30: controlplane.v1.AttestationServiceInitResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
-	32, // 31: controlplane.v1.AttestationServiceInitResponse.Result.signing_options:type_name -> controlplane.v1.AttestationServiceInitResponse.SigningOptions
-	37, // 32: controlplane.v1.WorkflowRunEvent.AttestationAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
-	37, // 33: controlplane.v1.WorkflowRunEvent.MaterialAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
-	37, // 34: controlplane.v1.WorkflowRunEvent.PushAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
-	51, // 35: controlplane.v1.WorkflowRunServiceViewResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
-	54, // 36: controlplane.v1.WorkflowRunServiceViewResponse.Result.attestation:type_name -> controlplane.v1.AttestationItem
-	39, // 37: controlplane.v1.WorkflowRunServiceViewResponse.Result.verification:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
-	55, // 38: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result.backend:type_name -> controlplane.v1.CASBackendItem
-	4,  // 39: controlplane.v1.AttestationService.FindOrCreateWorkflow:input_type -> controlplane.v1.FindOrCreateWorkflowRequest
-	11, // 40: controlplane.v1.AttestationService.GetContract:input_type -> controlplane.v1.AttestationServiceGetContractRequest
-	13, // 41: controlplane.v1.AttestationService.Init:input_type -> controlplane.v1.AttestationServiceInitRequest
-	15, // 42: controlplane.v1.AttestationService.Store:input_type -> controlplane.v1.AttestationServiceStoreRequest
-	28, // 43: controlplane.v1.AttestationService.GetUploadCreds:input_type -> controlplane.v1.AttestationServiceGetUploadCredsRequest
-	17, // 44: controlplane.v1.AttestationService.Cancel:input_type -> controlplane.v1.AttestationServiceCancelRequest
-	19, // 45: controlplane.v1.AttestationService.RecordEvent:input_type -> controlplane.v1.AttestationServiceRecordEventRequest
-	6,  // 46: controlplane.v1.AttestationService.GetPolicy:input_type -> controlplane.v1.AttestationServiceGetPolicyRequest
-	9,  // 47: controlplane.v1.AttestationService.GetPolicyGroup:input_type -> controlplane.v1.AttestationServiceGetPolicyGroupRequest
-	24, // 48: controlplane.v1.WorkflowRunService.List:input_type -> controlplane.v1.WorkflowRunServiceListRequest
-	26, // 49: controlplane.v1.WorkflowRunService.View:input_type -> controlplane.v1.WorkflowRunServiceViewRequest
-	21, // 50: controlplane.v1.WorkflowRunService.ListEvents:input_type -> controlplane.v1.WorkflowRunServiceListEventsRequest
-	5,  // 51: controlplane.v1.AttestationService.FindOrCreateWorkflow:output_type -> controlplane.v1.FindOrCreateWorkflowResponse
-	12, // 52: controlplane.v1.AttestationService.GetContract:output_type -> controlplane.v1.AttestationServiceGetContractResponse
-	14, // 53: controlplane.v1.AttestationService.Init:output_type -> controlplane.v1.AttestationServiceInitResponse
-	16, // 54: controlplane.v1.AttestationService.Store:output_type -> controlplane.v1.AttestationServiceStoreResponse
-	29, // 55: controlplane.v1.AttestationService.GetUploadCreds:output_type -> controlplane.v1.AttestationServiceGetUploadCredsResponse
-	18, // 56: controlplane.v1.AttestationService.Cancel:output_type -> controlplane.v1.AttestationServiceCancelResponse
-	20, // 57: controlplane.v1.AttestationService.RecordEvent:output_type -> controlplane.v1.AttestationServiceRecordEventResponse
-	7,  // 58: controlplane.v1.AttestationService.GetPolicy:output_type -> controlplane.v1.AttestationServiceGetPolicyResponse
-	10, // 59: controlplane.v1.AttestationService.GetPolicyGroup:output_type -> controlplane.v1.AttestationServiceGetPolicyGroupResponse
-	25, // 60: controlplane.v1.WorkflowRunService.List:output_type -> controlplane.v1.WorkflowRunServiceListResponse
-	27, // 61: controlplane.v1.WorkflowRunService.View:output_type -> controlplane.v1.WorkflowRunServiceViewResponse
-	22, // 62: controlplane.v1.WorkflowRunService.ListEvents:output_type -> controlplane.v1.WorkflowRunServiceListEventsResponse
-	51, // [51:63] is the sub-list for method output_type
-	39, // [39:51] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	45, // 18: controlplane.v1.WorkflowRunServiceListRequest.status:type_name -> controlplane.v1.RunStatus
+	46, // 19: controlplane.v1.WorkflowRunServiceListRequest.policy_violations:type_name -> controlplane.v1.PolicyViolationsFilter
+	47, // 20: controlplane.v1.WorkflowRunServiceListRequest.policy_status:type_name -> controlplane.v1.PolicyStatusFilter
+	48, // 21: controlplane.v1.WorkflowRunServiceListRequest.policy_gates:type_name -> controlplane.v1.PolicyGatesFilter
+	49, // 22: controlplane.v1.WorkflowRunServiceListRequest.pagination:type_name -> controlplane.v1.CursorPaginationRequest
+	50, // 23: controlplane.v1.WorkflowRunServiceListResponse.result:type_name -> controlplane.v1.WorkflowRunItem
+	51, // 24: controlplane.v1.WorkflowRunServiceListResponse.pagination:type_name -> controlplane.v1.CursorPaginationResponse
+	37, // 25: controlplane.v1.WorkflowRunServiceViewResponse.result:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.Result
+	39, // 26: controlplane.v1.AttestationServiceGetUploadCredsResponse.result:type_name -> controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
+	40, // 27: controlplane.v1.AttestationServiceGetContractResponse.Result.workflow:type_name -> controlplane.v1.WorkflowItem
+	52, // 28: controlplane.v1.AttestationServiceGetContractResponse.Result.contract:type_name -> controlplane.v1.WorkflowContractVersionItem
+	50, // 29: controlplane.v1.AttestationServiceInitResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
+	32, // 30: controlplane.v1.AttestationServiceInitResponse.Result.signing_options:type_name -> controlplane.v1.AttestationServiceInitResponse.SigningOptions
+	36, // 31: controlplane.v1.WorkflowRunEvent.AttestationAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
+	36, // 32: controlplane.v1.WorkflowRunEvent.MaterialAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
+	50, // 33: controlplane.v1.WorkflowRunServiceViewResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
+	53, // 34: controlplane.v1.WorkflowRunServiceViewResponse.Result.attestation:type_name -> controlplane.v1.AttestationItem
+	38, // 35: controlplane.v1.WorkflowRunServiceViewResponse.Result.verification:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
+	54, // 36: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result.backend:type_name -> controlplane.v1.CASBackendItem
+	4,  // 37: controlplane.v1.AttestationService.FindOrCreateWorkflow:input_type -> controlplane.v1.FindOrCreateWorkflowRequest
+	11, // 38: controlplane.v1.AttestationService.GetContract:input_type -> controlplane.v1.AttestationServiceGetContractRequest
+	13, // 39: controlplane.v1.AttestationService.Init:input_type -> controlplane.v1.AttestationServiceInitRequest
+	15, // 40: controlplane.v1.AttestationService.Store:input_type -> controlplane.v1.AttestationServiceStoreRequest
+	28, // 41: controlplane.v1.AttestationService.GetUploadCreds:input_type -> controlplane.v1.AttestationServiceGetUploadCredsRequest
+	17, // 42: controlplane.v1.AttestationService.Cancel:input_type -> controlplane.v1.AttestationServiceCancelRequest
+	19, // 43: controlplane.v1.AttestationService.RecordEvent:input_type -> controlplane.v1.AttestationServiceRecordEventRequest
+	6,  // 44: controlplane.v1.AttestationService.GetPolicy:input_type -> controlplane.v1.AttestationServiceGetPolicyRequest
+	9,  // 45: controlplane.v1.AttestationService.GetPolicyGroup:input_type -> controlplane.v1.AttestationServiceGetPolicyGroupRequest
+	24, // 46: controlplane.v1.WorkflowRunService.List:input_type -> controlplane.v1.WorkflowRunServiceListRequest
+	26, // 47: controlplane.v1.WorkflowRunService.View:input_type -> controlplane.v1.WorkflowRunServiceViewRequest
+	21, // 48: controlplane.v1.WorkflowRunService.ListEvents:input_type -> controlplane.v1.WorkflowRunServiceListEventsRequest
+	5,  // 49: controlplane.v1.AttestationService.FindOrCreateWorkflow:output_type -> controlplane.v1.FindOrCreateWorkflowResponse
+	12, // 50: controlplane.v1.AttestationService.GetContract:output_type -> controlplane.v1.AttestationServiceGetContractResponse
+	14, // 51: controlplane.v1.AttestationService.Init:output_type -> controlplane.v1.AttestationServiceInitResponse
+	16, // 52: controlplane.v1.AttestationService.Store:output_type -> controlplane.v1.AttestationServiceStoreResponse
+	29, // 53: controlplane.v1.AttestationService.GetUploadCreds:output_type -> controlplane.v1.AttestationServiceGetUploadCredsResponse
+	18, // 54: controlplane.v1.AttestationService.Cancel:output_type -> controlplane.v1.AttestationServiceCancelResponse
+	20, // 55: controlplane.v1.AttestationService.RecordEvent:output_type -> controlplane.v1.AttestationServiceRecordEventResponse
+	7,  // 56: controlplane.v1.AttestationService.GetPolicy:output_type -> controlplane.v1.AttestationServiceGetPolicyResponse
+	10, // 57: controlplane.v1.AttestationService.GetPolicyGroup:output_type -> controlplane.v1.AttestationServiceGetPolicyGroupResponse
+	25, // 58: controlplane.v1.WorkflowRunService.List:output_type -> controlplane.v1.WorkflowRunServiceListResponse
+	27, // 59: controlplane.v1.WorkflowRunService.View:output_type -> controlplane.v1.WorkflowRunServiceViewResponse
+	22, // 60: controlplane.v1.WorkflowRunService.ListEvents:output_type -> controlplane.v1.WorkflowRunServiceListEventsResponse
+	49, // [49:61] is the sub-list for method output_type
+	37, // [37:49] is the sub-list for method input_type
+	37, // [37:37] is the sub-list for extension type_name
+	37, // [37:37] is the sub-list for extension extendee
+	0,  // [0:37] is the sub-list for field type_name
 }
 
 func init() { file_controlplane_v1_workflow_run_proto_init() }
@@ -2990,7 +2921,6 @@ func file_controlplane_v1_workflow_run_proto_init() {
 	file_controlplane_v1_workflow_run_proto_msgTypes[19].OneofWrappers = []any{
 		(*WorkflowRunEvent_Attestation)(nil),
 		(*WorkflowRunEvent_Material)(nil),
-		(*WorkflowRunEvent_Push)(nil),
 	}
 	file_controlplane_v1_workflow_run_proto_msgTypes[22].OneofWrappers = []any{
 		(*WorkflowRunServiceViewRequest_Id)(nil),
@@ -3002,7 +2932,7 @@ func file_controlplane_v1_workflow_run_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_controlplane_v1_workflow_run_proto_rawDesc), len(file_controlplane_v1_workflow_run_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   37,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

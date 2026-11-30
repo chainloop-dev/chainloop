@@ -34,7 +34,8 @@ func TestRenderRunTimeline(t *testing.T) {
 		v := start.Add(d)
 		return &v
 	}
-	started := &action.RunEvent{CreatedAt: at(0), Key: timelineKeyAttestation, Status: "started", Attestation: &action.RunEventAttestation{}}
+	started := &action.RunEvent{CreatedAt: at(0), Key: timelineKeyAttestation, Status: "started", Attestation: &action.RunEventAttestation{
+		ContractName: "build", ContractRevision: 3, RunnerType: "GITHUB_ACTION", Policies: &action.RunEventPolicyCount{Evaluated: 2, Passed: 2}}}
 	material := func(d time.Duration, name, status, msg string, policies *action.RunEventPolicyCount) *action.RunEvent {
 		return &action.RunEvent{CreatedAt: at(d), Key: "chainloop.material." + name, Status: status, Message: msg,
 			Material: &action.RunEventMaterial{Name: name, Policies: policies}}
@@ -65,42 +66,49 @@ func TestRenderRunTimeline(t *testing.T) {
 					{Name: "build-log", Provided: true},
 				},
 			},
-			want: `Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 2 required provided · attestation policies: 2 passed
-├─ 10:02:21  ✓ sast-report       optional · 1 passed, 1 violated
-├─ 10:03:10  ✓ sbom              required · 2 passed · 1 failed
-│  ├─ 10:03:10  ✗ invalid CycloneDX document: missing bomFormat
-│  └─ 10:04:05  ✓ succeeded
-├─ 10:05:30  ✓ build-log         not in contract
-├─           ○ image             required · missing
-└─           ● waiting for push
-`,
+			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 2 required provided · attestation policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized                   contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:02:21  ✓ added evidence `sast-report`  optional · policies: 1 passed, 1 violated\n" +
+				"├─ 10:03:10  ✓ added evidence `sbom`         required · policies: 2 passed · 1 failed attempt\n" +
+				"│  ├─ 10:03:10  ✗ invalid CycloneDX document: missing bomFormat\n" +
+				"│  └─ 10:04:05  ✓ succeeded\n" +
+				"├─ 10:05:30  ✓ added evidence `build-log`    not in contract\n" +
+				"├─           ○ missing evidence `image`      required\n" +
+				"└─           ● waiting for push\n",
 		},
 		{
-			name: "finished run",
+			name: "stored run",
 			events: []*action.RunEvent{
 				started,
 				material(451*time.Second, "vulnerability-report", "succeeded", "", nil),
-				{CreatedAt: at(500 * time.Second), Key: "chainloop.push", Status: "succeeded", Push: &action.RunEventPush{Policies: &action.RunEventPolicyCount{Evaluated: 1, Passed: 1}}},
-				{CreatedAt: at(501 * time.Second), Key: timelineKeyAttestation, Status: "succeeded", Attestation: &action.RunEventAttestation{AttestationDigest: "sha256:4de7"}},
+				{CreatedAt: at(501 * time.Second), Key: timelineKeyAttestation, Status: "succeeded", Attestation: &action.RunEventAttestation{
+					AttestationDigest: "sha256:4de7a1b2c3d4e5f60718293a4b5c6d7e8f", Policies: &action.RunEventPolicyCount{Evaluated: 1, Passed: 1}}},
 			},
-			want: `Timeline · started 10:00:02 · finished 10:08:23 (8m21s) · stored
-├─ 10:07:33  ✓ vulnerability-report
-├─ 10:08:22  ✓ push                  1 passed
-└─ 10:08:23  ✓ attestation stored    sha256:4de7
-`,
+			want: "Timeline · started 10:00:02 · finished 10:08:23 (8m21s) · stored\n" +
+				"├─ 10:00:02  ✓ initialized                            contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:07:33  ✓ added evidence `vulnerability-report`\n" +
+				"└─ 10:08:23  ✓ pushed and stored                      policies: 1 passed · sha256:4de7a1b2c3d4…\n",
 		},
 		{
-			name: "blocked push, then expired",
+			name: "stored run blocked by a gate",
 			events: []*action.RunEvent{
 				started,
-				{CreatedAt: at(60 * time.Second), Key: "chainloop.push", Status: "failed", Message: "blocked by policy gates: sast-no-critical",
-					Push: &action.RunEventPush{Policies: &action.RunEventPolicyCount{Evaluated: 1, Violated: 1}, BlockingPolicies: []string{"sast-no-critical"}}},
+				{CreatedAt: at(60 * time.Second), Key: timelineKeyAttestation, Status: "succeeded", Attestation: &action.RunEventAttestation{
+					AttestationDigest: "sha256:4de7", Policies: &action.RunEventPolicyCount{Evaluated: 1, Violated: 1}, BlockingPolicies: []string{"sast-no-critical"}}},
+			},
+			want: "Timeline · started 10:00:02 · finished 10:01:02 (1m0s) · stored\n" +
+				"├─ 10:00:02  ✓ initialized        contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"└─ 10:01:02  ✓ pushed and stored  policies: 1 violated · blocked by: sast-no-critical · sha256:4de7\n",
+		},
+		{
+			name: "expired run",
+			events: []*action.RunEvent{
+				started,
 				{CreatedAt: at(3600 * time.Second), Key: timelineKeyAttestation, Status: "failed", Message: "expired"},
 			},
-			want: `Timeline · started 10:00:02 · finished 11:00:02 (1h0m0s) · failed
-├─ 10:01:02  ✗ push                1 violated · blocked by: sast-no-critical
-└─ 11:00:02  ✗ attestation failed  expired
-`,
+			want: "Timeline · started 10:00:02 · finished 11:00:02 (1h0m0s) · failed\n" +
+				"├─ 10:00:02  ✓ initialized  contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"└─ 11:00:02  ✗ failed       expired\n",
 		},
 	}
 

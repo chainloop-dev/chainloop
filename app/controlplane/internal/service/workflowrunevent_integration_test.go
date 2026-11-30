@@ -326,7 +326,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordEventValidation() {
 		{
 			name: "attributes that do not match the type",
 			event: &pb.WorkflowRunEvent{
-				Type: pb.WorkflowRunEvent_TYPE_PUSH, Key: "chainloop.push", Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+				Type: pb.WorkflowRunEvent_TYPE_ATTESTATION, Key: "chainloop.attestation", Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
 				Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: sbomMaterial}},
 			},
 		},

@@ -7,6 +7,14 @@
       "maxLength": 256,
       "type": "string"
     },
+    "^(blocking_policies)$": {
+      "description": "gated policies with violations in the stored attestation, empty when the check\n was bypassed. Set on the closing event only.",
+      "items": {
+        "maxLength": 256,
+        "type": "string"
+      },
+      "type": "array"
+    },
     "^(cli_version)$": {
       "maxLength": 256,
       "type": "string"
@@ -33,6 +41,14 @@
       "maxLength": 256,
       "type": "string"
     },
+    "blockingPolicies": {
+      "description": "gated policies with violations in the stored attestation, empty when the check\n was bypassed. Set on the closing event only.",
+      "items": {
+        "maxLength": 256,
+        "type": "string"
+      },
+      "type": "array"
+    },
     "cliVersion": {
       "maxLength": 256,
       "type": "string"
@@ -48,7 +64,7 @@
     },
     "policies": {
       "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.jsonschema.json",
-      "description": "results of the attestation policies evaluated at init"
+      "description": "results of the attestation policies: the ones evaluated at init on the start event,\n the ones of the stored attestation on the closing event"
     },
     "remoteState": {
       "type": "boolean"

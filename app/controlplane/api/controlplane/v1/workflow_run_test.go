@@ -67,8 +67,8 @@ func TestAttestationServiceRecordEventRequestLimits(t *testing.T) {
 		{
 			desc: "over 100 blocking policies",
 			mutate: func(ev *v1.WorkflowRunEvent) {
-				ev.Type = v1.WorkflowRunEvent_TYPE_PUSH
-				ev.Attributes = &v1.WorkflowRunEvent_Push{Push: &v1.WorkflowRunEvent_PushAttributes{BlockingPolicies: names(101)}}
+				ev.Type = v1.WorkflowRunEvent_TYPE_ATTESTATION
+				ev.Attributes = &v1.WorkflowRunEvent_Attestation{Attestation: &v1.WorkflowRunEvent_AttestationAttributes{BlockingPolicies: names(101)}}
 			},
 			wantErr: true,
 		},

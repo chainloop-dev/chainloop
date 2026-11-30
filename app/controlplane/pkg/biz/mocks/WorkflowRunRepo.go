@@ -21,10 +21,19 @@ func NewWorkflowRunRepo(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *WorkflowRunRepo {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &WorkflowRunRepo{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -78,7 +87,7 @@ type WorkflowRunRepo_Create_Call struct {
 // Create is a helper method to define mock.On call
 //   - ctx context.Context
 //   - opts *biz.WorkflowRunRepoCreateOpts
-func (_e *WorkflowRunRepo_Expecter) Create(ctx interface{}, opts interface{}) *WorkflowRunRepo_Create_Call {
+func (_e *WorkflowRunRepo_Expecter) Create(ctx any, opts any) *WorkflowRunRepo_Create_Call {
 	return &WorkflowRunRepo_Create_Call{Call: _e.mock.On("Create", ctx, opts)}
 }
 
@@ -135,7 +144,7 @@ type WorkflowRunRepo_Expire_Call struct {
 // Expire is a helper method to define mock.On call
 //   - ctx context.Context
 //   - id uuid.UUID
-func (_e *WorkflowRunRepo_Expecter) Expire(ctx interface{}, id interface{}) *WorkflowRunRepo_Expire_Call {
+func (_e *WorkflowRunRepo_Expecter) Expire(ctx any, id any) *WorkflowRunRepo_Expire_Call {
 	return &WorkflowRunRepo_Expire_Call{Call: _e.mock.On("Expire", ctx, id)}
 }
 
@@ -203,7 +212,7 @@ type WorkflowRunRepo_FindByAttestationDigest_Call struct {
 // FindByAttestationDigest is a helper method to define mock.On call
 //   - ctx context.Context
 //   - digest string
-func (_e *WorkflowRunRepo_Expecter) FindByAttestationDigest(ctx interface{}, digest interface{}) *WorkflowRunRepo_FindByAttestationDigest_Call {
+func (_e *WorkflowRunRepo_Expecter) FindByAttestationDigest(ctx any, digest any) *WorkflowRunRepo_FindByAttestationDigest_Call {
 	return &WorkflowRunRepo_FindByAttestationDigest_Call{Call: _e.mock.On("FindByAttestationDigest", ctx, digest)}
 }
 
@@ -271,7 +280,7 @@ type WorkflowRunRepo_FindByID_Call struct {
 // FindByID is a helper method to define mock.On call
 //   - ctx context.Context
 //   - ID uuid.UUID
-func (_e *WorkflowRunRepo_Expecter) FindByID(ctx interface{}, ID interface{}) *WorkflowRunRepo_FindByID_Call {
+func (_e *WorkflowRunRepo_Expecter) FindByID(ctx any, ID any) *WorkflowRunRepo_FindByID_Call {
 	return &WorkflowRunRepo_FindByID_Call{Call: _e.mock.On("FindByID", ctx, ID)}
 }
 
@@ -340,7 +349,7 @@ type WorkflowRunRepo_FindByIDInOrg_Call struct {
 //   - ctx context.Context
 //   - orgID uuid.UUID
 //   - ID uuid.UUID
-func (_e *WorkflowRunRepo_Expecter) FindByIDInOrg(ctx interface{}, orgID interface{}, ID interface{}) *WorkflowRunRepo_FindByIDInOrg_Call {
+func (_e *WorkflowRunRepo_Expecter) FindByIDInOrg(ctx any, orgID any, ID any) *WorkflowRunRepo_FindByIDInOrg_Call {
 	return &WorkflowRunRepo_FindByIDInOrg_Call{Call: _e.mock.On("FindByIDInOrg", ctx, orgID, ID)}
 }
 
@@ -413,7 +422,7 @@ type WorkflowRunRepo_GetBundle_Call struct {
 // GetBundle is a helper method to define mock.On call
 //   - ctx context.Context
 //   - wrID uuid.UUID
-func (_e *WorkflowRunRepo_Expecter) GetBundle(ctx interface{}, wrID interface{}) *WorkflowRunRepo_GetBundle_Call {
+func (_e *WorkflowRunRepo_Expecter) GetBundle(ctx any, wrID any) *WorkflowRunRepo_GetBundle_Call {
 	return &WorkflowRunRepo_GetBundle_Call{Call: _e.mock.On("GetBundle", ctx, wrID)}
 }
 
@@ -489,7 +498,7 @@ type WorkflowRunRepo_List_Call struct {
 //   - orgID uuid.UUID
 //   - f *biz.RunListFilters
 //   - p *pagination.CursorOptions
-func (_e *WorkflowRunRepo_Expecter) List(ctx interface{}, orgID interface{}, f interface{}, p interface{}) *WorkflowRunRepo_List_Call {
+func (_e *WorkflowRunRepo_Expecter) List(ctx any, orgID any, f any, p any) *WorkflowRunRepo_List_Call {
 	return &WorkflowRunRepo_List_Call{Call: _e.mock.On("List", ctx, orgID, f, p)}
 }
 
@@ -568,7 +577,7 @@ type WorkflowRunRepo_ListNotFinishedOlderThan_Call struct {
 //   - ctx context.Context
 //   - olderThan time.Time
 //   - limit int
-func (_e *WorkflowRunRepo_Expecter) ListNotFinishedOlderThan(ctx interface{}, olderThan interface{}, limit interface{}) *WorkflowRunRepo_ListNotFinishedOlderThan_Call {
+func (_e *WorkflowRunRepo_Expecter) ListNotFinishedOlderThan(ctx any, olderThan any, limit any) *WorkflowRunRepo_ListNotFinishedOlderThan_Call {
 	return &WorkflowRunRepo_ListNotFinishedOlderThan_Call{Call: _e.mock.On("ListNotFinishedOlderThan", ctx, olderThan, limit)}
 }
 
@@ -606,16 +615,16 @@ func (_c *WorkflowRunRepo_ListNotFinishedOlderThan_Call) RunAndReturn(run func(c
 }
 
 // MarkAsFinished provides a mock function for the type WorkflowRunRepo
-func (_mock *WorkflowRunRepo) MarkAsFinished(ctx context.Context, ID uuid.UUID, status biz.WorkflowRunStatus, reason string) error {
-	ret := _mock.Called(ctx, ID, status, reason)
+func (_mock *WorkflowRunRepo) MarkAsFinished(ctx context.Context, ID uuid.UUID, status biz.WorkflowRunStatus, reason string, policies *biz.WorkflowRunPolicyResults) error {
+	ret := _mock.Called(ctx, ID, status, reason, policies)
 
 	if len(ret) == 0 {
 		panic("no return value specified for MarkAsFinished")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, biz.WorkflowRunStatus, string) error); ok {
-		r0 = returnFunc(ctx, ID, status, reason)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, biz.WorkflowRunStatus, string, *biz.WorkflowRunPolicyResults) error); ok {
+		r0 = returnFunc(ctx, ID, status, reason, policies)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -632,11 +641,12 @@ type WorkflowRunRepo_MarkAsFinished_Call struct {
 //   - ID uuid.UUID
 //   - status biz.WorkflowRunStatus
 //   - reason string
-func (_e *WorkflowRunRepo_Expecter) MarkAsFinished(ctx interface{}, ID interface{}, status interface{}, reason interface{}) *WorkflowRunRepo_MarkAsFinished_Call {
-	return &WorkflowRunRepo_MarkAsFinished_Call{Call: _e.mock.On("MarkAsFinished", ctx, ID, status, reason)}
+//   - policies *biz.WorkflowRunPolicyResults
+func (_e *WorkflowRunRepo_Expecter) MarkAsFinished(ctx any, ID any, status any, reason any, policies any) *WorkflowRunRepo_MarkAsFinished_Call {
+	return &WorkflowRunRepo_MarkAsFinished_Call{Call: _e.mock.On("MarkAsFinished", ctx, ID, status, reason, policies)}
 }
 
-func (_c *WorkflowRunRepo_MarkAsFinished_Call) Run(run func(ctx context.Context, ID uuid.UUID, status biz.WorkflowRunStatus, reason string)) *WorkflowRunRepo_MarkAsFinished_Call {
+func (_c *WorkflowRunRepo_MarkAsFinished_Call) Run(run func(ctx context.Context, ID uuid.UUID, status biz.WorkflowRunStatus, reason string, policies *biz.WorkflowRunPolicyResults)) *WorkflowRunRepo_MarkAsFinished_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -654,11 +664,16 @@ func (_c *WorkflowRunRepo_MarkAsFinished_Call) Run(run func(ctx context.Context,
 		if args[3] != nil {
 			arg3 = args[3].(string)
 		}
+		var arg4 *biz.WorkflowRunPolicyResults
+		if args[4] != nil {
+			arg4 = args[4].(*biz.WorkflowRunPolicyResults)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -669,7 +684,7 @@ func (_c *WorkflowRunRepo_MarkAsFinished_Call) Return(err error) *WorkflowRunRep
 	return _c
 }
 
-func (_c *WorkflowRunRepo_MarkAsFinished_Call) RunAndReturn(run func(ctx context.Context, ID uuid.UUID, status biz.WorkflowRunStatus, reason string) error) *WorkflowRunRepo_MarkAsFinished_Call {
+func (_c *WorkflowRunRepo_MarkAsFinished_Call) RunAndReturn(run func(ctx context.Context, ID uuid.UUID, status biz.WorkflowRunStatus, reason string, policies *biz.WorkflowRunPolicyResults) error) *WorkflowRunRepo_MarkAsFinished_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -702,7 +717,7 @@ type WorkflowRunRepo_SaveAttestationBundle_Call struct {
 //   - digest string
 //   - bundle []byte
 //   - blockReleasedVersions bool
-func (_e *WorkflowRunRepo_Expecter) SaveAttestationBundle(ctx interface{}, ID interface{}, digest interface{}, bundle interface{}, blockReleasedVersions interface{}) *WorkflowRunRepo_SaveAttestationBundle_Call {
+func (_e *WorkflowRunRepo_Expecter) SaveAttestationBundle(ctx any, ID any, digest any, bundle any, blockReleasedVersions any) *WorkflowRunRepo_SaveAttestationBundle_Call {
 	return &WorkflowRunRepo_SaveAttestationBundle_Call{Call: _e.mock.On("SaveAttestationBundle", ctx, ID, digest, bundle, blockReleasedVersions)}
 }
 
@@ -776,7 +791,7 @@ type WorkflowRunRepo_SaveAttestationDigest_Call struct {
 //   - ID uuid.UUID
 //   - digest string
 //   - blockReleasedVersions bool
-func (_e *WorkflowRunRepo_Expecter) SaveAttestationDigest(ctx interface{}, ID interface{}, digest interface{}, blockReleasedVersions interface{}) *WorkflowRunRepo_SaveAttestationDigest_Call {
+func (_e *WorkflowRunRepo_Expecter) SaveAttestationDigest(ctx any, ID any, digest any, blockReleasedVersions any) *WorkflowRunRepo_SaveAttestationDigest_Call {
 	return &WorkflowRunRepo_SaveAttestationDigest_Call{Call: _e.mock.On("SaveAttestationDigest", ctx, ID, digest, blockReleasedVersions)}
 }
 
@@ -844,7 +859,7 @@ type WorkflowRunRepo_UpdatePolicyStatus_Call struct {
 //   - ctx context.Context
 //   - ID uuid.UUID
 //   - summary *chainloop.PolicyStatusSummary
-func (_e *WorkflowRunRepo_Expecter) UpdatePolicyStatus(ctx interface{}, ID interface{}, summary interface{}) *WorkflowRunRepo_UpdatePolicyStatus_Call {
+func (_e *WorkflowRunRepo_Expecter) UpdatePolicyStatus(ctx any, ID any, summary any) *WorkflowRunRepo_UpdatePolicyStatus_Call {
 	return &WorkflowRunRepo_UpdatePolicyStatus_Call{Call: _e.mock.On("UpdatePolicyStatus", ctx, ID, summary)}
 }
 

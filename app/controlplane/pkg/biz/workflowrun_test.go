@@ -175,7 +175,7 @@ func (s *workflowrunTestSuite) TestMarkAsFinished() {
 				uuid, err := uuid.Parse(tc.id)
 				require.NoError(t, err)
 
-				s.repo.On("MarkAsFinished", mock.Anything, uuid, tc.status, tc.reason).Return(nil)
+				s.repo.On("MarkAsFinished", mock.Anything, uuid, tc.status, tc.reason, (*biz.WorkflowRunPolicyResults)(nil)).Return(nil)
 			}
 
 			// s.repo.On("MarkAsFinished", s.ctx, id, tc.wantStatus, tc.reason).Return(tc.err)

@@ -51,9 +51,6 @@ type AttestationPushOpts struct {
 	ConnectionInsecure                         bool
 	LocalStatePath                             string
 	SignServerOpts                             *SignServerOpts
-	// NoPolicyGates tells that the caller does not enforce policy gates after the push,
-	// so the push event never reports a blocked push
-	NoPolicyGates bool
 }
 
 // SignServerOpts holds SignServer integration options
@@ -92,7 +89,6 @@ type AttestationPush struct {
 	connectionInsecure                         bool
 	localStatePath                             string
 	signServerOpts                             *SignServerOpts
-	noPolicyGates                              bool
 	*newCrafterOpts
 }
 
@@ -108,7 +104,6 @@ func NewAttestationPush(cfg *AttestationPushOpts) (*AttestationPush, error) {
 		casCAPath:          cfg.CASCAPath,
 		connectionInsecure: cfg.ConnectionInsecure,
 		signServerOpts:     cfg.SignServerOpts,
-		noPolicyGates:      cfg.NoPolicyGates,
 		localStatePath:     cfg.LocalStatePath,
 		newCrafterOpts:     &newCrafterOpts{cpConnection: cfg.CPConnection, opts: opts},
 	}, nil
@@ -291,11 +286,6 @@ func (action *AttestationPush) Run(ctx context.Context, attestationID string, ru
 
 	workflow := crafter.CraftingState.Attestation.GetWorkflow()
 
-	// Progress events are best effort, they never stop the push. The push command
-	// enforces the same gates after the attestation is stored.
-	recordPushEvent(ctx, newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger),
-		crafter.CraftingState.CraftingState, attestationStatus.PolicyEvaluations, bypassPolicyCheck || action.noPolicyGates)
-
 	attestationResult.Digest, err = pushToControlPlane(ctx, action.CPConnection, bundle, workflow.GetWorkflowRunId(), workflow.GetVersion().GetMarkAsReleased())
 	if err != nil {
 		return nil, fmt.Errorf("pushing to control plane: %w", err)
@@ -335,18 +325,6 @@ func (action *AttestationPush) saveBundle(bundle *protobundle.Bundle) error {
 	}
 
 	return nil
-}
-
-// recordPushEvent records the push event with all the attestation policies of the run. It
-// fails when gates block the push and the check is not bypassed. A dry run has no run, so
-// its recorder sends nothing.
-func recordPushEvent(ctx context.Context, events *runEventRecorder, state *v1.CraftingState, evaluations map[string][]*PolicyEvaluation, bypassPolicyCheck bool) {
-	var blocking []string
-	if !bypassPolicyCheck {
-		blocking = BlockingPolicies(evaluations)
-	}
-
-	_ = events.Record(ctx, pushEvent(state, blocking))
 }
 
 // BlockingPolicies returns the sorted names of the gated policies with a violation that an

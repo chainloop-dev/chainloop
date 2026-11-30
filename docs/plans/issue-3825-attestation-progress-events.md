@@ -144,16 +144,16 @@ R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 +  string key = 5 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
 +  Status status = 6 [(buf.validate.field).enum = {not_in: [0], defined_only: true}];
 +  string message = 7 [(buf.validate.field).string.max_bytes = 1024];
-+  oneof attributes { AttestationAttributes attestation = 10; MaterialAttributes material = 11; PushAttributes push = 12; }
++  oneof attributes { AttestationAttributes attestation = 10; MaterialAttributes material = 11; }
++  reserved 12; reserved "push"; // the push event was dropped (spec D-011)
 +
 +  enum Source { SOURCE_UNSPECIFIED = 0; SOURCE_CLI = 1; SOURCE_CONTROL_PLANE = 2; }
-+  enum Type { TYPE_UNSPECIFIED = 0; TYPE_ATTESTATION = 1; TYPE_MATERIAL = 2; TYPE_PUSH = 3; } // TYPE_CUSTOM = 4 in M2
++  enum Type { TYPE_UNSPECIFIED = 0; TYPE_ATTESTATION = 1; TYPE_MATERIAL = 2; reserved 3; reserved "TYPE_PUSH"; } // TYPE_CUSTOM = 4 in M2
 +  enum Status { STATUS_UNSPECIFIED = 0; STATUS_STARTED = 1; STATUS_SUCCEEDED = 2; STATUS_FAILED = 3; STATUS_CANCELED = 4; }
 +  // Every string attribute below has [(buf.validate.field).string.max_len = 256] (D-010).
 +  // Every policy name list has [(buf.validate.field).repeated = {max_items: 100, items: {string: {max_len: 256}}}].
-+  message AttestationAttributes { string contract_name = 1; int32 contract_revision = 2; string runner_type = 3; bool remote_state = 4; string cli_version = 5; string attestation_digest = 6; PolicyCounts policies = 7; }
++  message AttestationAttributes { string contract_name = 1; int32 contract_revision = 2; string runner_type = 3; bool remote_state = 4; string cli_version = 5; string attestation_digest = 6; PolicyCounts policies = 7; repeated string blocking_policies = 8; }
 +  message MaterialAttributes { string name = 1; string material_type = 2; string value = 3; string digest = 4; bool in_contract = 5; bool added_by_collector = 6; PolicyCounts policies = 7; }
-+  message PushAttributes { PolicyCounts policies = 1; repeated string blocking_policies = 2; }
 +  message PolicyCounts { int32 evaluated = 1; int32 passed = 2; int32 violated = 3; int32 skipped = 4; repeated string violated_policies = 5; }
 +}
 ```
@@ -211,12 +211,12 @@ R-007. `deployment/chainloop/values.yaml`, rendered into the control plane confi
 
 | # | Milestone | You get | Requirements | Depends on |
 |---|-----------|---------|--------------|------------|
-| M1 | Automatic progress | `describe` shows a run in progress: elapsed time, provided and missing materials, policy counts, and the timeline | R-001 to R-008 | none |
+| M1 | Automatic progress | `describe` shows a run in progress: elapsed time, provided and missing materials, policy counts, and the timeline | R-001 to R-008, R-010, R-011 | none |
 | M2 | Custom events | A pipeline adds its own steps to the timeline with `chainloop attestation event` | R-009 | M1 |
 
 ### M1: Automatic progress
 
-The control plane gets the event table, the write and read calls, the closing events, and the deletion of old events. The CLI records events from `init`, `add`, and `push`, and `describe` shows them. The write call copies `Store`, the read call copies the run view, and the run expiry job also deletes old events.
+The control plane gets the event table, the write and read calls, the closing events, and the deletion of old events. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the read call copies the run view, and the run expiry job also deletes old events.
 
 **Done when:** a CI attestation with a failed and a repeated `add` shows in `describe` as in User-facing changes. The closing event matches the run status after store, reset, and expiry. Tested by the CLI action tests and the control plane integration tests.
 
@@ -260,13 +260,13 @@ Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete
 </details>
 
 <details>
-<summary><strong>03 / 07 · Close the timeline when the run is stored, canceled, or expired (R-006)</strong></summary>
+<summary><strong>03 / 07 · Close the timeline when the run is stored, canceled, or expired (R-011)</strong></summary>
 
-Wrap the status update and the insert of the closing `chainloop.attestation` event in one transaction, with source CONTROL_PLANE. `Expire` locks the run row and skips the update and the insert when the run is no longer initialized. So a run that a store finishes during the sweep gets one closing event. On store, read the attestation digest from the run row, because the store path saves it before it finishes the run. Do not change the signature.
+Wrap the status update and the insert of the closing `chainloop.attestation` event in one transaction, with source CONTROL_PLANE. `Expire` locks the run row and skips the update and the insert when the run is no longer initialized. So a run that a store finishes during the sweep gets one closing event. On store, read the attestation digest from the run row, because the store path saves it before it finishes the run. The store path also reads the predicate of the attestation that it stores. It passes the attestation policy counts and the gated policies with violations to `MarkAsFinished` (spec R-011). The use case takes them as an option, and the repository as a new parameter. The list of gated policies is empty when the predicate shows a bypass of the check. When the policy evaluations are in the CAS and not in the predicate, the closing event has no policy results.
 
 | Run change | Closing status | Code |
 |------------|----------------|------|
-| Store | succeeded, with the digest | `MarkAsFinished` |
+| Store | succeeded, with the digest, the attestation policy counts, and the gated policies | `MarkAsFinished` |
 | Reset, trigger CANCELLATION | canceled | `MarkAsFinished` |
 | Reset, trigger FAILURE | failed | `MarkAsFinished` |
 | Expiry | failed, message "expired" | `Expire` |
@@ -274,6 +274,7 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 | File | Change |
 |------|--------|
 | `app/controlplane/pkg/data/workflowrun.go` | Use a transaction in `MarkAsFinished` and `Expire`, and insert the event. |
+| `app/controlplane/pkg/biz/workflowrunevent.go`, `app/controlplane/internal/service/attestation.go` | Read the policy results from the stored predicate, and pass them to `MarkAsFinished`. |
 | `app/controlplane/pkg/data/workflowrunevent_integration_test.go` | Add a table test for the four rows, and a test that expiry skips a stored run. |
 | `app/controlplane/pkg/biz/attestationstate_integration_test.go` | Change the existing test that expires a finished run to use a run in progress, because expiry now skips a finished run. |
 
@@ -282,7 +283,7 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 <details>
 <summary><strong>04 / 07 · Serve the write and read calls with the checks of Store and View (R-003)</strong></summary>
 
-`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION, MATERIAL, and PUSH, with a key that starts with `chainloop.`, and an attributes field that matches the type. `ListEvents` copies the checks of `View`.
+`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `ListEvents` copies the checks of `View`.
 
 | Caller | `RecordEvent` | `ListEvents` |
 |--------|---------------|--------------|
@@ -320,9 +321,9 @@ Add a retention duration to the attestations section of the config, with a defau
 </details>
 
 <details>
-<summary><strong>06 / 07 · Record events from init, add, and push, so the run shows its progress (R-001, R-002, R-005)</strong></summary>
+<summary><strong>06 / 07 · Record events from init and add, so the run shows its progress (R-010, R-002, R-005)</strong></summary>
 
-Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout. It cuts the message to 1 KB, the value to 256 characters, and each list of policy names to 100 names. The callers in M1 do not stop on its error. At the end of `init`, after the collectors and the init policies, `init` records the start with the init policy counts. Then it records the materials that collectors added. `add` records success or the error. An `add` that expands an archive into more than 20 materials records one summary event, as the spec describes. A smaller archive records one event for each material. Both also record an event for the evidence material of the archive file (`<prefix>-archive`). After the push policies and the dry-run return, and before `Store`, `push` records `chainloop.push`. It counts all attestation evaluations in the state, from `init` and from `push`. The status is failed when a gate that is not bypassed blocks the push, with the blocking policies. Else it is succeeded. Move the gate check from the push command into the push action, as a function that returns the blocking policies. The action and the command then use the same check. A dry run records no push event. The policy counts come from the evaluations in the crafting state.
+Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout. It cuts the message to 1 KB, the value to 256 characters, and each list of policy names to 100 names. The callers in M1 do not stop on its error. At the end of `init`, after the collectors and the init policies, `init` records the start with the init policy counts. Then it records the materials that collectors added. `add` records success or the error. An `add` that expands an archive into more than 20 materials records one summary event, as the spec describes. A smaller archive records one event for each material. Both also record an event for the evidence material of the archive file (`<prefix>-archive`). `push` records no event: the closing event of the store shows it (spec D-011). Move the gate check from the push command into the push action, as a function that returns the blocking policies. The policy counts come from the evaluations in the crafting state.
 
 | Answer of the control plane | Recorder |
 |-----------------------------|----------|
@@ -333,16 +334,16 @@ Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-sec
 | File | Change |
 |------|--------|
 | `app/cli/pkg/action/runevents.go` | New recorder and the builders for each event type. |
-| `app/cli/pkg/action/attestation_init.go`, `attestation_add.go`, `attestation_push.go` | Record after each action, and the push event before `Store`. Add the gate function to `attestation_push.go`. |
+| `app/cli/pkg/action/attestation_init.go`, `attestation_add.go`, `attestation_push.go` | Record after each action of `init` and `add`. Add the gate function to `attestation_push.go`. |
 | `app/cli/cmd/attestation_push.go` | Call the gate function of the action in `validatePolicyEnforcement`. |
-| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. Also test a blocked push, a bypassed gate, and a dry run. Test an archive above and at 20 materials, each with the event of the archive file. |
+| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. Also test the gate function. Test an archive above and at 20 materials, each with the event of the archive file. |
 
 </details>
 
 <details>
 <summary><strong>07 / 07 · Show the progress in workflow run describe (R-004)</strong></summary>
 
-`describe` calls `ListEvents` for each run. When the run state is initialized, it joins the contract materials of the run view with the latest material event for each `MaterialAttributes.name`. It adds the other materials as not in the contract. It takes the attestation policy counts from the latest `chainloop.push` event, or else from the start event. It groups the timeline by key, with durations. For a finished run, it prints the timeline after the attestation. Any error from `ListEvents` keeps the current output, and `describe` does not fail. `Unimplemented` gives a debug log, and other errors give a warning.
+`describe` calls `ListEvents` for each run. When the run state is initialized, it joins the contract materials of the run view with the latest material event for each `MaterialAttributes.name`. It adds the other materials as not in the contract. It takes the attestation policy counts from the closing event of the store, or else from the start event. It shows the timeline as a tree: one line for each step, with the events of a repeated step below it. The last line is "pushed and stored" from the closing event, with the policy counts, the gated policies, and the short digest. A run in progress ends with "waiting for push", and a reset or expired run ends with its status and message. For a finished run, it prints the timeline after the attestation. Any error from `ListEvents` keeps the current output, and `describe` does not fail. `Unimplemented` gives a debug log, and other errors give a warning.
 
 | File | Change |
 |------|--------|

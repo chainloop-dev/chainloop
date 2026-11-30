@@ -275,8 +275,6 @@ func (e *AttestationExecutor) Push(ctx context.Context) (*AttestationResult, err
 		ConnectionInsecure: casInsecure(),
 		CLIVersion:         cliVersion,
 		CLIDigest:          cliDigest,
-		// Trace pushes do not enforce policy gates
-		NoPolicyGates: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create attestation push action: %w", err)
