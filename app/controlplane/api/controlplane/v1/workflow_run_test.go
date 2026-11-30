@@ -64,14 +64,6 @@ func TestAttestationServiceRecordEventRequestLimits(t *testing.T) {
 			},
 			wantErr: true,
 		},
-		{
-			desc: "over 100 blocking policies",
-			mutate: func(ev *v1.WorkflowRunEvent) {
-				ev.Type = v1.WorkflowRunEvent_TYPE_ATTESTATION
-				ev.Attributes = &v1.WorkflowRunEvent_Attestation{Attestation: &v1.WorkflowRunEvent_AttestationAttributes{BlockingPolicies: names(101)}}
-			},
-			wantErr: true,
-		},
 	}
 
 	validator, err := protovalidate.New()

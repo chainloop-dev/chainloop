@@ -186,20 +186,35 @@ func (e *GateError) Error() string {
 	return fmt.Sprintf("the policy %q is configured as a gate and has violations", e.PolicyName)
 }
 
+// hasGatingViolation reports whether any of the supplied violations should
+// count toward the policy gate. Entries flagged Suppress (typically because
+// an assessment renders the finding NOT_AFFECTED) are excluded.
+func hasGatingViolation(violations []*action.PolicyViolation) bool {
+	for _, v := range violations {
+		if !v.Suppress {
+			return true
+		}
+	}
+	return false
+}
+
 func validatePolicyEnforcement(status *action.AttestationStatusResult, bypassPolicyCheck bool) error {
 	// Block if any of the policies acts as a gate. Organization and contract
 	// enforcement are already resolved into each evaluation's gate. Entries
 	// flagged Suppress are excluded from the gate count but remain in
 	// eval.Violations for CAS storage and ingestion (audit trail preserved).
-	blocking := action.BlockingPolicies(status.PolicyEvaluations)
-	if len(blocking) == 0 {
-		return nil
+	for _, evaluations := range status.PolicyEvaluations {
+		for _, eval := range evaluations {
+			if eval.Gate && hasGatingViolation(eval.Violations) {
+				if bypassPolicyCheck {
+					logger.Warn().Msg(exceptionBypassPolicyCheck)
+					continue
+				}
+
+				return NewGateError(eval.Name)
+			}
+		}
 	}
 
-	if bypassPolicyCheck {
-		logger.Warn().Msg(exceptionBypassPolicyCheck)
-		return nil
-	}
-
-	return NewGateError(blocking[0])
+	return nil
 }

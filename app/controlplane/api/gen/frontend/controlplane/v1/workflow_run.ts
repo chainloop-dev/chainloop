@@ -397,16 +397,8 @@ export interface WorkflowRunEvent_AttestationAttributes {
   remoteState: boolean;
   cliVersion: string;
   attestationDigest: string;
-  /**
-   * results of the attestation policies: the ones evaluated at init on the start event,
-   * the ones of the stored attestation on the closing event
-   */
+  /** results of the attestation policies evaluated at init */
   policies?: WorkflowRunEvent_PolicyCounts;
-  /**
-   * gated policies with violations in the stored attestation, empty when the check
-   * was bypassed. Set on the closing event only.
-   */
-  blockingPolicies: string[];
 }
 
 export interface WorkflowRunEvent_MaterialAttributes {
@@ -2623,7 +2615,6 @@ function createBaseWorkflowRunEvent_AttestationAttributes(): WorkflowRunEvent_At
     cliVersion: "",
     attestationDigest: "",
     policies: undefined,
-    blockingPolicies: [],
   };
 }
 
@@ -2649,9 +2640,6 @@ export const WorkflowRunEvent_AttestationAttributes = {
     }
     if (message.policies !== undefined) {
       WorkflowRunEvent_PolicyCounts.encode(message.policies, writer.uint32(58).fork()).ldelim();
-    }
-    for (const v of message.blockingPolicies) {
-      writer.uint32(66).string(v!);
     }
     return writer;
   },
@@ -2712,13 +2700,6 @@ export const WorkflowRunEvent_AttestationAttributes = {
 
           message.policies = WorkflowRunEvent_PolicyCounts.decode(reader, reader.uint32());
           continue;
-        case 8:
-          if (tag !== 66) {
-            break;
-          }
-
-          message.blockingPolicies.push(reader.string());
-          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2737,9 +2718,6 @@ export const WorkflowRunEvent_AttestationAttributes = {
       cliVersion: isSet(object.cliVersion) ? String(object.cliVersion) : "",
       attestationDigest: isSet(object.attestationDigest) ? String(object.attestationDigest) : "",
       policies: isSet(object.policies) ? WorkflowRunEvent_PolicyCounts.fromJSON(object.policies) : undefined,
-      blockingPolicies: Array.isArray(object?.blockingPolicies)
-        ? object.blockingPolicies.map((e: any) => String(e))
-        : [],
     };
   },
 
@@ -2753,11 +2731,6 @@ export const WorkflowRunEvent_AttestationAttributes = {
     message.attestationDigest !== undefined && (obj.attestationDigest = message.attestationDigest);
     message.policies !== undefined &&
       (obj.policies = message.policies ? WorkflowRunEvent_PolicyCounts.toJSON(message.policies) : undefined);
-    if (message.blockingPolicies) {
-      obj.blockingPolicies = message.blockingPolicies.map((e) => e);
-    } else {
-      obj.blockingPolicies = [];
-    }
     return obj;
   },
 
@@ -2780,7 +2753,6 @@ export const WorkflowRunEvent_AttestationAttributes = {
     message.policies = (object.policies !== undefined && object.policies !== null)
       ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
       : undefined;
-    message.blockingPolicies = object.blockingPolicies?.map((e) => e) || [];
     return message;
   },
 };

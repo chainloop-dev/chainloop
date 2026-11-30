@@ -45,6 +45,7 @@ func TestRenderRunTimeline(t *testing.T) {
 		name     string
 		events   []*action.RunEvent
 		progress *action.RunProgress
+		stored   *action.PolicyEvaluationStatus
 		want     string
 	}{
 		{
@@ -82,23 +83,25 @@ func TestRenderRunTimeline(t *testing.T) {
 				started,
 				material(451*time.Second, "vulnerability-report", "succeeded", "", nil),
 				{CreatedAt: at(501 * time.Second), Key: timelineKeyAttestation, Status: "succeeded", Attestation: &action.RunEventAttestation{
-					AttestationDigest: "sha256:4de7a1b2c3d4e5f60718293a4b5c6d7e8f", Policies: &action.RunEventPolicyCount{Evaluated: 1, Passed: 1}}},
+					AttestationDigest: "sha256:4de7a1b2c3d4e5f60718293a4b5c6d7e8f"}},
 			},
+			stored: &action.PolicyEvaluationStatus{Total: 3, Passed: 3},
 			want: "Timeline · started 10:00:02 · finished 10:08:23 (8m21s) · stored\n" +
 				"├─ 10:00:02  ✓ initialized                            contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
 				"├─ 10:07:33  ✓ added evidence `vulnerability-report`\n" +
-				"└─ 10:08:23  ✓ pushed and stored                      policies: 1 passed · sha256:4de7a1b2c3d4…\n",
+				"└─ 10:08:23  ✓ pushed and stored                      policies: 3 passed · sha256:4de7a1b2c3d4…\n",
 		},
 		{
 			name: "stored run blocked by a gate",
 			events: []*action.RunEvent{
 				started,
 				{CreatedAt: at(60 * time.Second), Key: timelineKeyAttestation, Status: "succeeded", Attestation: &action.RunEventAttestation{
-					AttestationDigest: "sha256:4de7", Policies: &action.RunEventPolicyCount{Evaluated: 1, Violated: 1}, BlockingPolicies: []string{"sast-no-critical"}}},
+					AttestationDigest: "sha256:4de7"}},
 			},
+			stored: &action.PolicyEvaluationStatus{Total: 3, Passed: 2, Violated: 1, Blocked: true, HasGatedViolations: true},
 			want: "Timeline · started 10:00:02 · finished 10:01:02 (1m0s) · stored\n" +
 				"├─ 10:00:02  ✓ initialized        contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
-				"└─ 10:01:02  ✓ pushed and stored  policies: 1 violated · blocked by: sast-no-critical · sha256:4de7\n",
+				"└─ 10:01:02  ✓ pushed and stored  policies: 2 passed, 1 violated · blocked by policy gates · sha256:4de7\n",
 		},
 		{
 			name: "expired run",
@@ -115,7 +118,7 @@ func TestRenderRunTimeline(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			renderRunTimeline(&buf, tc.events, tc.progress, start.Add(343*time.Second))
+			renderRunTimeline(&buf, tc.events, tc.progress, tc.stored, start.Add(343*time.Second))
 			assert.Equal(t, tc.want, buf.String())
 		})
 	}
@@ -123,6 +126,6 @@ func TestRenderRunTimeline(t *testing.T) {
 
 func TestRenderRunTimelineNoEvents(t *testing.T) {
 	var buf bytes.Buffer
-	renderRunTimeline(&buf, nil, nil, time.Now())
+	renderRunTimeline(&buf, nil, nil, nil, time.Now())
 	assert.Empty(t, buf.String())
 }

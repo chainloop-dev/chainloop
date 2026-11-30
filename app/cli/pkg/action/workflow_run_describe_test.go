@@ -298,20 +298,15 @@ func TestBuildRunProgressGroups(t *testing.T) {
 	}
 }
 
-// The attestation policy results come from the started event, then from the closing event
-// of the stored attestation
+// The attestation policy results come from the started event. The closing event has none.
 func TestBuildRunProgressAttestationPolicies(t *testing.T) {
 	now := time.Now()
 	initCounts := &RunEventPolicyCount{Evaluated: 2, Passed: 2}
-	storedCounts := &RunEventPolicyCount{Evaluated: 3, Passed: 2, Violated: 1}
 	started := &RunEvent{CreatedAt: &now, Key: testAttKey, Status: "started", Attestation: &RunEventAttestation{Policies: initCounts}}
-	stored := &RunEvent{CreatedAt: &now, Key: testAttKey, Status: "succeeded",
-		Attestation: &RunEventAttestation{Policies: storedCounts, BlockingPolicies: []string{"gate"}}}
-	expired := &RunEvent{CreatedAt: &now, Key: testAttKey, Status: "failed", Message: "expired"}
+	stored := &RunEvent{CreatedAt: &now, Key: testAttKey, Status: "succeeded", Attestation: &RunEventAttestation{AttestationDigest: "sha256:abc"}}
 
 	assert.Equal(t, initCounts, buildRunProgress(nil, []*RunEvent{started}, now).AttestationPolicies)
-	assert.Equal(t, storedCounts, buildRunProgress(nil, []*RunEvent{started, stored}, now).AttestationPolicies)
-	assert.Equal(t, initCounts, buildRunProgress(nil, []*RunEvent{started, expired}, now).AttestationPolicies)
+	assert.Equal(t, initCounts, buildRunProgress(nil, []*RunEvent{started, stored}, now).AttestationPolicies)
 }
 
 // fakeRunViewServer serves View for one run, and ListEvents with a configured answer

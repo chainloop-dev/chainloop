@@ -136,13 +136,13 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 
 	if run.Progress != nil {
 		gt.Render()
-		renderRunTimeline(os.Stdout, run.Events, run.Progress, time.Now())
+		renderRunTimeline(os.Stdout, run.Events, run.Progress, nil, time.Now())
 		return nil
 	}
 
 	if run.WorkflowRun.FinishedAt == nil {
 		gt.Render()
-		renderRunTimeline(os.Stdout, run.Events, nil, time.Now())
+		renderRunTimeline(os.Stdout, run.Events, nil, nil, time.Now())
 		logger.Info().Msg("the attestation crafting process is in progress, it has not been received yet")
 		return nil
 	}
@@ -150,7 +150,7 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 	att := run.Attestation
 	if att == nil {
 		gt.Render()
-		renderRunTimeline(os.Stdout, run.Events, nil, time.Now())
+		renderRunTimeline(os.Stdout, run.Events, nil, nil, time.Now())
 		logger.Warn().Msg("there was an issue retrieving the attestation")
 		return nil
 	}
@@ -184,7 +184,7 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 
 	predicateV1Table(att)
 	// The timeline is history: the signed attestation above is the source of truth
-	renderRunTimeline(os.Stdout, run.Events, nil, time.Now())
+	renderRunTimeline(os.Stdout, run.Events, nil, att.PolicyEvaluationStatus, time.Now())
 	logger.Info().Msg("you can use the flag \"--output statement\" to see the full in-toto statement")
 	return nil
 }

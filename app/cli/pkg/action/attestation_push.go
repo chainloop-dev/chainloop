@@ -23,8 +23,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
-	"sort"
 	"time"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
@@ -325,29 +323,6 @@ func (action *AttestationPush) saveBundle(bundle *protobundle.Bundle) error {
 	}
 
 	return nil
-}
-
-// BlockingPolicies returns the sorted names of the gated policies with a violation that an
-// assessment does not suppress. They block the push unless the check is bypassed.
-func BlockingPolicies(evaluations map[string][]*PolicyEvaluation) []string {
-	var blocking []string
-	for _, evs := range evaluations {
-		for _, ev := range evs {
-			if !ev.Gate {
-				continue
-			}
-			for _, v := range ev.Violations {
-				if !v.Suppress {
-					blocking = append(blocking, ev.Name)
-					break
-				}
-			}
-		}
-	}
-	// A policy attached to several materials is one blocking policy
-	sort.Strings(blocking)
-
-	return slices.Compact(blocking)
 }
 
 func pushToControlPlane(ctx context.Context, conn *grpc.ClientConn, bundle *protobundle.Bundle, workflowRunID string, markVersionAsReleased bool) (string, error) {

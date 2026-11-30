@@ -416,7 +416,7 @@ func (r *WorkflowRunRepo) GetBundle(ctx context.Context, wrID uuid.UUID) ([]byte
 	return att.Bundle, nil
 }
 
-func (r *WorkflowRunRepo) MarkAsFinished(ctx context.Context, id uuid.UUID, status biz.WorkflowRunStatus, reason string, policies *biz.WorkflowRunPolicyResults) error {
+func (r *WorkflowRunRepo) MarkAsFinished(ctx context.Context, id uuid.UUID, status biz.WorkflowRunStatus, reason string) error {
 	ctx, span := otelx.Start(ctx, workflowRunRepoTracer, "WorkflowRunRepo.MarkAsFinished")
 	defer span.End()
 
@@ -432,13 +432,13 @@ func (r *WorkflowRunRepo) MarkAsFinished(ctx context.Context, id uuid.UUID, stat
 		}
 
 		// The store path saves the attestation digest before it finishes the run
-		return closeWorkflowRunTimeline(ctx, tx.Client(), id, status, reason, run.AttestationDigest, policies)
+		return closeWorkflowRunTimeline(ctx, tx.Client(), id, status, reason, run.AttestationDigest)
 	})
 }
 
 // closeWorkflowRunTimeline records the event that closes the timeline of a run
-func closeWorkflowRunTimeline(ctx context.Context, client *ent.Client, runID uuid.UUID, status biz.WorkflowRunStatus, reason, digest string, policies *biz.WorkflowRunPolicyResults) error {
-	ev := biz.ClosingWorkflowRunEvent(runID, status, reason, digest, policies)
+func closeWorkflowRunTimeline(ctx context.Context, client *ent.Client, runID uuid.UUID, status biz.WorkflowRunStatus, reason, digest string) error {
+	ev := biz.ClosingWorkflowRunEvent(runID, status, reason, digest)
 	if ev == nil {
 		return nil
 	}
@@ -593,7 +593,7 @@ func (r *WorkflowRunRepo) Expire(ctx context.Context, id uuid.UUID) error {
 			return fmt.Errorf("failed to expire workflow run: %w", err)
 		}
 
-		return closeWorkflowRunTimeline(ctx, tx.Client(), id, biz.WorkflowRunExpired, "", "", nil)
+		return closeWorkflowRunTimeline(ctx, tx.Client(), id, biz.WorkflowRunExpired, "", "")
 	})
 }
 

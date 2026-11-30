@@ -549,11 +549,8 @@ type RunEventAttestation struct {
 	RemoteState       bool   `json:"remote_state"`
 	CLIVersion        string `json:"cli_version,omitempty"`
 	AttestationDigest string `json:"attestation_digest,omitempty"`
-	// results of the attestation policies: evaluated at init on the start event,
-	// of the stored attestation on the closing event
+	// results of the attestation policies evaluated at init
 	Policies *RunEventPolicyCount `json:"policies,omitempty"`
-	// gated policies with violations in the stored attestation, on the closing event
-	BlockingPolicies []string `json:"blocking_policies,omitempty"`
 }
 
 type RunEventMaterial struct {
@@ -649,7 +646,7 @@ func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
 		out.Attestation = &RunEventAttestation{
 			ContractName: a.GetContractName(), ContractRevision: a.GetContractRevision(), RunnerType: a.GetRunnerType(),
 			RemoteState: a.GetRemoteState(), CLIVersion: a.GetCliVersion(), AttestationDigest: a.GetAttestationDigest(),
-			Policies: pbRunEventPolicyCountToAction(a.GetPolicies()), BlockingPolicies: a.GetBlockingPolicies(),
+			Policies: pbRunEventPolicyCountToAction(a.GetPolicies()),
 		}
 	}
 
@@ -704,7 +701,7 @@ func buildRunProgress(contractMaterials []*schemaapi.CraftingSchema_Material, ev
 			if e.Status == runEventStatusFailed {
 				failed[name]++
 			}
-		// the latest attestation policy results: init, then the stored attestation
+		// the attestation policy results of init
 		case e.Attestation != nil && e.Attestation.Policies != nil:
 			progress.AttestationPolicies = e.Attestation.Policies
 		}

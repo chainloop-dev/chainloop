@@ -2118,14 +2118,10 @@ type WorkflowRunEvent_AttestationAttributes struct {
 	RemoteState       bool                   `protobuf:"varint,4,opt,name=remote_state,json=remoteState,proto3" json:"remote_state,omitempty"`
 	CliVersion        string                 `protobuf:"bytes,5,opt,name=cli_version,json=cliVersion,proto3" json:"cli_version,omitempty"`
 	AttestationDigest string                 `protobuf:"bytes,6,opt,name=attestation_digest,json=attestationDigest,proto3" json:"attestation_digest,omitempty"`
-	// results of the attestation policies: the ones evaluated at init on the start event,
-	// the ones of the stored attestation on the closing event
-	Policies *WorkflowRunEvent_PolicyCounts `protobuf:"bytes,7,opt,name=policies,proto3" json:"policies,omitempty"`
-	// gated policies with violations in the stored attestation, empty when the check
-	// was bypassed. Set on the closing event only.
-	BlockingPolicies []string `protobuf:"bytes,8,rep,name=blocking_policies,json=blockingPolicies,proto3" json:"blocking_policies,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// results of the attestation policies evaluated at init
+	Policies      *WorkflowRunEvent_PolicyCounts `protobuf:"bytes,7,opt,name=policies,proto3" json:"policies,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkflowRunEvent_AttestationAttributes) Reset() {
@@ -2203,13 +2199,6 @@ func (x *WorkflowRunEvent_AttestationAttributes) GetAttestationDigest() string {
 func (x *WorkflowRunEvent_AttestationAttributes) GetPolicies() *WorkflowRunEvent_PolicyCounts {
 	if x != nil {
 		return x.Policies
-	}
-	return nil
-}
-
-func (x *WorkflowRunEvent_AttestationAttributes) GetBlockingPolicies() []string {
-	if x != nil {
-		return x.BlockingPolicies
 	}
 	return nil
 }
@@ -2652,7 +2641,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x0fworkflow_run_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\rworkflowRunId\x121\n" +
 	"\x0eafter_event_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\fafterEventId\"a\n" +
 	"$WorkflowRunServiceListEventsResponse\x129\n" +
-	"\x06events\x18\x01 \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\"\x88\x0e\n" +
+	"\x06events\x18\x01 \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\"\xca\r\n" +
 	"\x10WorkflowRunEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x129\n" +
 	"\n" +
@@ -2667,7 +2656,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\amessage\x18\a \x01(\tB\b\xbaH\x05r\x03(\x80\bR\amessage\x12[\n" +
 	"\vattestation\x18\n" +
 	" \x01(\v27.controlplane.v1.WorkflowRunEvent.AttestationAttributesH\x00R\vattestation\x12R\n" +
-	"\bmaterial\x18\v \x01(\v24.controlplane.v1.WorkflowRunEvent.MaterialAttributesH\x00R\bmaterial\x1a\xaf\x03\n" +
+	"\bmaterial\x18\v \x01(\v24.controlplane.v1.WorkflowRunEvent.MaterialAttributesH\x00R\bmaterial\x1a\xf1\x02\n" +
 	"\x15AttestationAttributes\x12-\n" +
 	"\rcontract_name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fcontractName\x12+\n" +
 	"\x11contract_revision\x18\x02 \x01(\x05R\x10contractRevision\x12)\n" +
@@ -2677,8 +2666,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\vcli_version\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\n" +
 	"cliVersion\x127\n" +
 	"\x12attestation_digest\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x11attestationDigest\x12J\n" +
-	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x12<\n" +
-	"\x11blocking_policies\x18\b \x03(\tB\x0f\xbaH\f\x92\x01\t\x10d\"\x05r\x03\x18\x80\x02R\x10blockingPolicies\x1a\xbe\x02\n" +
+	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\xbe\x02\n" +
 	"\x12MaterialAttributes\x12\x1c\n" +
 	"\x04name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x04name\x12-\n" +
 	"\rmaterial_type\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fmaterialType\x12\x1e\n" +

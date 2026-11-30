@@ -20,69 +20,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/chainloop-dev/chainloop/pkg/attestation/renderer/chainloop"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestPolicyResultsFromPredicate(t *testing.T) {
-	violation := []*chainloop.PolicyViolation{{Message: "bad"}}
-	suppressed := []*chainloop.PolicyViolation{{Message: "accepted", Suppress: true}}
-	evaluations := map[string][]*chainloop.PolicyEvaluation{
-		chainloop.AttPolicyEvaluation: {
-			{Name: "att-passed"},
-			{Name: "att-skipped", Skipped: true},
-			{Name: "att-violated", Violations: violation},
-			{Name: "att-suppressed", Violations: suppressed},
-			{Name: "att-gate", Gate: true, Violations: violation},
-		},
-		"sbom":  {{Name: "sbom-gate", Gate: true, Violations: violation}, {Name: "sbom-advisory", Violations: violation}},
-		"image": {{Name: "sbom-gate", Gate: true, Violations: violation}, {Name: "suppressed-gate", Gate: true, Violations: suppressed}},
-	}
-
-	testCases := []struct {
-		name      string
-		predicate chainloop.NormalizablePredicate
-		want      *WorkflowRunPolicyResults
-	}{
-		{
-			name:      "attestation policy counts and the gates of all the policies",
-			predicate: &chainloop.ProvenancePredicateV02{PolicyEvaluations: evaluations},
-			want: &WorkflowRunPolicyResults{
-				Policies:         &WorkflowRunEventPolicyCounts{Evaluated: 5, Passed: 2, Violated: 2, Skipped: 1, ViolatedPolicies: []string{"att-violated", "att-gate"}},
-				BlockingPolicies: []string{"att-gate", "sbom-gate"},
-			},
-		},
-		{
-			name:      "bypassed check has no blocking policies",
-			predicate: &chainloop.ProvenancePredicateV02{PolicyEvaluations: evaluations, PolicyBlockBypassEnabled: true},
-			want: &WorkflowRunPolicyResults{
-				Policies: &WorkflowRunEventPolicyCounts{Evaluated: 5, Passed: 2, Violated: 2, Skipped: 1, ViolatedPolicies: []string{"att-violated", "att-gate"}},
-			},
-		},
-		{
-			name: "material policies only",
-			predicate: &chainloop.ProvenancePredicateV02{PolicyEvaluations: map[string][]*chainloop.PolicyEvaluation{
-				"sbom": {{Name: "sbom-advisory"}},
-			}},
-			want: &WorkflowRunPolicyResults{},
-		},
-		{
-			name:      "evaluations not in the predicate",
-			predicate: &chainloop.ProvenancePredicateV02{},
-		},
-		{
-			name: "no predicate",
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, PolicyResultsFromPredicate(tc.predicate))
-		})
-	}
-}
 
 const (
 	sbomKey   = "chainloop.material.sbom"
@@ -91,7 +32,7 @@ const (
 
 func TestValidateWorkflowRunEvent(t *testing.T) {
 	material := &WorkflowRunEventAttributes{Material: &WorkflowRunEventMaterialAttributes{Name: "sbom"}}
-	attestation := &WorkflowRunEventAttributes{Attestation: &WorkflowRunEventAttestationAttributes{BlockingPolicies: []string{"gate"}}}
+	attestation := &WorkflowRunEventAttributes{Attestation: &WorkflowRunEventAttestationAttributes{ContractName: "build"}}
 
 	testCases := []struct {
 		name    string
@@ -151,22 +92,12 @@ func TestClosingWorkflowRunEvent(t *testing.T) {
 		status      WorkflowRunStatus
 		reason      string
 		digest      string
-		policies    *WorkflowRunPolicyResults
 		wantNil     bool
 		wantStatus  WorkflowRunEventStatus
 		wantMessage string
-		wantAttrs   *WorkflowRunEventAttestationAttributes
+		wantDigest  string
 	}{
-		{name: "store", status: WorkflowRunSuccess, reason: "ignored", digest: "sha256:abc", wantStatus: WorkflowRunEventStatusSucceeded,
-			wantAttrs: &WorkflowRunEventAttestationAttributes{AttestationDigest: "sha256:abc"}},
-		{name: "store with policy results", status: WorkflowRunSuccess, digest: "sha256:abc",
-			policies:   &WorkflowRunPolicyResults{Policies: &WorkflowRunEventPolicyCounts{Evaluated: 1, Violated: 1}, BlockingPolicies: []string{"gate"}},
-			wantStatus: WorkflowRunEventStatusSucceeded,
-			wantAttrs: &WorkflowRunEventAttestationAttributes{AttestationDigest: "sha256:abc",
-				Policies: &WorkflowRunEventPolicyCounts{Evaluated: 1, Violated: 1}, BlockingPolicies: []string{"gate"}}},
-		{name: "policy results only on a stored attestation", status: WorkflowRunError, reason: "build failed",
-			policies:   &WorkflowRunPolicyResults{BlockingPolicies: []string{"gate"}},
-			wantStatus: WorkflowRunEventStatusFailed, wantMessage: "build failed"},
+		{name: "store", status: WorkflowRunSuccess, reason: "ignored", digest: "sha256:abc", wantStatus: WorkflowRunEventStatusSucceeded, wantDigest: "sha256:abc"},
 		{name: "cancellation", status: WorkflowRunCancelled, reason: "stopped", wantStatus: WorkflowRunEventStatusCanceled, wantMessage: "stopped"},
 		{name: "failure", status: WorkflowRunError, reason: "build failed", wantStatus: WorkflowRunEventStatusFailed, wantMessage: "build failed"},
 		{name: "expiry", status: WorkflowRunExpired, wantStatus: WorkflowRunEventStatusFailed, wantMessage: "expired"},
@@ -175,7 +106,7 @@ func TestClosingWorkflowRunEvent(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ClosingWorkflowRunEvent(runID, tc.status, tc.reason, tc.digest, tc.policies)
+			got := ClosingWorkflowRunEvent(runID, tc.status, tc.reason, tc.digest)
 			if tc.wantNil {
 				assert.Nil(t, got)
 				return
@@ -187,8 +118,8 @@ func TestClosingWorkflowRunEvent(t *testing.T) {
 			assert.Equal(t, WorkflowRunEventKeyAttestation, got.Key)
 			assert.Equal(t, tc.wantStatus, got.Status)
 			assert.Equal(t, tc.wantMessage, got.Message)
-			if tc.wantAttrs != nil {
-				assert.Equal(t, tc.wantAttrs, got.Attributes.Attestation)
+			if tc.wantDigest != "" {
+				assert.Equal(t, tc.wantDigest, got.Attributes.Attestation.AttestationDigest)
 			} else {
 				assert.Nil(t, got.Attributes)
 			}

@@ -352,43 +352,6 @@ func TestRunEventRecorderCapsPolicyNames(t *testing.T) {
 	assert.Equal(t, int32(150), att.GetPolicies().GetViolated(), "the counts stay complete")
 }
 
-// The gate rule of the push command: a gated policy with a violation that is not suppressed
-func TestBlockingPolicies(t *testing.T) {
-	violation := []*PolicyViolation{{Message: testBad}}
-	suppressed := []*PolicyViolation{{Message: "not affected", Suppress: true}}
-
-	testCases := []struct {
-		name        string
-		evaluations map[string][]*PolicyEvaluation
-		want        []string
-	}{
-		{name: "no gate", evaluations: map[string][]*PolicyEvaluation{testAtt: {{Name: "advisory", Violations: violation}}}},
-		{
-			name: "gated policies with violations, sorted",
-			evaluations: map[string][]*PolicyEvaluation{
-				testSBOM: {{Name: testSBOMGate, Gate: true, Violations: violation}},
-				testAtt:  {{Name: testAttGate, Gate: true, Violations: violation}, {Name: "ok", Gate: true}},
-			},
-			want: []string{testAttGate, testSBOMGate},
-		},
-		{
-			name: "same policy on two materials, once",
-			evaluations: map[string][]*PolicyEvaluation{
-				testSBOM:  {{Name: testSBOMGate, Gate: true, Violations: violation}},
-				testImage: {{Name: testSBOMGate, Gate: true, Violations: violation}},
-			},
-			want: []string{testSBOMGate},
-		},
-		{name: "suppressed violations only", evaluations: map[string][]*PolicyEvaluation{testAtt: {{Name: testAttGate, Gate: true, Violations: suppressed}}}},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, BlockingPolicies(tc.evaluations))
-		})
-	}
-}
-
 func TestPolicyCounts(t *testing.T) {
 	violation := []*api.PolicyEvaluation_Violation{{Message: testBad}}
 	suppressed := []*api.PolicyEvaluation_Violation{{Message: "not affected", Suppress: true}}

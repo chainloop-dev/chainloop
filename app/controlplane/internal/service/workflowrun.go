@@ -693,7 +693,6 @@ func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, er
 			CLIVersion:        a.GetCliVersion(),
 			AttestationDigest: a.GetAttestationDigest(),
 			Policies:          pbPolicyCountsToBiz(a.GetPolicies()),
-			BlockingPolicies:  a.GetBlockingPolicies(),
 		}}
 	case *pb.WorkflowRunEvent_Material:
 		m := attrs.Material
@@ -766,7 +765,6 @@ func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
 			CliVersion:        a.CLIVersion,
 			AttestationDigest: a.AttestationDigest,
 			Policies:          bizPolicyCountsToPb(a.Policies),
-			BlockingPolicies:  a.BlockingPolicies,
 		}}
 	case attrs.Material != nil:
 		m := attrs.Material

@@ -104,9 +104,7 @@ type WorkflowRunRepo interface {
 	FindByID(ctx context.Context, ID uuid.UUID) (*WorkflowRun, error)
 	FindByAttestationDigest(ctx context.Context, digest string) (*WorkflowRun, error)
 	FindByIDInOrg(ctx context.Context, orgID, ID uuid.UUID) (*WorkflowRun, error)
-	// MarkAsFinished sets the final status of the run and closes its timeline. The policy
-	// results, when set, go on the closing event of a stored attestation.
-	MarkAsFinished(ctx context.Context, ID uuid.UUID, status WorkflowRunStatus, reason string, policies *WorkflowRunPolicyResults) error
+	MarkAsFinished(ctx context.Context, ID uuid.UUID, status WorkflowRunStatus, reason string) error
 	// SaveAttestationBundle persists the digest and bundle. When
 	// blockReleasedVersions is set it transactionally rejects the write if the
 	// run's project version is already released (prerelease == false), locking
@@ -435,18 +433,7 @@ func (uc *WorkflowRunUseCase) ExistsInWorkflow(ctx context.Context, workflowID, 
 	return res != nil && res.Workflow.ID.String() == workflowID, nil
 }
 
-type MarkAsFinishedOpt func(*markAsFinishedOpts)
-
-type markAsFinishedOpts struct {
-	policies *WorkflowRunPolicyResults
-}
-
-// WithPolicyResults sets the policy results of the stored attestation on the closing event
-func WithPolicyResults(p *WorkflowRunPolicyResults) MarkAsFinishedOpt {
-	return func(o *markAsFinishedOpts) { o.policies = p }
-}
-
-func (uc *WorkflowRunUseCase) MarkAsFinished(ctx context.Context, id string, status WorkflowRunStatus, reason string, opts ...MarkAsFinishedOpt) error {
+func (uc *WorkflowRunUseCase) MarkAsFinished(ctx context.Context, id string, status WorkflowRunStatus, reason string) error {
 	ctx, span := otelx.Start(ctx, workflowRunTracer, "WorkflowRunUseCase.MarkAsFinished")
 	defer span.End()
 
@@ -455,12 +442,7 @@ func (uc *WorkflowRunUseCase) MarkAsFinished(ctx context.Context, id string, sta
 		return NewErrInvalidUUID(err)
 	}
 
-	o := &markAsFinishedOpts{}
-	for _, opt := range opts {
-		opt(o)
-	}
-
-	return uc.wfRunRepo.MarkAsFinished(ctx, runID, status, reason, o.policies)
+	return uc.wfRunRepo.MarkAsFinished(ctx, runID, status, reason)
 }
 
 // SaveAttestationOption customises how SaveAttestation persists the bundle.
