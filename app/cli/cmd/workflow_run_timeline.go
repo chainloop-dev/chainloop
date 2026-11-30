@@ -209,8 +209,9 @@ func timelineEnd(closing *action.RunEvent, stored *action.PolicyEvaluationStatus
 }
 
 // timelinePolicyStatus is the policy result of the stored attestation. A blocked attestation
-// is stored too, and the push command fails after the store. The attestation table above
-// the timeline has the details of the gates.
+// is stored too, and the push command fails after the store. The line does not name the
+// gates: when the policy evaluations are in the CAS, the stored attestation holds only
+// the counts and the blocked flag, and the push output of the CI job names them.
 func timelinePolicyStatus(st *action.PolicyEvaluationStatus) []string {
 	if st == nil {
 		return nil
