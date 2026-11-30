@@ -638,11 +638,12 @@ func registerCommandCheckouts(provider trace.Provider, input *trace.HookInput, h
 	}
 }
 
-// insideGitDir reports whether dir is a .git folder or a folder below one. A
-// path there resolves to the repository of that folder, but a tool that works
-// there does not work in its checkout.
-func insideGitDir(dir string) bool {
-	return slices.Contains(strings.Split(filepath.ToSlash(filepath.Clean(dir)), "/"), ".git")
+// insideGitDir reports whether p is a .git entry (a folder, or the file of a
+// linked worktree) or a path below one. A path there resolves to the
+// repository of that entry, but a tool that works there does not work in its
+// checkout.
+func insideGitDir(p string) bool {
+	return slices.Contains(strings.Split(filepath.ToSlash(filepath.Clean(p)), "/"), ".git")
 }
 
 // sameDir reports whether a and b name the same directory, ignoring symlinks
@@ -770,9 +771,10 @@ func recordTranscriptPath(store *state.Store, rec *state.SessionRecord, transcri
 // session there.
 func locateForHook(provider trace.Provider, input *trace.HookInput) (*state.Store, string, error) {
 	if input.FilePath != "" && provider.IsFileWritingTool(input.ToolName) {
-		// A file inside a .git folder (info/exclude, a hook) is not a file
-		// of the checkout, and its repository must not join the session.
-		if insideGitDir(filepath.Dir(input.FilePath)) {
+		// The .git file of a linked worktree, or a file inside a .git
+		// folder (info/exclude, a hook), is not a file of the checkout, and
+		// its repository must not join the session.
+		if insideGitDir(input.FilePath) {
 			return nil, "", fmt.Errorf("%s is inside a .git folder, not in a checkout", input.FilePath)
 		}
 

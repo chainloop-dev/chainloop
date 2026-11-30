@@ -78,6 +78,7 @@ func snapshotWorktree(wtfs billy.Filesystem, repoRoot string, cache HashCache, c
 	rootPatterns, _ := gitignore.RootPatterns(wtfs)
 	scopes := map[string]*gitignore.Scope{".": gitignore.NewScope(rootPatterns)}
 	tracked := trackedPaths(repoRoot)
+	trackedDirs := parentDirs(tracked)
 	cutoffNano := cutoff.UnixNano()
 
 	hashes := make(map[string]string)
@@ -107,7 +108,9 @@ func snapshotWorktree(wtfs billy.Filesystem, repoRoot string, cache HashCache, c
 				own, _ := gitignore.DirPatterns(wtfs, parts)
 				return own, nil
 			})
-			if child.Excluded() {
+			// An excluded folder is walked only for the tracked files below
+			// it. No ignore rules are read there: its scope stays excluded.
+			if child.Excluded() && !trackedDirs[slashRel] {
 				return filepath.SkipDir
 			}
 			scopes[slashRel] = child
@@ -121,9 +124,8 @@ func snapshotWorktree(wtfs billy.Filesystem, repoRoot string, cache HashCache, c
 		// Ignore rules apply only to untracked files, matching git: a tracked
 		// file that also matches a .gitignore pattern (e.g. force-added
 		// generated code) is still part of the working tree and must be
-		// snapshotted so edits to it are attributed. (Tracked files nested
-		// inside an ignored directory are the one gap: git does not read
-		// below an excluded directory, and neither does the walk.)
+		// snapshotted so edits to it are attributed, also below an ignored
+		// directory.
 		if scope.Match(parts, false) && !tracked[slashRel] {
 			return nil
 		}
@@ -137,7 +139,10 @@ func snapshotWorktree(wtfs billy.Filesystem, repoRoot string, cache HashCache, c
 		}
 		entry := statEntry(info)
 
-		if cached, ok := cache[slashRel]; ok && cached.sameStat(entry) {
+		// A file with a recent stat can change again without a change of its
+		// stat, so its cached hash is neither read nor written.
+		settled := entry.ModTime < cutoffNano && entry.ChangeTime < cutoffNano
+		if cached, ok := cache[slashRel]; ok && settled && cached.sameStat(entry) {
 			entry.Hash = cached.Hash
 		} else {
 			h, err := hashFileContent(p)
@@ -148,7 +153,7 @@ func snapshotWorktree(wtfs billy.Filesystem, repoRoot string, cache HashCache, c
 		}
 
 		hashes[slashRel] = entry.Hash
-		if entry.ModTime < cutoffNano && entry.ChangeTime < cutoffNano {
+		if settled {
 			next[slashRel] = entry
 		}
 
@@ -156,6 +161,19 @@ func snapshotWorktree(wtfs billy.Filesystem, repoRoot string, cache HashCache, c
 	})
 
 	return hashes, next, err
+}
+
+// parentDirs returns every folder (forward slashes) that holds one of paths,
+// directly or below.
+func parentDirs(paths map[string]bool) map[string]bool {
+	dirs := make(map[string]bool)
+	for p := range paths {
+		for dir := path.Dir(p); dir != "." && !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+
+	return dirs
 }
 
 // statEntry returns the stat part of a cache entry for a file.

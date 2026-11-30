@@ -18,6 +18,7 @@ package git
 import (
 	iofs "io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -189,6 +190,65 @@ func TestSnapshotWorktreeCached_DoesNotCacheRecentFiles(t *testing.T) {
 
 	assert.Contains(t, hashes, "a.txt")
 	assert.NotContains(t, cache, "a.txt")
+}
+
+// A cache entry whose stat is not older than the cutoff is not trusted, even
+// when the stat matches: the file can have changed within the resolution of
+// its timestamps.
+func TestSnapshotWorktreeCached_DoesNotReadRecentEntries(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "a.txt", "a\n")
+
+	_, cache := snapshot(t, root, nil, time.Now().Add(time.Hour))
+	require.Contains(t, cache, "a.txt")
+	entry := cache["a.txt"]
+	entry.Hash = "hash-from-the-cache"
+	cache["a.txt"] = entry
+
+	hashes, _ := snapshot(t, root, cache, time.Now().Add(-time.Hour))
+	uncached, _ := snapshot(t, root, nil, time.Now())
+
+	assert.Equal(t, uncached["a.txt"], hashes["a.txt"])
+}
+
+// A file that the index tracks is part of the working tree even below a
+// folder that a later .gitignore rule excludes, as for git status. Edits of it
+// are attributed.
+func TestSnapshotWorktree_TrackedFilesBelowExcludedFolder(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found")
+	}
+	root := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, out)
+	}
+	run("init", "-b", "main")
+	run("config", "user.email", "t@t.com")
+	run("config", "user.name", "t")
+
+	writeTestFile(t, root, "vendor/tracked.go", "package vendor\n")
+	writeTestFile(t, root, "vendor/sub/tracked.go", "package sub\n")
+	run("add", ".")
+	run("commit", "-m", "init")
+	// The folder is ignored after its files were committed.
+	writeTestFile(t, root, ".gitignore", "vendor/\nbuild/\n")
+	writeTestFile(t, root, "vendor/untracked.go", "package vendor\n")
+	writeTestFile(t, root, "build/out.bin", "artifact\n")
+
+	rec := &recordingFS{Filesystem: osfs.New(root)}
+	hashes, _, err := snapshotWorktree(rec, root, nil, time.Now())
+	require.NoError(t, err)
+
+	assert.Contains(t, hashes, "vendor/tracked.go")
+	assert.Contains(t, hashes, "vendor/sub/tracked.go")
+	assert.NotContains(t, hashes, "vendor/untracked.go")
+	assert.NotContains(t, hashes, "build/out.bin")
+	for _, p := range rec.paths {
+		assert.NotContains(t, p, "vendor", "no ignore rules are read below an excluded folder")
+	}
 }
 
 // A snapshot that takes its hashes from the cache holds what a snapshot

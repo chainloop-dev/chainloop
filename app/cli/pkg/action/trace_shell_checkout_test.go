@@ -267,6 +267,8 @@ func TestLocateForHook_FileInsideGitFolder(t *testing.T) {
 	other := resolvedTempGitRepo(t)
 
 	for _, file := range []string{
+		// The .git file of a linked worktree.
+		filepath.Join(other, ".git"),
 		filepath.Join(other, ".git", "info", "exclude"),
 		filepath.Join(other, ".git", "worktrees", "wt", "HEAD"),
 	} {
