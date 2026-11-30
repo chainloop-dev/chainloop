@@ -17,6 +17,7 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,6 +139,7 @@ func TestAttestationRepositoryOrganizationCommands(t *testing.T) {
 func TestAttestationOrganizationPrecedence(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
+		command     string
 		flag        string
 		environment string
 		repository  string
@@ -146,9 +148,14 @@ func TestAttestationOrganizationPrecedence(t *testing.T) {
 	}{
 		{name: "flag", flag: "flag-org", environment: "environment-org", repository: "repository-org", local: "local-org", want: "flag-org"},
 		{name: "environment", environment: "environment-org", repository: "repository-org", local: "local-org", want: "environment-org"},
-		{name: "repository", repository: "repository-org", local: "local-org", want: "repository-org"},
+		// The local state records the organization of the run that init created,
+		// so it wins over the repository config (#3861).
+		{name: "local state over repository", repository: "repository-org", local: "local-org", want: "local-org"},
+		{name: "repository", repository: "repository-org", want: "repository-org"},
 		{name: "local state", local: "local-org", want: "local-org"},
 		{name: "saved default", want: "saved-org"},
+		{name: "init flag over repository", command: "init", flag: "flag-org", repository: "repository-org", want: "flag-org"},
+		{name: "init repository ignores local state", command: "init", repository: "repository-org", local: "local-org", want: "repository-org"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -157,7 +164,7 @@ func TestAttestationOrganizationPrecedence(t *testing.T) {
 			}
 			t.Chdir(dir)
 
-			root, cmd := newAttestationOrganizationTestCommand(t, "status", "saved-org")
+			root, cmd := newAttestationOrganizationTestCommand(t, cmp.Or(tc.command, "status"), "saved-org")
 			t.Setenv(CalculateEnvVarName(confOptions.organization.viperKey), tc.environment)
 			if tc.flag != "" {
 				require.NoError(t, root.PersistentFlags().Set(confOptions.organization.flagName, tc.flag))
@@ -201,10 +208,7 @@ func TestAttestationRepositoryOrganizationTokenMismatchStopsBeforeRootPreRun(t *
 		return nil
 	}
 
-	claims := jwt.MapClaims{"aud": "api-token-auth.chainloop", "jti": "token-id", "org_name": "token-org"}
-	rawToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
-	require.NoError(t, err)
-	apiToken = rawToken
+	apiToken = testAPIToken(t, jwt.MapClaims{"org_name": "token-org"})
 
 	err = cmd.Parent().PersistentPreRunE(cmd, nil)
 	require.Error(t, err)
@@ -228,10 +232,7 @@ func TestAttestationRepositoryOrganizationAllowsInstanceAdminToken(t *testing.T)
 		return nil
 	}
 
-	claims := jwt.MapClaims{"aud": "api-token-auth.chainloop", "jti": "instance-token-id", "scope": "INSTANCE_ADMIN"}
-	rawToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
-	require.NoError(t, err)
-	apiToken = rawToken
+	apiToken = testAPIToken(t, jwt.MapClaims{"scope": "INSTANCE_ADMIN"})
 
 	require.NoError(t, cmd.Parent().PersistentPreRunE(cmd, nil))
 	assert.True(t, rootPreRunCalled)
@@ -279,6 +280,51 @@ func TestAttestationRepositoryOrganizationNotice(t *testing.T) {
 	assert.Contains(t, output.String(), "repository-org")
 	assert.Contains(t, output.String(), configPath)
 	assert.Equal(t, "saved-org", viper.GetString(confOptions.organization.viperKey))
+}
+
+func TestAttestationLocalStateOrganizationOverRepository(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		local    string
+		runToken bool
+	}{
+		{name: "different organization logs notice", local: "local-org"},
+		{name: "same organization no notice", local: "repository-org"},
+		// The token check applies to the organization in use, not to the
+		// organization in the file that the local state overrides.
+		{name: "token of the run organization", local: "local-org", runToken: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			configPath := filepath.Join(dir, ".chainloop.yml")
+			require.NoError(t, os.WriteFile(configPath, []byte("organization: repository-org\n"), 0o600))
+			configPath, err := filepath.EvalSymlinks(configPath)
+			require.NoError(t, err)
+			t.Chdir(dir)
+
+			_, cmd := newAttestationOrganizationTestCommand(t, "add", "saved-org")
+			attestationLocalStatePath = writeAttestationOrganizationState(t, tc.local)
+			if tc.runToken {
+				apiToken = testAPIToken(t, jwt.MapClaims{"org_name": tc.local})
+			}
+
+			var output bytes.Buffer
+			logger = zerolog.New(&output)
+			require.NoError(t, resolveAttestationOrganization(cmd))
+
+			assert.Equal(t, tc.local, effectiveOrganization(cmd))
+			assert.NotContains(t, output.String(), "using organization from repository config")
+			if tc.local != "repository-org" {
+				assert.Equal(t, 1, strings.Count(output.String(), "using organization of the attestation in progress"))
+				assert.Contains(t, output.String(), tc.local)
+				assert.Contains(t, output.String(), "repository-org")
+				assert.Contains(t, output.String(), configPath)
+			} else {
+				assert.Empty(t, output.String())
+			}
+			assert.Equal(t, "saved-org", viper.GetString(confOptions.organization.viperKey))
+		})
+	}
 }
 
 func TestAttestationRepositoryConfigLookupLogging(t *testing.T) {
@@ -376,6 +422,16 @@ func newAttestationOrganizationTestCommand(t *testing.T, command, savedOrganizat
 	}
 	require.FailNowf(t, "attestation command not found", "command: %q", command)
 	return nil, nil
+}
+
+// testAPIToken signs an API token with the given claims added to the base ones.
+func testAPIToken(t *testing.T, claims jwt.MapClaims) string {
+	t.Helper()
+	claims["aud"] = "api-token-auth.chainloop"
+	claims["jti"] = "token-id"
+	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+	require.NoError(t, err)
+	return raw
 }
 
 func writeAttestationOrganizationState(t *testing.T, organization string) string {

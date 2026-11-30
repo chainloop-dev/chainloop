@@ -22,7 +22,7 @@ Structure. The index (README.md) has the parts Areas (the area map), Relationshi
 
 > Written by `eng-adr`. To change a decision, write a spec or run `eng-adr new`. Do not edit this page by hand.
 
-**Purpose:** The attestation lifecycle of the CLI (`init`, `add`, `status`, `push`, `reset`, `verify`), and how it selects its organization and project. **Owner:** migmartri. **Does not own:** AI coding session evidence (Chainloop Trace), and login and tokens (Authentication). **Specs:** [issue-3063-attestation-repo-config](../specs/issue-3063-attestation-repo-config.md). **Last refresh:** 2026-11-23, commit 81dd68bb.
+**Purpose:** The attestation lifecycle of the CLI (`init`, `add`, `status`, `push`, `reset`, `verify`), and how it selects its organization and project. **Owner:** migmartri. **Does not own:** AI coding session evidence (Chainloop Trace), and login and tokens (Authentication). **Specs:** [issue-3063-attestation-repo-config](../specs/issue-3063-attestation-repo-config.md). **Last refresh:** 2026-11-30, commit 9887921b.
 
 ## Language
 
@@ -33,6 +33,7 @@ Structure. The index (README.md) has the parts Areas (the area map), Relationshi
 
 ### ATT-001: Organization order is flag, environment variable, repository config, saved default
 The `--org` flag and its environment variable win. For `init`, `add`, `push`, `status`, and `reset`, the repository config applies only when neither is set, and it comes before the saved default.
+- Partly replaced by ATT-006: the place of the local attestation state, which comes before the repository config.
 - Why: the file pins the organization for the repository.
 - Rejected: the saved default before the file (most users have a saved default, so the file would almost never apply).
 - Deciders: migmartri, javirln
@@ -56,6 +57,7 @@ Attestation commands and Trace read the repository config through one package.
 
 ### ATT-004: The repository config organization acts as `--org`, with a check for API tokens
 The organization from the file has the same effect as `--org` for the run. It is not saved as the default. When an API token belongs to a different organization, the command stops with an error that names both.
+- Partly replaced by ATT-006: after `init`, the file does not act as `--org`. The organization of the local attestation state comes first.
 - Why: one rule for users: the file is a `--org` that the repository keeps.
 - Rejected: an exact copy of `--org` (with an API token, it ignores a different organization with no message). A warning only (CI logs often hide it).
 - Deciders: migmartri, javirln
@@ -69,6 +71,14 @@ When the content of an `ARTIFACT` material is not JSON, for example a ZIP file, 
 - Deciders: migmartri
 - Source: recorded directly, 2026-11-23, [#3843](https://github.com/chainloop-dev/chainloop/pull/3843)
 - Code: verified: `GetEvaluableContent` in `pkg/attestation/crafter/api/attestation/v1/crafting_state.go`. The CLI decodes the first JSON value, as before, so a file of JSON lines keeps its first value. Only a failed decode gives the empty object.
+
+### ATT-006: After init, the organization of the run comes before the repository config
+For `add`, `push`, `status`, and `reset` with local state, the organization in the local attestation state comes before the repository config. The order is `--org`, `CHAINLOOP_ORGANIZATION`, the local attestation state, the repository config, and the saved default. `init` reads the repository config and not the local state. With remote state (`--attestation-id`), the commands do not read the local state. When the repository config gives a different organization than the local state, the CLI logs the organization that it uses. The API token check applies only when the CLI uses the organization of the repository config.
+- Why: the local state records the organization where `init` made the run. A later command that uses a different organization fails with "workflow run not found". R-003 of issue-3063-attestation-repo-config puts the file before the saved default only, not before the organization of a run.
+- Rejected: the repository config before the local state (#3518). After `init --org`, the next commands then use the organization of the file, and they do not find the run.
+- Deciders: migmartri
+- Source: recorded directly, 2026-11-30, [#3861](https://github.com/chainloop-dev/chainloop/issues/3861). It keeps [#2823](https://github.com/chainloop-dev/chainloop/pull/2823) and corrects [#3518](https://github.com/chainloop-dev/chainloop/pull/3518), within R-003 and R-004 of [issue-3063-attestation-repo-config](../specs/issue-3063-attestation-repo-config.md).
+- Code: verified: `resolveAttestationOrganization` in `app/cli/cmd/attestation.go`. The tests `TestAttestationOrganizationPrecedence` and `TestAttestationLocalStateOrganizationOverRepository` in `app/cli/cmd/attestation_test.go` show the order.
 
 Not shown: 6 smaller decisions of [issue-3063-attestation-repo-config](../specs/issue-3063-attestation-repo-config.md).
 
