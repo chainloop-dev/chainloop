@@ -27,8 +27,10 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
+	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter"
 	api "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
+	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials"
 
 	"github.com/rs/zerolog"
 	"google.golang.org/grpc"
@@ -266,6 +268,37 @@ func archiveAddedEvent(c *crafter.Crafter, name, materialType, archivePath strin
 			Policies:     counts,
 		}},
 	}
+}
+
+// archiveEvidenceMaterial returns the EVIDENCE material that an archive add stores for the
+// archive itself, or nil. The expanded materials and the archive reference each other.
+func archiveEvidenceMaterial(c *crafter.Crafter, results []*AttestationStatusMaterial) *AttestationStatusMaterial {
+	if len(results) == 0 {
+		return nil
+	}
+
+	state := c.CraftingState.GetAttestation().GetMaterials()
+	first := results[0].Name
+	refs := strings.Split(state[first].GetAnnotations()[materials.AnnotationMaterialReferences], ",")
+	for _, ref := range refs {
+		m, ok := state[ref]
+		if !ok || m.GetMaterialType() != schemaapi.CraftingSchema_Material_EVIDENCE {
+			continue
+		}
+
+		back := strings.Split(m.GetAnnotations()[materials.AnnotationMaterialReferences], ",")
+		if !slices.Contains(back, first) {
+			continue
+		}
+
+		res, err := attMaterialToAction(m)
+		if err != nil {
+			return nil
+		}
+		return res
+	}
+
+	return nil
 }
 
 // collectedMaterialEvents describe the materials in the state, which collectors added at init

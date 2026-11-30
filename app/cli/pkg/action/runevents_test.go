@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -221,6 +222,68 @@ func TestRunEventRecorderLimits(t *testing.T) {
 	assert.LessOrEqual(t, len(msg), 1024)
 	assert.Equal(t, strings.Repeat("é", 512), msg, "the cut keeps whole characters")
 	assert.Len(t, got[0].GetEvent().GetMaterial().GetValue(), 256)
+}
+
+// An archive add records one event for each material up to 20 materials, and one summary
+// event above. Both record the EVIDENCE material that stores the archive itself.
+func TestAttestationAddArchiveEvents(t *testing.T) {
+	sbom, err := os.ReadFile("../../../../pkg/attestation/crafter/materials/testdata/sbom.cyclonedx-1.5.json")
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name        string
+		entries     int
+		wantEvents  int
+		wantSummary bool
+	}{
+		{name: "small archive", entries: 3, wantEvents: 3 + 1},
+		{name: "archive at the limit", entries: 20, wantEvents: 20 + 1},
+		{name: "archive above the limit", entries: 25, wantEvents: 1 + 1, wantSummary: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeEventsControlPlane{}
+			conn := newFakeEventsConn(t, fake)
+			statePath := filepath.Join(t.TempDir(), "state.json")
+			newLocalCrafter(t, conn, statePath)
+
+			files := make(map[string]string, tc.entries)
+			for i := range tc.entries {
+				files[fmt.Sprintf("sbom-%02d.json", i)] = string(sbom)
+			}
+			zipPath := filepath.Join(t.TempDir(), "sboms.zip")
+			writeZipWithFiles(t, zipPath, files)
+
+			add, err := NewAttestationAdd(&AttestationAddOpts{
+				ActionsOpts:    &ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()},
+				LocalStatePath: statePath,
+			})
+			require.NoError(t, err)
+
+			res, err := add.Run(context.Background(), "", "sboms", zipPath, testSBOMKind, nil, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, res, tc.entries)
+
+			got := fake.received()
+			require.Len(t, got, tc.wantEvents)
+
+			// the archive event comes last, for the EVIDENCE material of the archive
+			archive := got[len(got)-1].GetEvent()
+			assert.Equal(t, "chainloop.material.sboms-archive", archive.GetKey())
+			assert.Equal(t, "EVIDENCE", archive.GetMaterial().GetMaterialType())
+			assert.Empty(t, archive.GetMessage())
+
+			first := got[0].GetEvent()
+			if tc.wantSummary {
+				assert.Equal(t, "chainloop.material.sboms", first.GetKey())
+				assert.Equal(t, fmt.Sprintf("%d materials from the archive", tc.entries), first.GetMessage())
+				return
+			}
+			assert.Empty(t, first.GetMessage())
+			assert.Equal(t, testSBOMKind, first.GetMaterial().GetMaterialType())
+		})
+	}
 }
 
 // A large archive add records one summary event, with the sum of the policy counts
