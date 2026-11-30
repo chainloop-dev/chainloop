@@ -141,7 +141,7 @@ R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 +  google.protobuf.Timestamp created_at = 2;
 +  Source source = 3;
 +  Type type = 4 [(buf.validate.field).enum = {not_in: [0], defined_only: true}];
-+  string key = 5 [(buf.validate.field).string.min_len = 1];
++  string key = 5 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
 +  Status status = 6 [(buf.validate.field).enum = {not_in: [0], defined_only: true}];
 +  string message = 7 [(buf.validate.field).string.max_bytes = 1024];
 +  oneof attributes { AttestationAttributes attestation = 10; MaterialAttributes material = 11; PushAttributes push = 12; }
@@ -149,8 +149,10 @@ R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 +  enum Source { SOURCE_UNSPECIFIED = 0; SOURCE_CLI = 1; SOURCE_CONTROL_PLANE = 2; }
 +  enum Type { TYPE_UNSPECIFIED = 0; TYPE_ATTESTATION = 1; TYPE_MATERIAL = 2; TYPE_PUSH = 3; } // TYPE_CUSTOM = 4 in M2
 +  enum Status { STATUS_UNSPECIFIED = 0; STATUS_STARTED = 1; STATUS_SUCCEEDED = 2; STATUS_FAILED = 3; STATUS_CANCELED = 4; }
++  // Every string attribute below has [(buf.validate.field).string.max_len = 256] (D-010).
++  // Every policy name list has [(buf.validate.field).repeated = {max_items: 100, items: {string: {max_len: 256}}}].
 +  message AttestationAttributes { string contract_name = 1; int32 contract_revision = 2; string runner_type = 3; bool remote_state = 4; string cli_version = 5; string attestation_digest = 6; PolicyCounts policies = 7; }
-+  message MaterialAttributes { string name = 1; string material_type = 2; string value = 3 [(buf.validate.field).string.max_len = 256]; string digest = 4; bool in_contract = 5; bool added_by_collector = 6; PolicyCounts policies = 7; }
++  message MaterialAttributes { string name = 1; string material_type = 2; string value = 3; string digest = 4; bool in_contract = 5; bool added_by_collector = 6; PolicyCounts policies = 7; }
 +  message PushAttributes { PolicyCounts policies = 1; repeated string blocking_policies = 2; }
 +  message PolicyCounts { int32 evaluated = 1; int32 passed = 2; int32 violated = 3; int32 skipped = 4; repeated string violated_policies = 5; }
 +}
@@ -221,9 +223,9 @@ The control plane gets the event table, the write and read calls, the closing ev
 **Steps**, in build order. Open a step to see what changes and the files it touches.
 
 <details>
-<summary><strong>01 / 07 · Add the event calls and messages to the API, with the access rules of the run (R-003, R-005)</strong></summary>
+<summary><strong>01 / 07 · Add the event calls and messages to the API, with the access rules of the run (R-003, R-005, R-008)</strong></summary>
 
-Add the calls and messages of the API snippet, without the custom type. Classify each call as shown, so each role and API token has the same access to events as to the run. No new policy is added, so no token policy migration is needed.
+Add the calls and messages of the API snippet, without the custom type, and with the bounds of each field (spec D-010). Classify each call as shown, so each role and API token has the same access to events as to the run. No new policy is added, so no token policy migration is needed.
 
 | New call | Classified as | Copies |
 |----------|---------------|--------|
@@ -242,7 +244,7 @@ Add the calls and messages of the API snippet, without the custom type. Classify
 <details>
 <summary><strong>02 / 07 · Store events with the run, only while the run is in progress (R-006, R-008)</strong></summary>
 
-Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete. Follow the repository rule for indexes: `CREATE INDEX CONCURRENTLY` and `atlas:txmode none`. Add a use case with `Record(ctx, runID, event) (*WorkflowRunEvent, error)`, `List(ctx, runID, afterID)`, and `DeleteOlderThan(ctx, t, limit)`. `Record` locks the run row in a transaction. It rejects a run that is not initialized or that has 1,000 events, then inserts. Both rejections return a new biz `ErrFailedPrecondition`, which maps to the gRPC code `FailedPrecondition`. So no event lands after the closing event. `List` finds the `afterID` event only inside the same run, and returns the oldest first. Run `make generate`, `make migration_sync`, and `wire ./...`.
+Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete. Follow the repository rule for indexes: `CREATE INDEX CONCURRENTLY` and `atlas:txmode none`. Add a use case with `Record(ctx, runID, event) (*WorkflowRunEvent, error)`, `List(ctx, runID, afterID)`, and `DeleteOlderThan(ctx, t, limit)`. `Record` locks the run row in a transaction. It rejects a run that is not initialized or that has 1,000 events, then inserts. Both rejections return a new biz `ErrFailedPrecondition`. Add it to the shared error handler of the service layer, so that it maps to the gRPC code `FailedPrecondition`. So no event lands after the closing event. `List` finds the `afterID` event only inside the same run, and returns the oldest first. Run `make generate`, `make migration_sync`, and `wire ./...`.
 
 | File | Change |
 |------|--------|
@@ -250,6 +252,8 @@ Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete
 | `app/controlplane/pkg/data/ent/schema/workflowrun.go` | Add the edge to the events. |
 | `app/controlplane/pkg/data/workflowrunevent.go` | New repository. |
 | `app/controlplane/pkg/biz/workflowrunevent.go` | New use case and repository interface. |
+| `app/controlplane/pkg/biz/errors.go` | Add `ErrFailedPrecondition` and `IsErrFailedPrecondition`. |
+| `app/controlplane/internal/service/service.go` | Map `IsErrFailedPrecondition` to `codes.FailedPrecondition` in the shared error handler. |
 | `app/controlplane/pkg/biz/biz.go`, `app/controlplane/pkg/data/data.go`, `app/controlplane/cmd/wire_gen.go` | Add the providers, run `wire ./...`. |
 | `app/controlplane/pkg/data/workflowrunevent_integration_test.go` | Add tests: finished run rejected, limit reached, order, `afterID` of another run returns nothing, cascade delete. |
 
@@ -293,7 +297,7 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 |------|--------|
 | `app/controlplane/internal/service/attestation.go` | Add `RecordEvent`. |
 | `app/controlplane/internal/service/workflowrun.go` | Add `ListEvents`. |
-| `app/controlplane/internal/service/workflowrunevent_integration_test.go` | Add an integration table test for each row, and for a type that does not match its attributes. For each row, check that `Store` and `View` give the same result. |
+| `app/controlplane/internal/service/workflowrunevent_integration_test.go` | Add an integration table test for each row, and for a type that does not match its attributes. For each row, check that `RecordEvent` gives the same result as `Store`, and `ListEvents` the same result as `View`. |
 
 </details>
 
@@ -318,7 +322,7 @@ Add a retention duration to the attestations section of the config, with a defau
 <details>
 <summary><strong>06 / 07 · Record events from init, add, and push, so the run shows its progress (R-001, R-002, R-005)</strong></summary>
 
-Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout, and cuts the message to 1 KB and the value to 256 characters. The callers in M1 do not stop on its error. At the end of `init`, after the collectors and the init policies, `init` records the start with the init policy counts. Then it records the materials that collectors added. `add` records success or the error. After the push policies and the dry-run return, and before `Store`, `push` records `chainloop.push`. It counts all attestation evaluations in the state, from `init` and from `push`. The status is failed when a gate that is not bypassed blocks the push, with the blocking policies. Else it is succeeded. Move the gate check from the push command into the push action, as a function that returns the blocking policies. The action and the command then use the same check. A dry run records no push event. The policy counts come from the evaluations in the crafting state.
+Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout. It cuts the message to 1 KB, the value to 256 characters, and each list of policy names to 100 names. The callers in M1 do not stop on its error. At the end of `init`, after the collectors and the init policies, `init` records the start with the init policy counts. Then it records the materials that collectors added. `add` records success or the error. An `add` that expands an archive into more than 20 materials records one summary event, as the spec describes. A smaller archive records one event for each material. After the push policies and the dry-run return, and before `Store`, `push` records `chainloop.push`. It counts all attestation evaluations in the state, from `init` and from `push`. The status is failed when a gate that is not bypassed blocks the push, with the blocking policies. Else it is succeeded. Move the gate check from the push command into the push action, as a function that returns the blocking policies. The action and the command then use the same check. A dry run records no push event. The policy counts come from the evaluations in the crafting state.
 
 | Answer of the control plane | Recorder |
 |-----------------------------|----------|
@@ -331,7 +335,7 @@ Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-sec
 | `app/cli/pkg/action/runevents.go` | New recorder and the builders for each event type. |
 | `app/cli/pkg/action/attestation_init.go`, `attestation_add.go`, `attestation_push.go` | Record after each action, and the push event before `Store`. Add the gate function to `attestation_push.go`. |
 | `app/cli/cmd/attestation_push.go` | Call the gate function of the action in `validatePolicyEnforcement`. |
-| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. Also test a blocked push, a bypassed gate, and a dry run. |
+| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. Also test a blocked push, a bypassed gate, a dry run, and an archive above and at 20 materials. |
 
 </details>
 
