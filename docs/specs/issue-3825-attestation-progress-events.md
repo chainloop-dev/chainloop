@@ -92,16 +92,16 @@ The control plane MUST record the closing event of the attestation when it store
 The control plane MUST delete run events that are older than a retention period. The default is 90 days. An operator can change it in the control plane configuration. The age comes from the time of each event. The run and its attestation stay. A periodic job deletes the events, with the same pattern as the run expiry job.
 
 ### R-008: Limits
-The control plane MUST reject an event that goes past a limit. The limits are 1,000 events for each run, 64 characters for a key, and 1 KB for a message. The CLI cuts a message to 1 KB before it sends it, so the error text of a failed action is not lost. When the control plane rejects an event, the CLI shows a warning and continues (R-002).
+The control plane MUST reject an event that goes past a limit. The limits are 1,000 events for each run, 64 characters for a custom key, and 1 KB for a message. The CLI builds automatic keys from material names that the contract already accepts, so the key limit does not apply to them. The CLI cuts a message to 1 KB before it sends it, so the error text of a failed action is not lost. When the control plane rejects an event, the CLI shows a warning and continues (R-002).
 
 ### R-009: Custom events
-`chainloop attestation event <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. The control plane MUST reject a custom key that starts with `chainloop.`, the prefix of the automatic events. When the command cannot record the event, for example against an older control plane, it shows a warning and exits with success. A progress signal never breaks a pipeline.
+`chainloop attestation event <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, for example against an older control plane, it shows a warning and exits with success. A progress signal never breaks a pipeline.
 
 ## Constraints
 
 - Open source: the feature works in the control plane and the CLI alone. It does not need the event bus or any commercial component.
 - Compatibility: an older CLI sends no events. Its runs show as today.
-- Access: the write call uses the check of the other attestation API calls. The run must belong to the workflow of the caller's token.
+- Access: run events add no new permission. The write call needs the permission that storing the attestation of the run needs. The read call needs the permission of the run view (R-003). A run of another organization is not found.
 
 ## Proposal
 
