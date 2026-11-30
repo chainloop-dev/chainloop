@@ -129,11 +129,6 @@ type Client interface {
 	GeneratedMatcher(repoRoot string) func(path string) bool
 	// StagedFiles returns repo-relative paths of files staged for the current commit.
 	StagedFiles(repoRoot string) ([]string, error)
-	// SnapshotWorktree returns a signature of the working tree as a map of
-	// repo-relative path (forward slashes) → content hash, skipping the .git
-	// directory and any .gitignore'd paths. Used to detect files changed by an
-	// agent-run shell command by diffing a before/after signature.
-	SnapshotWorktree(repoRoot string) (map[string]string, error)
 	// SnapshotIndex returns staged regular-file paths and their blob hashes.
 	SnapshotIndex(repoRoot string) (map[string]string, error)
 	// IndexFile returns the staged content for a repo-relative path.

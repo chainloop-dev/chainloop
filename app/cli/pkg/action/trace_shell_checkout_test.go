@@ -223,6 +223,64 @@ func TestShellCommandInOtherCheckout(t *testing.T) {
 	}
 }
 
+// A command that works inside the .git folder of a repository, such as
+// `cd <repo>/.git/worktrees/<name>` to read the state of a linked worktree,
+// does not work in its checkout. The repository is not added to the session:
+// each checkout on the session is snapshotted on every later shell call.
+func TestShellCommandInsideGitFolderIsNotACheckout(t *testing.T) {
+	const sid = "ses_3858"
+	p := opencode.New()
+
+	mainRoot := chdirToResolvedGitRepo(t)
+	other := resolvedTempGitRepo(t)
+	otherGitDir := filepath.Join(other, ".git")
+	require.NoError(t, os.MkdirAll(filepath.Join(otherGitDir, "worktrees", "wt"), 0o755))
+
+	withStdin(t, fmt.Sprintf(`{"session_id":%q,"hook_event_name":"session.created"}`, sid))
+	captureStdout(t, func() { require.NoError(t, HandleAgentSessionStart(p, nil, zerolog.Nop())) })
+
+	for _, command := range []string{
+		fmt.Sprintf("cd %s && ls", filepath.Join(otherGitDir, "worktrees", "wt")),
+		fmt.Sprintf("cd %s && cat HEAD", otherGitDir),
+	} {
+		pre := fmt.Sprintf(`{"session_id":%q,"hook_event_name":"tool.execute.before","tool_name":"bash","tool_use_id":"call_01","command":%q}`, sid, command)
+		post := fmt.Sprintf(`{"session_id":%q,"hook_event_name":"tool.execute.after","tool_name":"bash","tool_use_id":"call_01","command":%q}`, sid, command)
+
+		withStdin(t, pre)
+		captureStdout(t, func() { require.NoError(t, HandleAgentPreToolUse(p, zerolog.Nop())) })
+		withStdin(t, post)
+		captureStdout(t, func() { require.NoError(t, HandleAgentPostToolUse(p, zerolog.Nop())) })
+	}
+
+	rec, err := state.NewGitStore(filepath.Join(mainRoot, ".git")).LoadSessionRecord(sid)
+	require.NoError(t, err)
+	require.NotNil(t, rec)
+	assert.Empty(t, rec.Checkouts, "a folder inside .git is not a checkout")
+	assert.False(t, state.NewGitStore(otherGitDir).SessionRecordExists(sid), "the session is not tracked in the other repository")
+}
+
+// A file tool that writes a file inside the .git folder of a repository, such
+// as .git/info/exclude, does not edit its checkout: no trace state is located
+// for it, so the repository is not added to the session.
+func TestLocateForHook_FileInsideGitFolder(t *testing.T) {
+	chdirToResolvedGitRepo(t)
+	other := resolvedTempGitRepo(t)
+
+	for _, file := range []string{
+		filepath.Join(other, ".git", "info", "exclude"),
+		filepath.Join(other, ".git", "worktrees", "wt", "HEAD"),
+	} {
+		input := &trace.HookInput{SessionID: "ses_3858", ToolName: "Write", FilePath: file}
+		_, _, err := locateForHook(claude.New(), input)
+		assert.Error(t, err, file)
+	}
+
+	input := &trace.HookInput{SessionID: "ses_3858", ToolName: "Write", FilePath: filepath.Join(other, "notes.md")}
+	_, root, err := locateForHook(claude.New(), input)
+	require.NoError(t, err)
+	assert.Equal(t, other, root, "a file of the checkout still resolves to it")
+}
+
 func configureGitUser(t *testing.T, dir string) {
 	t.Helper()
 	runGit(t, dir, "config", "user.email", "test@test.com")

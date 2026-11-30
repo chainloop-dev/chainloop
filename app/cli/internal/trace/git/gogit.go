@@ -16,13 +16,7 @@
 package git
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io"
-	iofs "io/fs"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -32,7 +26,6 @@ import (
 	gogit "github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/format/gitattributes"
-	"github.com/go-git/go-git/v6/plumbing/format/gitignore"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/go-git/go-git/v6/utils/merkletrie"
 )
@@ -293,107 +286,6 @@ func (c *GoGitClient) StagedFiles(repoRoot string) ([]string, error) {
 	sort.Strings(files)
 
 	return files, nil
-}
-
-// SnapshotWorktree returns a signature of the working tree (repo-relative path
-// → SHA-256 content hash), honoring .gitignore and skipping the .git directory.
-func (c *GoGitClient) SnapshotWorktree(repoRoot string) (map[string]string, error) {
-	return snapshotWorktree(repoRoot)
-}
-
-// snapshotWorktree walks repoRoot and hashes every regular, non-ignored file.
-// gitignore patterns are read in-process via go-git's parser (best-effort: an
-// unreadable .gitignore yields no patterns rather than an error). Symlinks and
-// unreadable files are skipped. The walk never fails the caller — attribution
-// is best-effort and must not block the agent.
-func snapshotWorktree(repoRoot string) (map[string]string, error) {
-	wtfs := osfs.New(repoRoot)
-	patterns, _ := gitignore.ReadPatterns(wtfs, nil)
-	matcher := gitignore.NewMatcher(patterns)
-	tracked := trackedPaths(repoRoot)
-
-	sig := make(map[string]string)
-	err := filepath.WalkDir(repoRoot, func(p string, d iofs.DirEntry, err error) error {
-		if err != nil {
-			return nil // skip unreadable entries, keep walking
-		}
-
-		rel, relErr := filepath.Rel(repoRoot, p)
-		if relErr != nil || rel == "." {
-			return nil
-		}
-		slashRel := filepath.ToSlash(rel)
-		parts := strings.Split(slashRel, "/")
-
-		if d.IsDir() {
-			if d.Name() == ".git" || matcher.Match(parts, true) {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		// Ignore rules apply only to untracked files, matching git: a tracked
-		// file that also matches a .gitignore pattern (e.g. force-added
-		// generated code) is still part of the working tree and must be
-		// snapshotted so edits to it are attributed. (Tracked files nested
-		// inside an ignored directory are the one gap — that directory is
-		// pruned above for walk performance.)
-		if matcher.Match(parts, false) && !tracked[slashRel] {
-			return nil
-		}
-
-		h, herr := hashFileContent(p)
-		if herr != nil {
-			return nil
-		}
-		sig[slashRel] = h
-
-		return nil
-	})
-
-	return sig, err
-}
-
-// trackedPaths returns the set of repo-relative paths (forward-slash separated)
-// recorded in the git index. Best-effort: returns nil when the repository or
-// its index cannot be read, in which case ignore rules apply to every file.
-func trackedPaths(repoRoot string) map[string]bool {
-	repo, err := openRepo(repoRoot)
-	if err != nil {
-		return nil
-	}
-
-	idx, err := repo.Storer.Index()
-	if err != nil {
-		return nil
-	}
-
-	tracked := make(map[string]bool, len(idx.Entries))
-	for _, e := range idx.Entries {
-		tracked[e.Name] = true
-	}
-
-	return tracked
-}
-
-// hashFileContent returns the hex-encoded SHA-256 of the file's content.
-func hashFileContent(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // IsMergeCommit reports whether the commit at sha has more than one parent.
