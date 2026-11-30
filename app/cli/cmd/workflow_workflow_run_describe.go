@@ -199,6 +199,8 @@ func runProgressTables(progress *action.RunProgress, events []*action.RunEvent) 
 		switch {
 		case !m.InContract:
 			requirement = "not in contract"
+		case m.Group != "":
+			requirement = "one of " + m.Group
 		case m.Required:
 			requirement = "required"
 		}

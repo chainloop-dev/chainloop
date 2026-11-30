@@ -584,9 +584,9 @@ func (r *WorkflowRunRepo) Expire(ctx context.Context, id uuid.UUID) error {
 			return fmt.Errorf("failed to find workflow run: %w", err)
 		}
 
-		// A run that finished during the sweep keeps its status and its closing event
+		// A run that finished during the sweep keeps its status and its closing event, and the sweep skips it
 		if run.State != biz.WorkflowRunInitialized {
-			return nil
+			return biz.NewErrFailedPreconditionStr("the workflow run is not in progress")
 		}
 
 		if err := tx.WorkflowRun.UpdateOne(run).SetState(biz.WorkflowRunExpired).ClearAttestationState().Exec(ctx); err != nil {

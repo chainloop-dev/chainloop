@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"time"
 
@@ -50,6 +51,9 @@ type AttestationPushOpts struct {
 	ConnectionInsecure                         bool
 	LocalStatePath                             string
 	SignServerOpts                             *SignServerOpts
+	// NoPolicyGates tells that the caller does not enforce policy gates after the push,
+	// so the push event never reports a blocked push
+	NoPolicyGates bool
 }
 
 // SignServerOpts holds SignServer integration options
@@ -88,6 +92,7 @@ type AttestationPush struct {
 	connectionInsecure                         bool
 	localStatePath                             string
 	signServerOpts                             *SignServerOpts
+	noPolicyGates                              bool
 	*newCrafterOpts
 }
 
@@ -103,6 +108,7 @@ func NewAttestationPush(cfg *AttestationPushOpts) (*AttestationPush, error) {
 		casCAPath:          cfg.CASCAPath,
 		connectionInsecure: cfg.ConnectionInsecure,
 		signServerOpts:     cfg.SignServerOpts,
+		noPolicyGates:      cfg.NoPolicyGates,
 		localStatePath:     cfg.LocalStatePath,
 		newCrafterOpts:     &newCrafterOpts{cpConnection: cfg.CPConnection, opts: opts},
 	}, nil
@@ -288,7 +294,7 @@ func (action *AttestationPush) Run(ctx context.Context, attestationID string, ru
 	// Progress events are best effort, they never stop the push. The push command
 	// enforces the same gates after the attestation is stored.
 	recordPushEvent(ctx, newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger),
-		crafter.CraftingState.CraftingState, attestationStatus.PolicyEvaluations, bypassPolicyCheck)
+		crafter.CraftingState.CraftingState, attestationStatus.PolicyEvaluations, bypassPolicyCheck || action.noPolicyGates)
 
 	attestationResult.Digest, err = pushToControlPlane(ctx, action.CPConnection, bundle, workflow.GetWorkflowRunId(), workflow.GetVersion().GetMarkAsReleased())
 	if err != nil {
@@ -360,9 +366,10 @@ func BlockingPolicies(evaluations map[string][]*PolicyEvaluation) []string {
 			}
 		}
 	}
+	// A policy attached to several materials is one blocking policy
 	sort.Strings(blocking)
 
-	return blocking
+	return slices.Compact(blocking)
 }
 
 func pushToControlPlane(ctx context.Context, conn *grpc.ClientConn, bundle *protobundle.Bundle, workflowRunID string, markVersionAsReleased bool) (string, error) {

@@ -547,7 +547,7 @@ type RunEventAttestation struct {
 	ContractName      string `json:"contract_name,omitempty"`
 	ContractRevision  int32  `json:"contract_revision,omitempty"`
 	RunnerType        string `json:"runner_type,omitempty"`
-	RemoteState       bool   `json:"remote_state,omitempty"`
+	RemoteState       bool   `json:"remote_state"`
 	CLIVersion        string `json:"cli_version,omitempty"`
 	AttestationDigest string `json:"attestation_digest,omitempty"`
 	// results of the attestation policies evaluated at init
@@ -560,7 +560,7 @@ type RunEventMaterial struct {
 	Value            string               `json:"value,omitempty"`
 	Digest           string               `json:"digest,omitempty"`
 	InContract       bool                 `json:"in_contract"`
-	AddedByCollector bool                 `json:"added_by_collector,omitempty"`
+	AddedByCollector bool                 `json:"added_by_collector"`
 	Policies         *RunEventPolicyCount `json:"policies,omitempty"`
 }
 
@@ -589,10 +589,12 @@ type RunProgress struct {
 }
 
 type RunProgressMaterial struct {
-	Name       string               `json:"name"`
-	Type       string               `json:"type"`
-	InContract bool                 `json:"in_contract"`
-	Required   bool                 `json:"required"`
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	InContract bool   `json:"in_contract"`
+	Required   bool   `json:"required"`
+	// a group of the contract needs at least one of its materials
+	Group      string               `json:"group,omitempty"`
 	Provided   bool                 `json:"provided"`
 	Value      string               `json:"value,omitempty"`
 	Policies   *RunEventPolicyCount `json:"policies,omitempty"`
@@ -739,21 +741,33 @@ func buildRunProgress(contractMaterials []*schemaapi.CraftingSchema_Material, ev
 	}
 
 	inContract := make(map[string]struct{}, len(contractMaterials))
+	// Grouped materials are required at the group level, "at least one of", as attestation
+	// status shows them. So each group counts once, provided when any member is.
+	groupProvided := make(map[string]bool)
 	for _, cm := range contractMaterials {
 		inContract[cm.GetName()] = struct{}{}
-		// Grouped materials are required at the group level, as attestation status shows them
 		m := &RunProgressMaterial{
 			Name: cm.GetName(), Type: cm.GetType().String(), InContract: true,
-			Required: !cm.GetOptional() && cm.GetGroup() == "",
+			Required: !cm.GetOptional() && cm.GetGroup() == "", Group: cm.GetGroup(),
 		}
 		fill(m)
-		if m.Required {
+		switch {
+		case m.Group != "":
+			groupProvided[m.Group] = groupProvided[m.Group] || m.Provided
+		case m.Required:
 			progress.RequiredTotal++
 			if m.Provided {
 				progress.RequiredProvided++
 			}
 		}
 		progress.Materials = append(progress.Materials, m)
+	}
+
+	for _, provided := range groupProvided {
+		progress.RequiredTotal++
+		if provided {
+			progress.RequiredProvided++
+		}
 	}
 
 	for _, name := range order {

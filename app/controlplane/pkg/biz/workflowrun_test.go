@@ -106,6 +106,17 @@ func (s *workflowrunExpirerTestSuite) TestSweepExpireOK() {
 	assert.NoError(err)
 }
 
+// A run that finished during the sweep is skipped: no expiry metric, and the sweep goes on
+func (s *workflowrunExpirerTestSuite) TestSweepSkipsRunFinishedDuringSweep() {
+	s.repo.On("ListNotFinishedOlderThan", mock.Anything, s.threshold, 100).Return(s.toExpire, nil)
+	s.repo.On("Expire", mock.Anything, s.toExpire[0].ID).Return(biz.NewErrFailedPreconditionStr("not in progress"))
+	s.repo.On("Expire", mock.Anything, s.toExpire[1].ID).Return(nil)
+	s.prometheusRepo.On("ObserveAttestationIfNeeded", mock.Anything, s.toExpire[1], biz.WorkflowRunExpired).Return(true)
+
+	s.NoError(s.useCase.ExpirationSweep(s.ctx, s.threshold))
+	s.prometheusRepo.AssertNotCalled(s.T(), "ObserveAttestationIfNeeded", mock.Anything, s.toExpire[0], biz.WorkflowRunExpired)
+}
+
 // Only the events older than the retention period go, in batches until a short batch
 func (s *workflowrunExpirerTestSuite) TestEventsRetentionSweep() {
 	olderThan := time.Now().Add(-90 * 24 * time.Hour)

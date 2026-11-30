@@ -52,6 +52,7 @@ const (
 	testBad      = "bad"
 	testAtt      = "att"
 	testCommit   = "commit-1234"
+	testSBOMGate = "sbom-gate"
 )
 
 const testRunID = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
@@ -234,10 +235,18 @@ func TestBlockingPolicies(t *testing.T) {
 		{
 			name: "gated policies with violations, sorted",
 			evaluations: map[string][]*PolicyEvaluation{
-				testSBOM: {{Name: "sbom-gate", Gate: true, Violations: violation}},
+				testSBOM: {{Name: testSBOMGate, Gate: true, Violations: violation}},
 				testAtt:  {{Name: testAttGate, Gate: true, Violations: violation}, {Name: "ok", Gate: true}},
 			},
-			want: []string{testAttGate, "sbom-gate"},
+			want: []string{testAttGate, testSBOMGate},
+		},
+		{
+			name: "same policy on two materials, once",
+			evaluations: map[string][]*PolicyEvaluation{
+				testSBOM:  {{Name: testSBOMGate, Gate: true, Violations: violation}},
+				testImage: {{Name: testSBOMGate, Gate: true, Violations: violation}},
+			},
+			want: []string{testSBOMGate},
 		},
 		{name: "suppressed violations only", evaluations: map[string][]*PolicyEvaluation{testAtt: {{Name: testAttGate, Gate: true, Violations: suppressed}}}},
 	}

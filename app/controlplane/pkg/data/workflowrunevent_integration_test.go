@@ -333,7 +333,8 @@ func (s *workflowRunEventIntegrationTestSuite) TestExpireSkipsFinishedRun() {
 	runID := s.newRun()
 	s.Require().NoError(s.Repos.WorkflowRunRepo.MarkAsFinished(ctx, runID, biz.WorkflowRunSuccess, ""))
 
-	s.Require().NoError(s.Repos.WorkflowRunRepo.Expire(ctx, runID))
+	err := s.Repos.WorkflowRunRepo.Expire(ctx, runID)
+	s.True(biz.IsErrFailedPrecondition(err), "the sweep skips a run that is no longer in progress, got %v", err)
 
 	run, err := s.Data.DB.WorkflowRun.Get(ctx, runID)
 	s.Require().NoError(err)

@@ -120,7 +120,7 @@ type WorkflowRunRepo interface {
 	List(ctx context.Context, orgID uuid.UUID, f *RunListFilters, p *pagination.CursorOptions) ([]*WorkflowRun, string, error)
 	// List the runs that have not finished and are older than a given time
 	ListNotFinishedOlderThan(ctx context.Context, olderThan time.Time, limit int) ([]*WorkflowRun, error)
-	// Set run as expired
+	// Set run as expired. It returns ErrFailedPrecondition when the run is no longer in progress
 	Expire(ctx context.Context, id uuid.UUID) error
 }
 
@@ -291,6 +291,10 @@ func (uc *WorkflowRunExpirerUseCase) ExpirationSweep(ctx context.Context, olderT
 
 	for _, r := range toExpire {
 		if err := uc.wfRunRepo.Expire(ctx, r.ID); err != nil {
+			// The run finished during the sweep, so it did not expire
+			if IsErrFailedPrecondition(err) {
+				continue
+			}
 			return err
 		}
 

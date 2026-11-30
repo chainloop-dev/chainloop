@@ -269,6 +269,35 @@ func TestBuildRunProgress(t *testing.T) {
 	}
 }
 
+// A group counts once as required, and is provided when any member is
+func TestBuildRunProgressGroups(t *testing.T) {
+	now := time.Now()
+	contract := []*schemaapi.CraftingSchema_Material{
+		{Name: testImage, Type: schemaapi.CraftingSchema_Material_CONTAINER_IMAGE},
+		{Name: "cdx", Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON, Group: testSBOM},
+		{Name: "spdx", Type: schemaapi.CraftingSchema_Material_SBOM_SPDX_JSON, Group: testSBOM},
+	}
+
+	testCases := []struct {
+		name         string
+		events       []*RunEvent
+		wantProvided int
+	}{
+		{name: "no member provided", wantProvided: 0},
+		{name: "one member provided", events: []*RunEvent{materialRunEvent(now, "spdx", "succeeded", "")}, wantProvided: 1},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := buildRunProgress(contract, tc.events, now)
+			assert.Equal(t, 2, got.RequiredTotal, "image, and the sbom group once")
+			assert.Equal(t, tc.wantProvided, got.RequiredProvided)
+			assert.Equal(t, testSBOM, got.Materials[1].Group)
+			assert.False(t, got.Materials[1].Required)
+		})
+	}
+}
+
 // The attestation policy results come from the started event, then from the push event
 func TestBuildRunProgressAttestationPolicies(t *testing.T) {
 	now := time.Now()
