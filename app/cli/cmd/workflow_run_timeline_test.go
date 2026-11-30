@@ -1,0 +1,120 @@
+//
+// Copyright 2026 The Chainloop Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cmd
+
+import (
+	"bytes"
+	"testing"
+	"time"
+
+	"github.com/chainloop-dev/chainloop/app/cli/pkg/action"
+	"github.com/jedib0t/go-pretty/v6/text"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestRenderRunTimeline(t *testing.T) {
+	text.DisableColors()
+	t.Cleanup(text.EnableColors)
+
+	start := time.Date(2026, 11, 30, 10, 0, 2, 0, time.Local)
+	at := func(d time.Duration) *time.Time {
+		v := start.Add(d)
+		return &v
+	}
+	started := &action.RunEvent{CreatedAt: at(0), Key: timelineKeyAttestation, Status: "started", Attestation: &action.RunEventAttestation{}}
+	material := func(d time.Duration, name, status, msg string, policies *action.RunEventPolicyCount) *action.RunEvent {
+		return &action.RunEvent{CreatedAt: at(d), Key: "chainloop.material." + name, Status: status, Message: msg,
+			Material: &action.RunEventMaterial{Name: name, Policies: policies}}
+	}
+
+	testCases := []struct {
+		name     string
+		events   []*action.RunEvent
+		progress *action.RunProgress
+		want     string
+	}{
+		{
+			name: "run in progress, with a failed then repeated add and a missing material",
+			events: []*action.RunEvent{
+				started,
+				material(139*time.Second, "sast-report", "succeeded", "", &action.RunEventPolicyCount{Evaluated: 2, Passed: 1, Violated: 1}),
+				material(188*time.Second, "sbom", "failed", "invalid CycloneDX document: missing bomFormat", nil),
+				material(243*time.Second, "sbom", "succeeded", "", &action.RunEventPolicyCount{Evaluated: 2, Passed: 2}),
+				material(328*time.Second, "build-log", "succeeded", "", nil),
+			},
+			progress: &action.RunProgress{
+				RequiredTotal: 2, RequiredProvided: 1,
+				AttestationPolicies: &action.RunEventPolicyCount{Evaluated: 2, Passed: 2},
+				Materials: []*action.RunProgressMaterial{
+					{Name: "sbom", InContract: true, Required: true, Provided: true},
+					{Name: "image", InContract: true, Required: true},
+					{Name: "sast-report", InContract: true, Provided: true},
+					{Name: "build-log", Provided: true},
+				},
+			},
+			want: `Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 2 required provided · attestation policies: 2 passed
+├─ 10:02:21  ✓ sast-report       optional · 1 passed, 1 violated
+├─ 10:03:10  ✓ sbom              required · 2 passed · 1 failed
+│  ├─ 10:03:10  ✗ invalid CycloneDX document: missing bomFormat
+│  └─ 10:04:05  ✓ succeeded
+├─ 10:05:30  ✓ build-log         not in contract
+├─           ○ image             required · missing
+└─           ● waiting for push
+`,
+		},
+		{
+			name: "finished run",
+			events: []*action.RunEvent{
+				started,
+				material(451*time.Second, "vulnerability-report", "succeeded", "", nil),
+				{CreatedAt: at(500 * time.Second), Key: "chainloop.push", Status: "succeeded", Push: &action.RunEventPush{Policies: &action.RunEventPolicyCount{Evaluated: 1, Passed: 1}}},
+				{CreatedAt: at(501 * time.Second), Key: timelineKeyAttestation, Status: "succeeded", Attestation: &action.RunEventAttestation{AttestationDigest: "sha256:4de7"}},
+			},
+			want: `Timeline · started 10:00:02 · finished 10:08:23 (8m21s) · stored
+├─ 10:07:33  ✓ vulnerability-report
+├─ 10:08:22  ✓ push                  1 passed
+└─ 10:08:23  ✓ attestation stored    sha256:4de7
+`,
+		},
+		{
+			name: "blocked push, then expired",
+			events: []*action.RunEvent{
+				started,
+				{CreatedAt: at(60 * time.Second), Key: "chainloop.push", Status: "failed", Message: "blocked by policy gates: sast-no-critical",
+					Push: &action.RunEventPush{Policies: &action.RunEventPolicyCount{Evaluated: 1, Violated: 1}, BlockingPolicies: []string{"sast-no-critical"}}},
+				{CreatedAt: at(3600 * time.Second), Key: timelineKeyAttestation, Status: "failed", Message: "expired"},
+			},
+			want: `Timeline · started 10:00:02 · finished 11:00:02 (1h0m0s) · failed
+├─ 10:01:02  ✗ push                1 violated · blocked by: sast-no-critical
+└─ 11:00:02  ✗ attestation failed  expired
+`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			renderRunTimeline(&buf, tc.events, tc.progress, start.Add(343*time.Second))
+			assert.Equal(t, tc.want, buf.String())
+		})
+	}
+}
+
+func TestRenderRunTimelineNoEvents(t *testing.T) {
+	var buf bytes.Buffer
+	renderRunTimeline(&buf, nil, nil, time.Now())
+	assert.Empty(t, buf.String())
+}

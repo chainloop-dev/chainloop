@@ -135,15 +135,14 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 	gt.AppendRow(table.Row{"Runner Link", wr.RunURL})
 
 	if run.Progress != nil {
-		gt.AppendRow(table.Row{"Running for", time.Since(*wr.CreatedAt).Round(time.Second).String()})
 		gt.Render()
-		runProgressTables(run.Progress, run.Events)
+		renderRunTimeline(os.Stdout, run.Events, run.Progress, time.Now())
 		return nil
 	}
 
 	if run.WorkflowRun.FinishedAt == nil {
 		gt.Render()
-		runTimelineTable(run.Events, nil)
+		renderRunTimeline(os.Stdout, run.Events, nil, time.Now())
 		logger.Info().Msg("the attestation crafting process is in progress, it has not been received yet")
 		return nil
 	}
@@ -151,7 +150,7 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 	att := run.Attestation
 	if att == nil {
 		gt.Render()
-		runTimelineTable(run.Events, nil)
+		renderRunTimeline(os.Stdout, run.Events, nil, time.Now())
 		logger.Warn().Msg("there was an issue retrieving the attestation")
 		return nil
 	}
@@ -185,87 +184,9 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 
 	predicateV1Table(att)
 	// The timeline is history: the signed attestation above is the source of truth
-	runTimelineTable(run.Events, nil)
+	renderRunTimeline(os.Stdout, run.Events, nil, time.Now())
 	logger.Info().Msg("you can use the flag \"--output statement\" to see the full in-toto statement")
 	return nil
-}
-
-// runProgressTables shows the reported progress of a run in progress
-func runProgressTables(progress *action.RunProgress, events []*action.RunEvent) {
-	mt := output.NewTableWriter()
-	mt.SetTitle(fmt.Sprintf("Materials (reported progress)    %d of %d required provided", progress.RequiredProvided, progress.RequiredTotal))
-	for _, m := range progress.Materials {
-		requirement := "optional"
-		switch {
-		case !m.InContract:
-			requirement = "not in contract"
-		case m.Group != "":
-			requirement = "one of " + m.Group
-		case m.Required:
-			requirement = "required"
-		}
-
-		state := text.FgHiRed.Sprint("missing")
-		if m.Provided {
-			state = text.FgHiGreen.Sprint("provided")
-		}
-
-		var notes []string
-		if s := runPolicyCountSummary(m.Policies); s != "" {
-			notes = append(notes, s)
-		}
-		if m.FailedAdds > 0 {
-			notes = append(notes, fmt.Sprintf("(%d failed add)", m.FailedAdds))
-		}
-		if m.Error != "" {
-			notes = append(notes, m.Error)
-		}
-
-		mt.AppendRow(table.Row{m.Name, m.Type, requirement, state, wrap.String(strings.Join(notes, " "), 80)})
-	}
-	mt.Render()
-
-	if s := runPolicyCountSummary(progress.AttestationPolicies); s != "" {
-		pt := output.NewTableWriter()
-		pt.AppendRow(table.Row{"Policies (reported progress)", "attestation: " + s})
-		pt.Render()
-	}
-
-	runTimelineTable(events, progress.Steps)
-}
-
-// runTimelineTable shows the events of a run in order. The duration of a step shows on its first event.
-func runTimelineTable(events []*action.RunEvent, steps []*action.RunProgressStep) {
-	if len(events) == 0 {
-		return
-	}
-
-	durations := make(map[string]time.Duration, len(steps))
-	for _, s := range steps {
-		durations[s.Key] = s.Duration
-	}
-
-	tt := output.NewTableWriter()
-	tt.SetTitle("Timeline")
-	seen := make(map[string]bool)
-	for _, e := range events {
-		var at, duration string
-		if e.CreatedAt != nil {
-			at = e.CreatedAt.Local().Format(time.TimeOnly)
-		}
-		if !seen[e.Key] && durations[e.Key] > 0 {
-			duration = durations[e.Key].Round(time.Second).String()
-		}
-		seen[e.Key] = true
-
-		status := e.Status
-		if status == "failed" {
-			status = text.FgHiRed.Sprint(status)
-		}
-
-		tt.AppendRow(table.Row{at, action.RunStepName(e.Key), status, duration, wrap.String(e.Message, 80)})
-	}
-	tt.Render()
 }
 
 // runPolicyCountSummary returns for example "2 passed, 1 violated", or an empty string with no evaluations
