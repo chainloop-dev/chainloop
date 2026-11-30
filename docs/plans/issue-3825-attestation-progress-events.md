@@ -144,14 +144,14 @@ R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 +  string key = 5 [(buf.validate.field).string.min_len = 1];
 +  Status status = 6 [(buf.validate.field).enum = {not_in: [0], defined_only: true}];
 +  string message = 7 [(buf.validate.field).string.max_bytes = 1024];
-+  oneof attributes { AttestationAttributes attestation = 10; MaterialAttributes material = 11; PoliciesAttributes policies = 12; }
++  oneof attributes { AttestationAttributes attestation = 10; MaterialAttributes material = 11; PushAttributes push = 12; }
 +
 +  enum Source { SOURCE_UNSPECIFIED = 0; SOURCE_CLI = 1; SOURCE_CONTROL_PLANE = 2; }
-+  enum Type { TYPE_UNSPECIFIED = 0; TYPE_ATTESTATION = 1; TYPE_MATERIAL = 2; TYPE_POLICIES = 3; } // TYPE_CUSTOM = 4 in M2
++  enum Type { TYPE_UNSPECIFIED = 0; TYPE_ATTESTATION = 1; TYPE_MATERIAL = 2; TYPE_PUSH = 3; } // TYPE_CUSTOM = 4 in M2
 +  enum Status { STATUS_UNSPECIFIED = 0; STATUS_STARTED = 1; STATUS_SUCCEEDED = 2; STATUS_FAILED = 3; STATUS_CANCELED = 4; }
-+  message AttestationAttributes { string contract_name = 1; int32 contract_revision = 2; string runner_type = 3; bool remote_state = 4; string cli_version = 5; string attestation_digest = 6; repeated string blocking_policies = 7; }
++  message AttestationAttributes { string contract_name = 1; int32 contract_revision = 2; string runner_type = 3; bool remote_state = 4; string cli_version = 5; string attestation_digest = 6; PolicyCounts policies = 7; }
 +  message MaterialAttributes { string name = 1; string material_type = 2; string value = 3 [(buf.validate.field).string.max_len = 256]; string digest = 4; bool in_contract = 5; bool added_by_collector = 6; PolicyCounts policies = 7; }
-+  message PoliciesAttributes { string phase = 1; PolicyCounts policies = 2; }
++  message PushAttributes { PolicyCounts policies = 1; repeated string blocking_policies = 2; }
 +  message PolicyCounts { int32 evaluated = 1; int32 passed = 2; int32 violated = 3; int32 skipped = 4; repeated string violated_policies = 5; }
 +}
 ```
@@ -179,7 +179,7 @@ Materials (reported progress)                     1 of 2 required provided
   build-log    ARTIFACT             not in contract
 Policies (reported progress)   attestation: 2 passed
 Timeline
-  10:00:00  attestation   started              5m45s
+  10:00:02  attestation   started              5m43s
   10:02:21  sast-report   succeeded
   10:03:10  sbom          failed     invalid CycloneDX document: missing bomFormat
   10:04:05  sbom          succeeded
@@ -270,14 +270,14 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 | File | Change |
 |------|--------|
 | `app/controlplane/pkg/data/workflowrun.go` | Use a transaction in `MarkAsFinished` and `Expire`, and insert the event. |
-| `app/controlplane/pkg/data/workflowrun_integration_test.go` | Add a table test for the four rows, and a test that expiry skips a stored run. |
+| `app/controlplane/pkg/data/workflowrun_integration_test.go` | Add a table test for the four rows, and a test that expiry skips a stored run. Change the existing test that expires a finished run, because expiry now skips it. |
 
 </details>
 
 <details>
 <summary><strong>04 / 07 · Serve the write and read calls with the checks of Store and View (R-003)</strong></summary>
 
-`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION, MATERIAL, and POLICIES, with a key that starts with `chainloop.`, and an attributes field that matches the type. `ListEvents` copies the checks of `View`.
+`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION, MATERIAL, and PUSH, with a key that starts with `chainloop.`, and an attributes field that matches the type. `ListEvents` copies the checks of `View`.
 
 | Caller | `RecordEvent` | `ListEvents` |
 |--------|---------------|--------------|
@@ -315,7 +315,7 @@ Add a retention duration to the attestations section of the config, with a defau
 <details>
 <summary><strong>06 / 07 · Record events from init, add, and push, so the run shows its progress (R-001, R-002, R-005)</strong></summary>
 
-Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout, and cuts the message to 1 KB and the value to 256 characters. The callers in M1 do not stop on its error. `init` records the start, the materials that collectors added, and the init policies. `add` records success or the error. `push` records the push policies, and the push command records `chainloop.push` failed when a gate blocks it. The policy counts come from the evaluations in the crafting state.
+Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout, and cuts the message to 1 KB and the value to 256 characters. The callers in M1 do not stop on its error. At the end of `init`, after the collectors and the init policies, `init` records the start with the init policy counts. Then it records the materials that collectors added. `add` records success or the error. After the push policies and the dry-run return, and before `Store`, `push` records `chainloop.push`. It counts all attestation evaluations in the state, from `init` and from `push`. The status is failed when a gate that is not bypassed blocks the push, with the blocking policies. Else it is succeeded. Move the gate check from the push command into the push action, as a function that returns the blocking policies. The action and the command then use the same check. A dry run records no push event. The policy counts come from the evaluations in the crafting state.
 
 | Answer of the control plane | Recorder |
 |-----------------------------|----------|
@@ -326,23 +326,23 @@ Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-sec
 | File | Change |
 |------|--------|
 | `app/cli/pkg/action/runevents.go` | New recorder and the builders for each event type. |
-| `app/cli/pkg/action/attestation_init.go`, `attestation_add.go`, `attestation_push.go` | Record after each action. |
-| `app/cli/cmd/attestation_push.go` | Record a blocked push. |
-| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. |
+| `app/cli/pkg/action/attestation_init.go`, `attestation_add.go`, `attestation_push.go` | Record after each action, and the push event before `Store`. Add the gate function to `attestation_push.go`. |
+| `app/cli/cmd/attestation_push.go` | Call the gate function of the action in `validatePolicyEnforcement`. |
+| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. Also test a blocked push, a bypassed gate, and a dry run. |
 
 </details>
 
 <details>
 <summary><strong>07 / 07 · Show the progress in workflow run describe (R-004)</strong></summary>
 
-`describe` calls `ListEvents` for each run. When the run state is initialized, it joins the contract materials of the run view with the latest material event for each `MaterialAttributes.name`. It adds the other materials as not in the contract. It groups the timeline by key, with durations. For a finished run, it prints the timeline after the attestation. Any error from `ListEvents` keeps the current output, and `describe` does not fail. `Unimplemented` gives a debug log, and other errors give a warning.
+`describe` calls `ListEvents` for each run. When the run state is initialized, it joins the contract materials of the run view with the latest material event for each `MaterialAttributes.name`. It adds the other materials as not in the contract. It takes the attestation policy counts from the latest `chainloop.push` event, or else from the start event. It groups the timeline by key, with durations. For a finished run, it prints the timeline after the attestation. Any error from `ListEvents` keeps the current output, and `describe` does not fail. `Unimplemented` gives a debug log, and other errors give a warning.
 
 | File | Change |
 |------|--------|
 | `app/cli/pkg/action/workflow_run_describe.go` | Call `ListEvents`, build the checklist and the steps. |
 | `app/cli/cmd/workflow_workflow_run_describe.go` | Print the materials, policies, and timeline. |
 | `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: failed then repeated add, material not in the contract, required material missing, expired run, `Unimplemented`, other error. |
-| `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` and `describe` get `Unimplemented`, and neither fails nor panics. |
+| `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` returns `Unimplemented`, and the `add` and `describe` callers succeed. |
 
 </details>
 
