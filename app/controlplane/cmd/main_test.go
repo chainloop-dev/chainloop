@@ -36,6 +36,7 @@ func TestWorkflowRunExpirerOptsMapping(t *testing.T) {
 		config            *conf.Bootstrap
 		want              time.Duration
 		wantCheckInterval time.Duration
+		wantRetention     time.Duration
 	}{
 		{
 			name:   "missing attestations configuration",
@@ -55,10 +56,12 @@ func TestWorkflowRunExpirerOptsMapping(t *testing.T) {
 				Attestations: &conf.Attestations{
 					WorkflowRunExpirationWindow:        durationpb.New(2 * time.Hour),
 					WorkflowRunExpirationCheckInterval: durationpb.New(30 * time.Second),
+					WorkflowRunEventsRetention:         durationpb.New(24 * time.Hour),
 				},
 			},
 			wantCheckInterval: 30 * time.Second,
 			want:              2 * time.Hour,
+			wantRetention:     24 * time.Hour,
 		},
 	}
 
@@ -67,6 +70,7 @@ func TestWorkflowRunExpirerOptsMapping(t *testing.T) {
 			opts := workflowRunExpirerOpts(tt.config)
 			assert.Equal(t, tt.want, opts.ExpirationWindow)
 			assert.Equal(t, tt.wantCheckInterval, opts.CheckInterval)
+			assert.Equal(t, tt.wantRetention, opts.EventsRetention)
 		})
 	}
 }
@@ -177,6 +181,7 @@ func TestHelmChartWorkflowRunExpirationDefaults(t *testing.T) {
 			Attestations struct {
 				WorkflowRunExpirationWindow        string `json:"workflowRunExpirationWindow"`
 				WorkflowRunExpirationCheckInterval string `json:"workflowRunExpirationCheckInterval"`
+				WorkflowRunEventsRetention         string `json:"workflowRunEventsRetention"`
 			} `json:"attestations"`
 		} `json:"controlplane"`
 	}
@@ -187,8 +192,8 @@ func TestHelmChartWorkflowRunExpirationDefaults(t *testing.T) {
 
 	attestations := values.Controlplane.Attestations
 	// Same shape as templates/controlplane/configmap.yaml
-	rendered := fmt.Sprintf("attestations:\n  workflow_run_expiration_window: %q\n  workflow_run_expiration_check_interval: %q\n",
-		attestations.WorkflowRunExpirationWindow, attestations.WorkflowRunExpirationCheckInterval)
+	rendered := fmt.Sprintf("attestations:\n  workflow_run_expiration_window: %q\n  workflow_run_expiration_check_interval: %q\n  workflow_run_events_retention: %q\n",
+		attestations.WorkflowRunExpirationWindow, attestations.WorkflowRunExpirationCheckInterval, attestations.WorkflowRunEventsRetention)
 
 	configPath := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(configPath, []byte(rendered), 0o600))
@@ -197,6 +202,7 @@ func TestHelmChartWorkflowRunExpirationDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, time.Hour, bootstrap.GetAttestations().GetWorkflowRunExpirationWindow().AsDuration())
 	assert.Equal(t, time.Minute, bootstrap.GetAttestations().GetWorkflowRunExpirationCheckInterval().AsDuration())
+	assert.Equal(t, 90*24*time.Hour, bootstrap.GetAttestations().GetWorkflowRunEventsRetention().AsDuration())
 }
 
 // loadBootstrap loads a configuration file the same way as main.

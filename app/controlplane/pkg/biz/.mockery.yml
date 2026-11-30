@@ -20,3 +20,4 @@ packages:
       CASMappingRepo:
       OrganizationRepo:
       WorkflowRunRepo:
+      WorkflowRunEventRepo:
