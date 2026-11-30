@@ -66,18 +66,18 @@ func (s *workflowRunEventRBACIntegrationSuite) SetupTest() {
 	s.otherOrg, err = s.Organization.Create(ctx, "run-events-other-org")
 	s.Require().NoError(err)
 
-	s.workflowA, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: "workflow-a", OrgID: s.org.ID, Project: "project-a"})
+	s.workflowA, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: workflowAName, OrgID: s.org.ID, Project: projectAName})
 	s.Require().NoError(err)
-	s.workflowC, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: "workflow-c", OrgID: s.org.ID, Project: "project-a"})
+	s.workflowC, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: "workflow-c", OrgID: s.org.ID, Project: projectAName})
 	s.Require().NoError(err)
-	_, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: "workflow-b", OrgID: s.org.ID, Project: "project-b"})
+	_, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: workflowBName, OrgID: s.org.ID, Project: projectBName})
 	s.Require().NoError(err)
-	otherWorkflow, err := s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: "workflow-a", OrgID: s.otherOrg.ID, Project: "project-a"})
+	otherWorkflow, err := s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: workflowAName, OrgID: s.otherOrg.ID, Project: projectAName})
 	s.Require().NoError(err)
 
-	s.projectA, err = s.Project.FindProjectByReference(ctx, s.org.ID, &biz.IdentityReference{Name: ptr("project-a")})
+	s.projectA, err = s.Project.FindProjectByReference(ctx, s.org.ID, &biz.IdentityReference{Name: ptr(projectAName)})
 	s.Require().NoError(err)
-	s.projectB, err = s.Project.FindProjectByReference(ctx, s.org.ID, &biz.IdentityReference{Name: ptr("project-b")})
+	s.projectB, err = s.Project.FindProjectByReference(ctx, s.org.ID, &biz.IdentityReference{Name: ptr(projectBName)})
 	s.Require().NoError(err)
 
 	s.runA = s.newRun(s.org.ID, s.workflowA)
@@ -118,12 +118,21 @@ func (s *workflowRunEventRBACIntegrationSuite) SetupTest() {
 	})
 }
 
+const (
+	projectAName  = "project-a"
+	projectBName  = "project-b"
+	workflowBName = "workflow-b"
+	workflowAName = "workflow-a"
+	sbomMaterial  = "sbom"
+)
+
 func ptr[T any](v T) *T { return &v }
 
 func (s *workflowRunEventRBACIntegrationSuite) newRun(orgID string, wf *biz.Workflow) *biz.WorkflowRun {
 	ctx := context.Background()
 	contractVersion, err := s.WorkflowContract.Describe(ctx, orgID, wf.ContractID.String(), 0)
 	s.Require().NoError(err)
+	//nolint:staticcheck // the run tests create their CAS backend with this helper
 	backend, err := s.CASBackend.CreateOrUpdate(ctx, orgID, "repo", "username", "pass", oci.ProviderID, true)
 	s.Require().NoError(err)
 
@@ -143,7 +152,7 @@ func materialEventRequest(runID string) *pb.AttestationServiceRecordEventRequest
 			Key:    "chainloop.material.sbom",
 			Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
 			Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{
-				Name: "sbom", MaterialType: "SBOM_CYCLONEDX_JSON", Value: "sbom.json",
+				Name: sbomMaterial, MaterialType: "SBOM_CYCLONEDX_JSON", Value: "sbom.json",
 			}},
 		},
 	}
@@ -288,7 +297,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordAndList() {
 	s.Equal(pb.WorkflowRunEvent_SOURCE_CLI, got.GetSource(), "the server sets the source")
 	s.NotEmpty(got.GetId())
 	s.NotNil(got.GetCreatedAt())
-	s.Equal("sbom", got.GetMaterial().GetName())
+	s.Equal(sbomMaterial, got.GetMaterial().GetName())
 	s.Equal("sbom.json", got.GetMaterial().GetValue())
 
 	// a store closes the timeline, and the run accepts no more events
@@ -318,7 +327,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordEventValidation() {
 			name: "attributes that do not match the type",
 			event: &pb.WorkflowRunEvent{
 				Type: pb.WorkflowRunEvent_TYPE_PUSH, Key: "chainloop.push", Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
-				Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: "sbom"}},
+				Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: sbomMaterial}},
 			},
 		},
 		{

@@ -18,6 +18,7 @@ package biz
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -198,20 +199,25 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 		return NewErrValidationStr(fmt.Sprintf("event message is longer than %d bytes", MaxWorkflowRunEventMessageBytes))
 	}
 
-	attrs := ev.Attributes
-	var match bool
-	switch ev.Type {
-	case WorkflowRunEventTypeAttestation:
-		match = attrs == nil || (attrs.Material == nil && attrs.Push == nil)
-	case WorkflowRunEventTypeMaterial:
-		match = attrs == nil || (attrs.Attestation == nil && attrs.Push == nil)
-	case WorkflowRunEventTypePush:
-		match = attrs == nil || (attrs.Attestation == nil && attrs.Material == nil)
-	default:
+	// the type of each attribute field that is set
+	var set []WorkflowRunEventType
+	if attrs := ev.Attributes; attrs != nil {
+		if attrs.Attestation != nil {
+			set = append(set, WorkflowRunEventTypeAttestation)
+		}
+		if attrs.Material != nil {
+			set = append(set, WorkflowRunEventTypeMaterial)
+		}
+		if attrs.Push != nil {
+			set = append(set, WorkflowRunEventTypePush)
+		}
+	}
+
+	if !slices.Contains(ev.Type.Values(), string(ev.Type)) {
 		return NewErrValidationStr(fmt.Sprintf("unsupported event type %q", ev.Type))
 	}
 
-	if !match {
+	if len(set) > 1 || (len(set) == 1 && set[0] != ev.Type) {
 		return NewErrValidationStr(fmt.Sprintf("event attributes do not match the event type %q", ev.Type))
 	}
 
@@ -268,14 +274,12 @@ func ClosingWorkflowRunEvent(runID uuid.UUID, runStatus WorkflowRunStatus, reaso
 		Source:        WorkflowRunEventSourceControlPlane,
 		Type:          WorkflowRunEventTypeAttestation,
 		Key:           WorkflowRunEventKeyAttestation,
-		Message:       truncateBytes(reason, MaxWorkflowRunEventMessageBytes),
 	}
 
 	switch runStatus {
 	case WorkflowRunSuccess:
-		ev.Status = WorkflowRunEventStatusSucceeded
 		// Automatic events that succeed have no message
-		ev.Message = ""
+		ev.Status = WorkflowRunEventStatusSucceeded
 		if attestationDigest != "" {
 			ev.Attributes = &WorkflowRunEventAttributes{
 				Attestation: &WorkflowRunEventAttestationAttributes{AttestationDigest: attestationDigest},
@@ -283,8 +287,10 @@ func ClosingWorkflowRunEvent(runID uuid.UUID, runStatus WorkflowRunStatus, reaso
 		}
 	case WorkflowRunCancelled:
 		ev.Status = WorkflowRunEventStatusCanceled
+		ev.Message = truncateBytes(reason, MaxWorkflowRunEventMessageBytes)
 	case WorkflowRunError:
 		ev.Status = WorkflowRunEventStatusFailed
+		ev.Message = truncateBytes(reason, MaxWorkflowRunEventMessageBytes)
 	case WorkflowRunExpired:
 		ev.Status = WorkflowRunEventStatusFailed
 		ev.Message = workflowRunEventExpiredMessage

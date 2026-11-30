@@ -48,7 +48,7 @@ func (r *WorkflowRunEventRepo) Create(ctx context.Context, event *biz.WorkflowRu
 	var created *ent.WorkflowRunEvent
 	err := WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
 		// Lock the run, so that no event lands after the closing event
-		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(event.WorkflowRunID)).ForUpdate().Only(ctx)
+		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(event.WorkflowRunID)).Select(workflowrun.FieldState).ForUpdate().Only(ctx)
 		if err != nil {
 			if ent.IsNotFound(err) {
 				return biz.NewErrNotFound("workflow run")
@@ -148,19 +148,14 @@ func (r *WorkflowRunEventRepo) DeleteOlderThan(ctx context.Context, t time.Time,
 	ctx, span := otelx.Start(ctx, workflowRunEventRepoTracer, "WorkflowRunEventRepo.DeleteOlderThan")
 	defer span.End()
 
-	ids, err := r.data.DB.WorkflowRunEvent.Query().
-		Where(workflowrunevent.CreatedAtLT(t)).
-		Limit(limit).
-		IDs(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("failed to find old workflow run events: %w", err)
-	}
-
-	if len(ids) == 0 {
-		return 0, nil
-	}
-
-	n, err := r.data.DB.WorkflowRunEvent.Delete().Where(workflowrunevent.IDIn(ids...)).Exec(ctx)
+	// One statement: delete a batch of the oldest rows that the created_at index finds
+	n, err := r.data.DB.WorkflowRunEvent.Delete().Where(func(s *sql.Selector) {
+		batch := sql.Select(workflowrunevent.FieldID).
+			From(sql.Table(workflowrunevent.Table)).
+			Where(sql.LT(workflowrunevent.FieldCreatedAt, t)).
+			Limit(limit)
+		s.Where(sql.In(s.C(workflowrunevent.FieldID), batch))
+	}).Exec(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("failed to delete old workflow run events: %w", err)
 	}

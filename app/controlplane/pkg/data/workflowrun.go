@@ -422,7 +422,7 @@ func (r *WorkflowRunRepo) MarkAsFinished(ctx context.Context, id uuid.UUID, stat
 
 	// The status update and the closing event of the timeline are one change
 	return WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
-		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(id)).ForUpdate().Only(ctx)
+		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(id)).Select(workflowrun.FieldState, workflowrun.FieldAttestationDigest).ForUpdate().Only(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to find workflow run: %w", err)
 		}
@@ -579,7 +579,7 @@ func (r *WorkflowRunRepo) Expire(ctx context.Context, id uuid.UUID) error {
 	defer span.End()
 
 	return WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
-		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(id)).ForUpdate().Only(ctx)
+		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(id)).Select(workflowrun.FieldState).ForUpdate().Only(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to find workflow run: %w", err)
 		}

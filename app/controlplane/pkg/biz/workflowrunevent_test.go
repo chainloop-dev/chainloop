@@ -25,6 +25,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	sbomKey   = "chainloop.material.sbom"
+	shortText = "abc"
+)
+
 func TestValidateWorkflowRunEvent(t *testing.T) {
 	material := &WorkflowRunEventAttributes{Material: &WorkflowRunEventMaterialAttributes{Name: "sbom"}}
 	push := &WorkflowRunEventAttributes{Push: &WorkflowRunEventPushAttributes{BlockingPolicies: []string{"gate"}}}
@@ -36,7 +41,7 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 	}{
 		{
 			name:  "material event",
-			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: "chainloop.material.sbom", Attributes: material},
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Attributes: material},
 		},
 		{
 			name:  "event with no attributes",
@@ -49,7 +54,7 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 		},
 		{
 			name:    "attributes of another type",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: "chainloop.material.sbom", Attributes: push},
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Attributes: push},
 			wantErr: "do not match",
 		},
 		{
@@ -59,7 +64,7 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 		},
 		{
 			name:    "message over the limit",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: "chainloop.material.sbom", Message: strings.Repeat("a", MaxWorkflowRunEventMessageBytes+1)},
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Message: strings.Repeat("a", MaxWorkflowRunEventMessageBytes+1)},
 			wantErr: "longer than",
 		},
 	}
@@ -129,7 +134,7 @@ func TestTruncateBytes(t *testing.T) {
 		n    int
 		want string
 	}{
-		{name: "short", in: "abc", n: 5, want: "abc"},
+		{name: "short", in: shortText, n: 5, want: shortText},
 		{name: "cut", in: "abcdef", n: 3, want: "abc"},
 		// "é" is two bytes, so a cut in the middle drops it
 		{name: "no partial rune", in: "aé", n: 2, want: "a"},

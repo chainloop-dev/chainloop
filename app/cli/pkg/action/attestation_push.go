@@ -237,12 +237,17 @@ func (action *AttestationPush) Run(ctx context.Context, attestationID string, ru
 		return nil, fmt.Errorf("evaluating attestation policies: %w", err)
 	}
 
-	// Progress events are best effort, they never stop the push
-	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger)
-	_ = events.Record(ctx, pushEvent(crafter.CraftingState.CraftingState, bypassPolicyCheck))
-
 	// Update the status result with the definitive push-phase evaluation against the final statement
 	attestationStatus.PolicyEvaluations, attestationStatus.HasPolicyViolations = getPolicyEvaluations(crafter)
+
+	// Progress events are best effort, they never stop the push. The push command
+	// enforces the same gates after the attestation is stored.
+	var blocking []string
+	if !bypassPolicyCheck {
+		blocking = BlockingPolicies(attestationStatus.PolicyEvaluations)
+	}
+	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger)
+	_ = events.Record(ctx, pushEvent(crafter.CraftingState.CraftingState, blocking))
 
 	// Upload policy evaluations bundle to CAS when an external backend is available
 	if evaluations := crafter.CraftingState.GetAttestation().GetPolicyEvaluations(); !crafter.CraftingState.DryRun && len(evaluations) > 0 {

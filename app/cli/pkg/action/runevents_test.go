@@ -41,6 +41,19 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
+const (
+	testSBOM     = "sbom"
+	testImage    = "image"
+	testSBOMKind = "SBOM_CYCLONEDX_JSON"
+	testSBOMKey  = "chainloop.material.sbom"
+	testAttKey   = "chainloop.attestation"
+	testSBOMFile = "sbom.json"
+	testAttGate  = "att-gate"
+	testBad      = "bad"
+	testAtt      = "att"
+	testCommit   = "commit-1234"
+)
+
 const testRunID = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
 
 // fakeEventsControlPlane records the events it receives and answers with a configured error
@@ -114,7 +127,7 @@ func newFakeEventsConn(t *testing.T, fake *fakeEventsControlPlane) *grpc.ClientC
 func testEvent() *pb.WorkflowRunEvent {
 	return &pb.WorkflowRunEvent{
 		Type:   pb.WorkflowRunEvent_TYPE_MATERIAL,
-		Key:    "chainloop.material.sbom",
+		Key:    testSBOMKey,
 		Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
 	}
 }
@@ -194,7 +207,7 @@ func TestRunEventRecorderLimits(t *testing.T) {
 	ev.Status = pb.WorkflowRunEvent_STATUS_FAILED
 	ev.Message = strings.Repeat("é", 1000) // 2000 bytes
 	ev.Attributes = &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{
-		Name: "sbom", Value: strings.Repeat("v", 300),
+		Name: testSBOM, Value: strings.Repeat("v", 300),
 	}}
 	require.NoError(t, r.Record(context.Background(), ev))
 
@@ -207,78 +220,79 @@ func TestRunEventRecorderLimits(t *testing.T) {
 	assert.Len(t, got[0].GetEvent().GetMaterial().GetValue(), 256)
 }
 
-// The push event fails when a gate blocks the push, with the same rule as the push command
-func TestPushEvent(t *testing.T) {
-	violation := []*api.PolicyEvaluation_Violation{{Message: "bad"}}
-	suppressed := []*api.PolicyEvaluation_Violation{{Message: "not affected", Suppress: true}}
+// The gate rule of the push: a gated policy with a violation that is not suppressed
+func TestBlockingPolicies(t *testing.T) {
+	violation := []*PolicyViolation{{Message: testBad}}
+	suppressed := []*PolicyViolation{{Message: "not affected", Suppress: true}}
 
 	testCases := []struct {
-		name         string
-		evaluations  []*api.PolicyEvaluation
-		bypass       bool
-		wantStatus   pb.WorkflowRunEvent_Status
-		wantBlocking []string
+		name        string
+		evaluations map[string][]*PolicyEvaluation
+		want        []string
 	}{
+		{name: "no gate", evaluations: map[string][]*PolicyEvaluation{testAtt: {{Name: "advisory", Violations: violation}}}},
 		{
-			name:        "no gate",
-			evaluations: []*api.PolicyEvaluation{{Name: "advisory", Violations: violation}},
-			wantStatus:  pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+			name: "gated policies with violations, sorted",
+			evaluations: map[string][]*PolicyEvaluation{
+				testSBOM: {{Name: "sbom-gate", Gate: true, Violations: violation}},
+				testAtt:  {{Name: testAttGate, Gate: true, Violations: violation}, {Name: "ok", Gate: true}},
+			},
+			want: []string{testAttGate, "sbom-gate"},
 		},
-		{
-			name:         "gated attestation policy with violations",
-			evaluations:  []*api.PolicyEvaluation{{Name: "att-gate", Gate: true, Violations: violation}, {Name: "ok", Gate: true}},
-			wantStatus:   pb.WorkflowRunEvent_STATUS_FAILED,
-			wantBlocking: []string{"att-gate"},
-		},
-		{
-			name:         "gated material policy with violations",
-			evaluations:  []*api.PolicyEvaluation{{Name: "sbom-gate", MaterialName: "sbom", Gate: true, Violations: violation}},
-			wantStatus:   pb.WorkflowRunEvent_STATUS_FAILED,
-			wantBlocking: []string{"sbom-gate"},
-		},
-		{
-			name:        "gated policy with suppressed violations only",
-			evaluations: []*api.PolicyEvaluation{{Name: "att-gate", Gate: true, Violations: suppressed}},
-			wantStatus:  pb.WorkflowRunEvent_STATUS_SUCCEEDED,
-		},
-		{
-			name:        "gate bypassed",
-			evaluations: []*api.PolicyEvaluation{{Name: "att-gate", Gate: true, Violations: violation}},
-			bypass:      true,
-			wantStatus:  pb.WorkflowRunEvent_STATUS_SUCCEEDED,
-		},
+		{name: "suppressed violations only", evaluations: map[string][]*PolicyEvaluation{testAtt: {{Name: testAttGate, Gate: true, Violations: suppressed}}}},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			state := &api.CraftingState{Attestation: &api.Attestation{PolicyEvaluations: tc.evaluations}}
-			ev := pushEvent(state, tc.bypass)
+			assert.Equal(t, tc.want, BlockingPolicies(tc.evaluations))
+		})
+	}
+}
+
+func TestPushEvent(t *testing.T) {
+	state := &api.CraftingState{Attestation: &api.Attestation{PolicyEvaluations: []*api.PolicyEvaluation{
+		{Name: testAttGate, Gate: true, Violations: []*api.PolicyEvaluation_Violation{{Message: testBad}}},
+		{Name: "sbom-policy", MaterialName: testSBOM},
+	}}}
+
+	testCases := []struct {
+		name       string
+		blocking   []string
+		wantStatus pb.WorkflowRunEvent_Status
+	}{
+		{name: "not blocked, or bypassed", wantStatus: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
+		{name: "blocked by a gate", blocking: []string{testAttGate}, wantStatus: pb.WorkflowRunEvent_STATUS_FAILED},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := pushEvent(state, tc.blocking)
 
 			assert.Equal(t, "chainloop.push", ev.GetKey())
 			assert.Equal(t, pb.WorkflowRunEvent_TYPE_PUSH, ev.GetType())
 			assert.Equal(t, tc.wantStatus, ev.GetStatus())
-			assert.Equal(t, tc.wantBlocking, ev.GetPush().GetBlockingPolicies())
-			if tc.wantStatus == pb.WorkflowRunEvent_STATUS_FAILED {
-				assert.Contains(t, ev.GetMessage(), tc.wantBlocking[0])
+			assert.Equal(t, tc.blocking, ev.GetPush().GetBlockingPolicies())
+			if tc.blocking != nil {
+				assert.Contains(t, ev.GetMessage(), testAttGate)
 			} else {
 				assert.Empty(t, ev.GetMessage())
 			}
 			// the counts cover the attestation policies only, material policies are in material events
-			assert.Equal(t, policyCounts(state, ""), ev.GetPush().GetPolicies())
+			assert.Equal(t, int32(1), ev.GetPush().GetPolicies().GetEvaluated())
 		})
 	}
 }
 
 func TestPolicyCounts(t *testing.T) {
-	violation := []*api.PolicyEvaluation_Violation{{Message: "bad"}}
+	violation := []*api.PolicyEvaluation_Violation{{Message: testBad}}
 	suppressed := []*api.PolicyEvaluation_Violation{{Message: "not affected", Suppress: true}}
 	state := &api.CraftingState{Attestation: &api.Attestation{PolicyEvaluations: []*api.PolicyEvaluation{
 		{Name: "att-pass"},
 		{Name: "att-violated", Violations: violation},
-		{Name: "sbom-pass", MaterialName: "sbom"},
-		{Name: "sbom-skipped", MaterialName: "sbom", Skipped: true},
-		{Name: "sbom-violated", MaterialName: "sbom", Violations: violation},
-		{Name: "sbom-suppressed", MaterialName: "sbom", Violations: suppressed},
+		{Name: "sbom-pass", MaterialName: testSBOM},
+		{Name: "sbom-skipped", MaterialName: testSBOM, Skipped: true},
+		{Name: "sbom-violated", MaterialName: testSBOM, Violations: violation},
+		{Name: "sbom-suppressed", MaterialName: testSBOM, Violations: suppressed},
 	}}}
 
 	testCases := []struct {
@@ -292,12 +306,12 @@ func TestPolicyCounts(t *testing.T) {
 		},
 		{
 			name:     "material policies",
-			material: "sbom",
+			material: testSBOM,
 			want:     &pb.WorkflowRunEvent_PolicyCounts{Evaluated: 4, Passed: 2, Violated: 1, Skipped: 1, ViolatedPolicies: []string{"sbom-violated"}},
 		},
 		{
 			name:     "material with no policies",
-			material: "image",
+			material: testImage,
 			want:     &pb.WorkflowRunEvent_PolicyCounts{},
 		},
 	}
@@ -331,9 +345,8 @@ func newLocalCrafter(t *testing.T, conn *grpc.ClientConn, statePath string) *cra
 // Automatic events hold only safe data (R-005): no environment variables, no annotations
 func TestMaterialEventHoldsOnlySafeData(t *testing.T) {
 	const (
-		secretEnvValue    = "env-secret-value"
-		annotationValue   = "annotation-secret-value"
-		materialValueText = "commit-1234"
+		secretEnvValue  = "env-secret-value"
+		annotationValue = "annotation-secret-value"
 	)
 	t.Setenv("SOME_ENV_VAR", secretEnvValue)
 
@@ -341,7 +354,7 @@ func TestMaterialEventHoldsOnlySafeData(t *testing.T) {
 	c := newLocalCrafter(t, conn, filepath.Join(t.TempDir(), "state.json"))
 	c.CraftingState.Attestation.EnvVars = map[string]string{"SOME_ENV_VAR": secretEnvValue}
 
-	mt, err := c.AddMaterialFromContract(context.Background(), "", "build-ref", materialValueText, nil, map[string]string{"owner": annotationValue})
+	mt, err := c.AddMaterialFromContract(context.Background(), "", "build-ref", testCommit, nil, map[string]string{"owner": annotationValue})
 	require.NoError(t, err)
 	res, err := attMaterialToAction(mt)
 	require.NoError(t, err)
@@ -349,7 +362,7 @@ func TestMaterialEventHoldsOnlySafeData(t *testing.T) {
 	events := []*pb.WorkflowRunEvent{
 		materialAddedEvent(c, res, false),
 		attestationStartedEvent(c.CraftingState.CraftingState, true, "v1.2.3"),
-		pushEvent(c.CraftingState.CraftingState, false),
+		pushEvent(c.CraftingState.CraftingState, nil),
 	}
 
 	for _, ev := range events {
@@ -361,7 +374,7 @@ func TestMaterialEventHoldsOnlySafeData(t *testing.T) {
 
 	m := events[0].GetMaterial()
 	assert.Equal(t, "chainloop.material.build-ref", events[0].GetKey())
-	assert.Equal(t, materialValueText, m.GetValue())
+	assert.Equal(t, testCommit, m.GetValue())
 	assert.Equal(t, "STRING", m.GetMaterialType())
 	assert.True(t, m.GetInContract())
 	assert.NotEmpty(t, m.GetDigest())
@@ -383,11 +396,11 @@ func TestAttestationAddRecordsEvents(t *testing.T) {
 		wantErr   bool
 		wantEvent pb.WorkflowRunEvent_Status
 	}{
-		{name: "add succeeds", value: "commit-1234", wantEvent: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
-		{name: "add succeeds, event rejected", value: "commit-1234", eventErr: status.Error(codes.FailedPrecondition, "not in progress"), wantEvent: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
-		{name: "add succeeds, older control plane", value: "commit-1234", eventErr: status.Error(codes.Unimplemented, "unknown method"), wantEvent: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
-		{name: "add fails", value: "/does/not/exist.json", kind: "SBOM_CYCLONEDX_JSON", wantErr: true, wantEvent: pb.WorkflowRunEvent_STATUS_FAILED},
-		{name: "add fails, event fails", value: "/does/not/exist.json", kind: "SBOM_CYCLONEDX_JSON", eventErr: status.Error(codes.Unavailable, "down"), wantErr: true, wantEvent: pb.WorkflowRunEvent_STATUS_FAILED},
+		{name: "add succeeds", value: testCommit, wantEvent: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
+		{name: "add succeeds, event rejected", value: testCommit, eventErr: status.Error(codes.FailedPrecondition, "not in progress"), wantEvent: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
+		{name: "add succeeds, older control plane", value: testCommit, eventErr: status.Error(codes.Unimplemented, "unknown method"), wantEvent: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
+		{name: "add fails", value: "/does/not/exist.json", kind: testSBOMKind, wantErr: true, wantEvent: pb.WorkflowRunEvent_STATUS_FAILED},
+		{name: "add fails, event fails", value: "/does/not/exist.json", kind: testSBOMKind, eventErr: status.Error(codes.Unavailable, "down"), wantErr: true, wantEvent: pb.WorkflowRunEvent_STATUS_FAILED},
 	}
 
 	for _, tc := range testCases {
@@ -405,7 +418,7 @@ func TestAttestationAddRecordsEvents(t *testing.T) {
 
 			name := "build-ref"
 			if tc.kind != "" {
-				name = "sbom"
+				name = testSBOM
 			}
 			res, err := add.Run(context.Background(), "", name, tc.value, tc.kind, nil, nil, nil)
 			if tc.wantErr {

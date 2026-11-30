@@ -156,7 +156,7 @@ func (s *workflowRunEventIntegrationTestSuite) TestList() {
 	repo := s.Repos.WorkflowRunEvent
 
 	runID := s.newRun()
-	var ids []uuid.UUID
+	ids := make([]uuid.UUID, 0, 3)
 	for _, name := range []string{"a", "b", "c"} {
 		ev, err := repo.Create(ctx, materialEvent(runID, name, biz.WorkflowRunEventStatusSucceeded), 10)
 		s.Require().NoError(err)

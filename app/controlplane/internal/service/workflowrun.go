@@ -666,10 +666,7 @@ var (
 // pbWorkflowRunEventToBiz converts an event that a client sent. The server sets the
 // id, the time, and the source, so they are ignored.
 func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, error) {
-	if in == nil {
-		return nil, biz.NewErrValidationStr("event is required")
-	}
-
+	// a missing event has no type, so it is rejected below
 	eventType, ok := pbToBizRunEventType[in.GetType()]
 	if !ok {
 		return nil, biz.NewErrValidationStr(fmt.Sprintf("unsupported event type %s", in.GetType()))

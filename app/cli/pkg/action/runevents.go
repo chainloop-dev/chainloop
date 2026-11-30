@@ -19,6 +19,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -37,14 +38,21 @@ import (
 const (
 	// runEventTimeout bounds each call, so that progress never slows down the attestation much
 	runEventTimeout = 2 * time.Second
-	// runEventMaxMessageBytes is the limit of the control plane for an event message
+	// runEventMaxMessageBytes is the limit of the control plane for an event message,
+	// see the max_bytes rule of WorkflowRunEvent.message in workflow_run.proto
 	runEventMaxMessageBytes = 1024
-	// runEventMaxValueChars is the limit of the control plane for a material value
+	// runEventMaxValueChars is the limit of the control plane for a material value,
+	// see the max_len rule of WorkflowRunEvent.MaterialAttributes.value in workflow_run.proto
 	runEventMaxValueChars = 256
 
-	runEventKeyAttestation    = "chainloop.attestation"
-	runEventKeyMaterialPrefix = "chainloop.material."
-	runEventKeyPush           = "chainloop.push"
+	runEventKeyPrefix         = "chainloop."
+	runEventKeyAttestation    = runEventKeyPrefix + "attestation"
+	runEventKeyMaterial       = runEventKeyPrefix + "material"
+	runEventKeyMaterialPrefix = runEventKeyMaterial + "."
+	runEventKeyPush           = runEventKeyPrefix + "push"
+
+	runEventStatusStarted = "started"
+	runEventStatusFailed  = "failed"
 )
 
 // runEventRecorder sends progress events of an attestation to the control plane.
@@ -138,46 +146,59 @@ func attestationStartedEvent(state *api.CraftingState, remoteState bool, cliVers
 }
 
 // pushEvent is sent after the push-phase policies and before the attestation is stored.
-// It fails when a policy gate blocks the push, unless the check is bypassed.
-func pushEvent(state *api.CraftingState, bypassPolicyCheck bool) *pb.WorkflowRunEvent {
+// It fails when policy gates block the push, that is when blocking is not empty.
+func pushEvent(state *api.CraftingState, blocking []string) *pb.WorkflowRunEvent {
 	ev := &pb.WorkflowRunEvent{
 		Type:   pb.WorkflowRunEvent_TYPE_PUSH,
 		Key:    runEventKeyPush,
 		Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
-	}
-	attrs := &pb.WorkflowRunEvent_PushAttributes{Policies: policyCounts(state, "")}
-	ev.Attributes = &pb.WorkflowRunEvent_Push{Push: attrs}
-
-	if bypassPolicyCheck {
-		return ev
+		Attributes: &pb.WorkflowRunEvent_Push{Push: &pb.WorkflowRunEvent_PushAttributes{
+			Policies:         policyCounts(state, ""),
+			BlockingPolicies: blocking,
+		}},
 	}
 
-	// The same rule as the gate check of the push command
-	for _, e := range state.GetAttestation().GetPolicyEvaluations() {
-		if e.GetGate() && hasUnsuppressedViolation(e) {
-			attrs.BlockingPolicies = append(attrs.BlockingPolicies, e.GetName())
-		}
-	}
-
-	if len(attrs.BlockingPolicies) > 0 {
+	if len(blocking) > 0 {
 		ev.Status = pb.WorkflowRunEvent_STATUS_FAILED
-		ev.Message = "blocked by policy gates: " + strings.Join(attrs.BlockingPolicies, ", ")
+		ev.Message = "blocked by policy gates: " + strings.Join(blocking, ", ")
 	}
 
 	return ev
 }
 
+// BlockingPolicies returns the sorted names of the gated policies with a violation that an
+// assessment does not suppress. They block the push unless the check is bypassed.
+func BlockingPolicies(evaluations map[string][]*PolicyEvaluation) []string {
+	var blocking []string
+	for _, evs := range evaluations {
+		for _, ev := range evs {
+			if !ev.Gate {
+				continue
+			}
+			for _, v := range ev.Violations {
+				if !v.Suppress {
+					blocking = append(blocking, ev.Name)
+					break
+				}
+			}
+		}
+	}
+	sort.Strings(blocking)
+
+	return blocking
+}
+
 // materialAddedEvent describes a material in the crafting state. It holds only the
 // name, the type, the value that attestation status shows, the digest, and policy counts.
 func materialAddedEvent(c *crafter.Crafter, m *AttestationStatusMaterial, addedByCollector bool) *pb.WorkflowRunEvent {
-	name := m.Material.Name
+	name := m.Name
 	return &pb.WorkflowRunEvent{
 		Type:   pb.WorkflowRunEvent_TYPE_MATERIAL,
 		Key:    runEventKeyMaterialPrefix + name,
 		Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
 		Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{
 			Name:             name,
-			MaterialType:     m.Material.Type,
+			MaterialType:     m.Type,
 			Value:            m.Value,
 			Digest:           m.Hash,
 			InContract:       c.IsMaterialInContract(name),
@@ -192,7 +213,7 @@ func materialFailedEvent(c *crafter.Crafter, name, materialType, value string, a
 	key := runEventKeyMaterialPrefix + name
 	if name == "" {
 		// the name is generated on add, so a failed add with no name has none
-		key = "chainloop.material"
+		key = runEventKeyMaterial
 	}
 
 	return &pb.WorkflowRunEvent{

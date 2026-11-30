@@ -41,7 +41,7 @@ func (WorkflowRunEvent) Fields() []ent.Field {
 		field.Time("created_at").
 			Default(time.Now).
 			Immutable().
-			Annotations(&entsql.Annotation{Default: "CURRENT_TIMESTAMP"}),
+			Annotations(&entsql.Annotation{Default: currentTimestamp}),
 		field.Enum("source").GoType(biz.WorkflowRunEventSource("")).Immutable(),
 		field.Enum("type").GoType(biz.WorkflowRunEventType("")).Immutable(),
 		field.String("key").Immutable(),

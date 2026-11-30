@@ -168,7 +168,7 @@ func TestPBPolicyEvaluationsRefToAction(t *testing.T) {
 func materialRunEvent(at time.Time, name, status, message string) *RunEvent {
 	return &RunEvent{
 		CreatedAt: &at, Type: "material", Key: "chainloop.material." + name, Status: status, Message: message,
-		Material: &RunEventMaterial{Name: name, MaterialType: "SBOM_CYCLONEDX_JSON", Value: name + ".json"},
+		Material: &RunEventMaterial{Name: name, MaterialType: testSBOMKind, Value: name + ".json"},
 	}
 }
 
@@ -176,11 +176,11 @@ func TestBuildRunProgress(t *testing.T) {
 	start := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 	now := start.Add(5*time.Minute + 45*time.Second)
 	contract := []*schemaapi.CraftingSchema_Material{
-		{Name: "sbom", Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
-		{Name: "image", Type: schemaapi.CraftingSchema_Material_CONTAINER_IMAGE},
+		{Name: testSBOM, Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
+		{Name: testImage, Type: schemaapi.CraftingSchema_Material_CONTAINER_IMAGE},
 		{Name: "sast-report", Type: schemaapi.CraftingSchema_Material_SARIF, Optional: true},
 	}
-	started := &RunEvent{CreatedAt: &start, Type: "attestation", Key: "chainloop.attestation", Status: "started"}
+	started := &RunEvent{CreatedAt: &start, Type: "attestation", Key: testAttKey, Status: "started"}
 
 	testCases := []struct {
 		name   string
@@ -194,29 +194,29 @@ func TestBuildRunProgress(t *testing.T) {
 			name: "failed add shows the material as missing with the error",
 			events: []*RunEvent{
 				started,
-				materialRunEvent(start.Add(3*time.Minute), "sbom", "failed", "invalid CycloneDX document"),
+				materialRunEvent(start.Add(3*time.Minute), testSBOM, "failed", "invalid CycloneDX document"),
 			},
 			want: map[string]RunProgressMaterial{
-				"sbom":        {Required: true, InContract: true, Provided: false, FailedAdds: 1, Error: "invalid CycloneDX document"},
-				"image":       {Required: true, InContract: true},
+				testSBOM:      {Required: true, InContract: true, Provided: false, FailedAdds: 1, Error: "invalid CycloneDX document"},
+				testImage:     {Required: true, InContract: true},
 				"sast-report": {InContract: true},
 			},
 			wantRequired:     [2]int{0, 2},
-			wantStepDuration: map[string]time.Duration{"chainloop.attestation": 5*time.Minute + 45*time.Second},
+			wantStepDuration: map[string]time.Duration{testAttKey: 5*time.Minute + 45*time.Second},
 		},
 		{
 			name: "failed then repeated add shows the material as provided",
 			events: []*RunEvent{
 				started,
-				materialRunEvent(start.Add(3*time.Minute), "sbom", "failed", "invalid CycloneDX document"),
-				materialRunEvent(start.Add(4*time.Minute), "sbom", "succeeded", ""),
+				materialRunEvent(start.Add(3*time.Minute), testSBOM, "failed", "invalid CycloneDX document"),
+				materialRunEvent(start.Add(4*time.Minute), testSBOM, "succeeded", ""),
 			},
 			want: map[string]RunProgressMaterial{
-				"sbom":  {Required: true, InContract: true, Provided: true, FailedAdds: 1, Value: "sbom.json"},
-				"image": {Required: true, InContract: true},
+				testSBOM:  {Required: true, InContract: true, Provided: true, FailedAdds: 1, Value: testSBOMFile},
+				testImage: {Required: true, InContract: true},
 			},
 			wantRequired:     [2]int{1, 2},
-			wantStepDuration: map[string]time.Duration{"chainloop.material.sbom": time.Minute},
+			wantStepDuration: map[string]time.Duration{testSBOMKey: time.Minute},
 		},
 		{
 			name: "material not in the contract",
@@ -226,7 +226,7 @@ func TestBuildRunProgress(t *testing.T) {
 			},
 			want: map[string]RunProgressMaterial{
 				"build-log": {InContract: false, Provided: true, Value: "build-log.json"},
-				"sbom":      {Required: true, InContract: true},
+				testSBOM:    {Required: true, InContract: true},
 			},
 			wantRequired: [2]int{0, 2},
 		},
@@ -274,7 +274,7 @@ func TestBuildRunProgressAttestationPolicies(t *testing.T) {
 	now := time.Now()
 	initCounts := &RunEventPolicyCount{Evaluated: 2, Passed: 2}
 	pushCounts := &RunEventPolicyCount{Evaluated: 3, Passed: 2, Violated: 1}
-	started := &RunEvent{CreatedAt: &now, Key: "chainloop.attestation", Status: "started", Attestation: &RunEventAttestation{Policies: initCounts}}
+	started := &RunEvent{CreatedAt: &now, Key: testAttKey, Status: "started", Attestation: &RunEventAttestation{Policies: initCounts}}
 	push := &RunEvent{CreatedAt: &now, Key: "chainloop.push", Status: "failed", Push: &RunEventPush{Policies: pushCounts, BlockingPolicies: []string{"gate"}}}
 
 	assert.Equal(t, initCounts, buildRunProgress(nil, []*RunEvent{started}, now).AttestationPolicies)
@@ -294,8 +294,9 @@ func (f *fakeRunViewServer) View(context.Context, *pb.WorkflowRunServiceViewRequ
 		WorkflowRun: &pb.WorkflowRunItem{
 			Id: testRunID, Status: f.status, CreatedAt: timestamppb.Now(),
 			ContractVersion: &pb.WorkflowContractVersionItem{
+				//nolint:staticcheck // the V1 body is the fallback that describe reads
 				Contract: &pb.WorkflowContractVersionItem_V1{V1: &schemaapi.CraftingSchema{Materials: []*schemaapi.CraftingSchema_Material{
-					{Name: "sbom", Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
+					{Name: testSBOM, Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
 				}}},
 			},
 		},
@@ -313,12 +314,12 @@ func (f *fakeRunViewServer) ListEvents(context.Context, *pb.WorkflowRunServiceLi
 func TestWorkflowRunDescribeEvents(t *testing.T) {
 	sbomFailed := &pb.WorkflowRunEvent{
 		Id: "1", CreatedAt: timestamppb.Now(), Source: pb.WorkflowRunEvent_SOURCE_CLI, Type: pb.WorkflowRunEvent_TYPE_MATERIAL,
-		Key: "chainloop.material.sbom", Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "invalid CycloneDX document",
-		Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: "sbom", InContract: true}},
+		Key: testSBOMKey, Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "invalid CycloneDX document",
+		Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: testSBOM, InContract: true}},
 	}
 	expired := &pb.WorkflowRunEvent{
 		Id: "2", CreatedAt: timestamppb.Now(), Source: pb.WorkflowRunEvent_SOURCE_CONTROL_PLANE, Type: pb.WorkflowRunEvent_TYPE_ATTESTATION,
-		Key: "chainloop.attestation", Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "expired",
+		Key: testAttKey, Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "expired",
 	}
 
 	testCases := []struct {

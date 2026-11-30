@@ -707,7 +707,7 @@ func buildRunProgress(contractMaterials []*schemaapi.CraftingSchema_Material, ev
 				order = append(order, name)
 			}
 			latest[name] = e
-			if e.Status == "failed" {
+			if e.Status == runEventStatusFailed {
 				failed[name]++
 			}
 		// the latest attestation policy results: init, then push
@@ -725,7 +725,7 @@ func buildRunProgress(contractMaterials []*schemaapi.CraftingSchema_Material, ev
 		}
 
 		m.FailedAdds = failed[m.Name]
-		if e.Status == "failed" {
+		if e.Status == runEventStatusFailed {
 			m.Error = e.Message
 			return
 		}
@@ -790,7 +790,7 @@ func buildRunSteps(events []*RunEvent, now time.Time) []*RunProgressStep {
 
 	for _, s := range steps {
 		end := last[s.Key]
-		if s.Status == "started" {
+		if s.Status == runEventStatusStarted {
 			end = &now
 		}
 		if s.StartedAt != nil && end != nil && end.After(*s.StartedAt) {
@@ -803,10 +803,9 @@ func buildRunSteps(events []*RunEvent, now time.Time) []*RunProgressStep {
 
 // RunStepName is the name of a step shown to the user: the key with no automatic prefix
 func RunStepName(key string) string {
-	name := strings.TrimPrefix(key, "chainloop.")
-	if material, ok := strings.CutPrefix(name, "material."); ok {
+	if material, ok := strings.CutPrefix(key, runEventKeyMaterialPrefix); ok {
 		return material
 	}
 
-	return name
+	return strings.TrimPrefix(key, runEventKeyPrefix)
 }
