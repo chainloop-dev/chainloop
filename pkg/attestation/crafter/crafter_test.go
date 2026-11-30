@@ -18,6 +18,7 @@ package crafter_test
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -1577,7 +1578,20 @@ func (s *crafterSuite) TestAddMaterialDuplicateName() {
 			_, err = add("first-value")
 			require.NoError(s.T(), err)
 
+			// Capture the logs of the second add only
+			var logs bytes.Buffer
+			logger := zerolog.New(&logs)
+			c.Logger = &logger
+
 			_, err = add("second-value", crafter.WithReplace(tc.replace))
+
+			// The replace line is logged once, only when the material is replaced,
+			// not once per kind probed by the auto-detection.
+			wantReplaceLogs := 0
+			if tc.replace {
+				wantReplaceLogs = 1
+			}
+			assert.Equal(s.T(), wantReplaceLogs, strings.Count(logs.String(), "material already set, replacing it"))
 
 			got := c.CraftingState.Attestation.Materials[tc.materialName]
 			require.NotNil(s.T(), got)
