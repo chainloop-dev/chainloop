@@ -27,6 +27,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontract"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrunevent"
 	"github.com/google/uuid"
 )
 
@@ -400,4 +401,14 @@ func init() {
 	workflowrunDescID := workflowrunFields[0].Descriptor()
 	// workflowrun.DefaultID holds the default value on creation for the id field.
 	workflowrun.DefaultID = workflowrunDescID.Default.(func() uuid.UUID)
+	workflowruneventFields := schema.WorkflowRunEvent{}.Fields()
+	_ = workflowruneventFields
+	// workflowruneventDescCreatedAt is the schema descriptor for created_at field.
+	workflowruneventDescCreatedAt := workflowruneventFields[2].Descriptor()
+	// workflowrunevent.DefaultCreatedAt holds the default value on creation for the created_at field.
+	workflowrunevent.DefaultCreatedAt = workflowruneventDescCreatedAt.Default.(func() time.Time)
+	// workflowruneventDescID is the schema descriptor for id field.
+	workflowruneventDescID := workflowruneventFields[0].Descriptor()
+	// workflowrunevent.DefaultID holds the default value on creation for the id field.
+	workflowrunevent.DefaultID = workflowruneventDescID.Default.(func() uuid.UUID)
 }

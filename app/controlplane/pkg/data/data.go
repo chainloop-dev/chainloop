@@ -46,6 +46,7 @@ var ProviderSet = wire.NewSet(
 	NewUserRepo,
 	NewRobotAccountRepo,
 	NewWorkflowRunRepo,
+	NewWorkflowRunEventRepo,
 	NewOrganizationRepo,
 	NewWorkflowContractRepo,
 	NewCASBackendRepo,

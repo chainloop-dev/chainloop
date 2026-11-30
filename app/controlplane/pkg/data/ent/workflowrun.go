@@ -91,9 +91,11 @@ type WorkflowRunEdges struct {
 	Version *ProjectVersion `json:"version,omitempty"`
 	// AttestationBundle holds the value of the attestation_bundle edge.
 	AttestationBundle *Attestation `json:"attestation_bundle,omitempty"`
+	// Events holds the value of the events edge.
+	Events []*WorkflowRunEvent `json:"events,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [6]bool
+	loadedTypes [7]bool
 }
 
 // WorkflowOrErr returns the Workflow value or an error if the edge
@@ -158,6 +160,15 @@ func (e WorkflowRunEdges) AttestationBundleOrErr() (*Attestation, error) {
 		return nil, &NotFoundError{label: attestation.Label}
 	}
 	return nil, &NotLoadedError{edge: "attestation_bundle"}
+}
+
+// EventsOrErr returns the Events value or an error if the edge
+// was not loaded in eager-loading.
+func (e WorkflowRunEdges) EventsOrErr() ([]*WorkflowRunEvent, error) {
+	if e.loadedTypes[6] {
+		return e.Events, nil
+	}
+	return nil, &NotLoadedError{edge: "events"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -390,6 +401,11 @@ func (_m *WorkflowRun) QueryVersion() *ProjectVersionQuery {
 // QueryAttestationBundle queries the "attestation_bundle" edge of the WorkflowRun entity.
 func (_m *WorkflowRun) QueryAttestationBundle() *AttestationQuery {
 	return NewWorkflowRunClient(_m.config).QueryAttestationBundle(_m)
+}
+
+// QueryEvents queries the "events" edge of the WorkflowRun entity.
+func (_m *WorkflowRun) QueryEvents() *WorkflowRunEventQuery {
+	return NewWorkflowRunClient(_m.config).QueryEvents(_m)
 }
 
 // Update returns a builder for updating this WorkflowRun.

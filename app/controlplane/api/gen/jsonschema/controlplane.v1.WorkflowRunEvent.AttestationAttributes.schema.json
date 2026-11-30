@@ -1,0 +1,65 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.AttestationAttributes.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(attestationDigest)$": {
+      "type": "string"
+    },
+    "^(blockingPolicies)$": {
+      "description": "policies that blocked a push",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "^(cliVersion)$": {
+      "type": "string"
+    },
+    "^(contractName)$": {
+      "type": "string"
+    },
+    "^(contractRevision)$": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "^(remoteState)$": {
+      "type": "boolean"
+    },
+    "^(runnerType)$": {
+      "type": "string"
+    }
+  },
+  "properties": {
+    "attestation_digest": {
+      "type": "string"
+    },
+    "blocking_policies": {
+      "description": "policies that blocked a push",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "cli_version": {
+      "type": "string"
+    },
+    "contract_name": {
+      "type": "string"
+    },
+    "contract_revision": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "remote_state": {
+      "type": "boolean"
+    },
+    "runner_type": {
+      "type": "string"
+    }
+  },
+  "title": "Attestation Attributes",
+  "type": "object"
+}

@@ -38,6 +38,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontract"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrunevent"
 )
 
 // Client is the client that holds all ent builders.
@@ -89,6 +90,8 @@ type Client struct {
 	WorkflowContractVersion *WorkflowContractVersionClient
 	// WorkflowRun is the client for interacting with the WorkflowRun builders.
 	WorkflowRun *WorkflowRunClient
+	// WorkflowRunEvent is the client for interacting with the WorkflowRunEvent builders.
+	WorkflowRunEvent *WorkflowRunEventClient
 }
 
 // NewClient creates a new client configured with the given options.
@@ -122,6 +125,7 @@ func (c *Client) init() {
 	c.WorkflowContract = NewWorkflowContractClient(c.config)
 	c.WorkflowContractVersion = NewWorkflowContractVersionClient(c.config)
 	c.WorkflowRun = NewWorkflowRunClient(c.config)
+	c.WorkflowRunEvent = NewWorkflowRunEventClient(c.config)
 }
 
 type (
@@ -236,6 +240,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		WorkflowContract:        NewWorkflowContractClient(cfg),
 		WorkflowContractVersion: NewWorkflowContractVersionClient(cfg),
 		WorkflowRun:             NewWorkflowRunClient(cfg),
+		WorkflowRunEvent:        NewWorkflowRunEventClient(cfg),
 	}, nil
 }
 
@@ -277,6 +282,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		WorkflowContract:        NewWorkflowContractClient(cfg),
 		WorkflowContractVersion: NewWorkflowContractVersionClient(cfg),
 		WorkflowRun:             NewWorkflowRunClient(cfg),
+		WorkflowRunEvent:        NewWorkflowRunEventClient(cfg),
 	}, nil
 }
 
@@ -311,6 +317,7 @@ func (c *Client) Use(hooks ...Hook) {
 		c.Membership, c.OrgInvitation, c.Organization, c.Project, c.ProjectVersion,
 		c.Referrer, c.ReferrerReference, c.RobotAccount, c.User, c.Workflow,
 		c.WorkflowContract, c.WorkflowContractVersion, c.WorkflowRun,
+		c.WorkflowRunEvent,
 	} {
 		n.Use(hooks...)
 	}
@@ -325,6 +332,7 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.Membership, c.OrgInvitation, c.Organization, c.Project, c.ProjectVersion,
 		c.Referrer, c.ReferrerReference, c.RobotAccount, c.User, c.Workflow,
 		c.WorkflowContract, c.WorkflowContractVersion, c.WorkflowRun,
+		c.WorkflowRunEvent,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -377,6 +385,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.WorkflowContractVersion.mutate(ctx, m)
 	case *WorkflowRunMutation:
 		return c.WorkflowRun.mutate(ctx, m)
+	case *WorkflowRunEventMutation:
+		return c.WorkflowRunEvent.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
 	}
@@ -4290,6 +4300,22 @@ func (c *WorkflowRunClient) QueryAttestationBundle(_m *WorkflowRun) *Attestation
 	return query
 }
 
+// QueryEvents queries the events edge of a WorkflowRun.
+func (c *WorkflowRunClient) QueryEvents(_m *WorkflowRun) *WorkflowRunEventQuery {
+	query := (&WorkflowRunEventClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(workflowrun.Table, workflowrun.FieldID, id),
+			sqlgraph.To(workflowrunevent.Table, workflowrunevent.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, workflowrun.EventsTable, workflowrun.EventsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *WorkflowRunClient) Hooks() []Hook {
 	return c.hooks.WorkflowRun
@@ -4315,6 +4341,155 @@ func (c *WorkflowRunClient) mutate(ctx context.Context, m *WorkflowRunMutation) 
 	}
 }
 
+// WorkflowRunEventClient is a client for the WorkflowRunEvent schema.
+type WorkflowRunEventClient struct {
+	config
+}
+
+// NewWorkflowRunEventClient returns a client for the WorkflowRunEvent from the given config.
+func NewWorkflowRunEventClient(c config) *WorkflowRunEventClient {
+	return &WorkflowRunEventClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `workflowrunevent.Hooks(f(g(h())))`.
+func (c *WorkflowRunEventClient) Use(hooks ...Hook) {
+	c.hooks.WorkflowRunEvent = append(c.hooks.WorkflowRunEvent, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `workflowrunevent.Intercept(f(g(h())))`.
+func (c *WorkflowRunEventClient) Intercept(interceptors ...Interceptor) {
+	c.inters.WorkflowRunEvent = append(c.inters.WorkflowRunEvent, interceptors...)
+}
+
+// Create returns a builder for creating a WorkflowRunEvent entity.
+func (c *WorkflowRunEventClient) Create() *WorkflowRunEventCreate {
+	mutation := newWorkflowRunEventMutation(c.config, OpCreate)
+	return &WorkflowRunEventCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of WorkflowRunEvent entities.
+func (c *WorkflowRunEventClient) CreateBulk(builders ...*WorkflowRunEventCreate) *WorkflowRunEventCreateBulk {
+	return &WorkflowRunEventCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *WorkflowRunEventClient) MapCreateBulk(slice any, setFunc func(*WorkflowRunEventCreate, int)) *WorkflowRunEventCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &WorkflowRunEventCreateBulk{err: fmt.Errorf("calling to WorkflowRunEventClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*WorkflowRunEventCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &WorkflowRunEventCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for WorkflowRunEvent.
+func (c *WorkflowRunEventClient) Update() *WorkflowRunEventUpdate {
+	mutation := newWorkflowRunEventMutation(c.config, OpUpdate)
+	return &WorkflowRunEventUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *WorkflowRunEventClient) UpdateOne(_m *WorkflowRunEvent) *WorkflowRunEventUpdateOne {
+	mutation := newWorkflowRunEventMutation(c.config, OpUpdateOne, withWorkflowRunEvent(_m))
+	return &WorkflowRunEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *WorkflowRunEventClient) UpdateOneID(id uuid.UUID) *WorkflowRunEventUpdateOne {
+	mutation := newWorkflowRunEventMutation(c.config, OpUpdateOne, withWorkflowRunEventID(id))
+	return &WorkflowRunEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for WorkflowRunEvent.
+func (c *WorkflowRunEventClient) Delete() *WorkflowRunEventDelete {
+	mutation := newWorkflowRunEventMutation(c.config, OpDelete)
+	return &WorkflowRunEventDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *WorkflowRunEventClient) DeleteOne(_m *WorkflowRunEvent) *WorkflowRunEventDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *WorkflowRunEventClient) DeleteOneID(id uuid.UUID) *WorkflowRunEventDeleteOne {
+	builder := c.Delete().Where(workflowrunevent.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &WorkflowRunEventDeleteOne{builder}
+}
+
+// Query returns a query builder for WorkflowRunEvent.
+func (c *WorkflowRunEventClient) Query() *WorkflowRunEventQuery {
+	return &WorkflowRunEventQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeWorkflowRunEvent},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a WorkflowRunEvent entity by its id.
+func (c *WorkflowRunEventClient) Get(ctx context.Context, id uuid.UUID) (*WorkflowRunEvent, error) {
+	return c.Query().Where(workflowrunevent.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *WorkflowRunEventClient) GetX(ctx context.Context, id uuid.UUID) *WorkflowRunEvent {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryWorkflowRun queries the workflow_run edge of a WorkflowRunEvent.
+func (c *WorkflowRunEventClient) QueryWorkflowRun(_m *WorkflowRunEvent) *WorkflowRunQuery {
+	query := (&WorkflowRunClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(workflowrunevent.Table, workflowrunevent.FieldID, id),
+			sqlgraph.To(workflowrun.Table, workflowrun.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, workflowrunevent.WorkflowRunTable, workflowrunevent.WorkflowRunColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *WorkflowRunEventClient) Hooks() []Hook {
+	return c.hooks.WorkflowRunEvent
+}
+
+// Interceptors returns the client interceptors.
+func (c *WorkflowRunEventClient) Interceptors() []Interceptor {
+	return c.inters.WorkflowRunEvent
+}
+
+func (c *WorkflowRunEventClient) mutate(ctx context.Context, m *WorkflowRunEventMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&WorkflowRunEventCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&WorkflowRunEventUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&WorkflowRunEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&WorkflowRunEventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown WorkflowRunEvent mutation op: %q", m.Op())
+	}
+}
+
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
@@ -4322,13 +4497,13 @@ type (
 		Integration, IntegrationAttachment, LoginHandoff, Membership, OrgInvitation,
 		Organization, Project, ProjectVersion, Referrer, ReferrerReference,
 		RobotAccount, User, Workflow, WorkflowContract, WorkflowContractVersion,
-		WorkflowRun []ent.Hook
+		WorkflowRun, WorkflowRunEvent []ent.Hook
 	}
 	inters struct {
 		APIToken, Attestation, CASBackend, CASMapping, Group, GroupMembership,
 		Integration, IntegrationAttachment, LoginHandoff, Membership, OrgInvitation,
 		Organization, Project, ProjectVersion, Referrer, ReferrerReference,
 		RobotAccount, User, Workflow, WorkflowContract, WorkflowContractVersion,
-		WorkflowRun []ent.Interceptor
+		WorkflowRun, WorkflowRunEvent []ent.Interceptor
 	}
 )

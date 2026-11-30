@@ -48,6 +48,7 @@ type WorkflowRunService struct {
 	casClient               biz.CASClient
 	casMappingUC            *biz.CASMappingUseCase
 	policyEvalCache         *policyevalbundle.Cache
+	runEventUseCase         *biz.WorkflowRunEventUseCase
 	bootstrapConfig         *conf.Bootstrap
 }
 
@@ -61,6 +62,7 @@ type NewWorkflowRunServiceOpts struct {
 	CASClient          biz.CASClient
 	CASMappingUC       *biz.CASMappingUseCase
 	PolicyEvalCache    *policyevalbundle.Cache
+	RunEventUC         *biz.WorkflowRunEventUseCase
 	BootstrapConfig    *conf.Bootstrap
 	Opts               []NewOpt
 }
@@ -77,6 +79,7 @@ func NewWorkflowRunService(opts *NewWorkflowRunServiceOpts) *WorkflowRunService 
 		casClient:               opts.CASClient,
 		casMappingUC:            opts.CASMappingUC,
 		policyEvalCache:         opts.PolicyEvalCache,
+		runEventUseCase:         opts.RunEventUC,
 		bootstrapConfig:         opts.BootstrapConfig,
 	}
 }
@@ -599,4 +602,199 @@ func (s *WorkflowRunService) validateAndGetProjectID(ctx context.Context, orgID,
 	}
 
 	return project.ID, nil
+}
+
+// ListEvents returns the progress events of a run, oldest first. It applies the same checks as View.
+func (s *WorkflowRunService) ListEvents(ctx context.Context, req *pb.WorkflowRunServiceListEventsRequest) (*pb.WorkflowRunServiceListEventsResponse, error) {
+	currentOrg, err := requireCurrentOrg(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	run, err := s.wrUseCase.GetByIDInOrg(ctx, currentOrg.ID, req.GetWorkflowRunId())
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+
+	// Enforce project-scoped RBAC on the workflow run
+	if err = s.authorizeResource(ctx, authz.PolicyWorkflowRunRead, authz.ResourceTypeProject, run.Workflow.ProjectID); err != nil {
+		return nil, err
+	}
+
+	events, err := s.runEventUseCase.List(ctx, run.ID.String(), req.GetAfterEventId())
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+
+	result := make([]*pb.WorkflowRunEvent, 0, len(events))
+	for _, e := range events {
+		result = append(result, bizWorkflowRunEventToPb(e))
+	}
+
+	return &pb.WorkflowRunServiceListEventsResponse{Events: result}, nil
+}
+
+var (
+	pbToBizRunEventType = map[pb.WorkflowRunEvent_Type]biz.WorkflowRunEventType{
+		pb.WorkflowRunEvent_TYPE_ATTESTATION: biz.WorkflowRunEventTypeAttestation,
+		pb.WorkflowRunEvent_TYPE_MATERIAL:    biz.WorkflowRunEventTypeMaterial,
+		pb.WorkflowRunEvent_TYPE_POLICIES:    biz.WorkflowRunEventTypePolicies,
+	}
+	bizToPbRunEventType = map[biz.WorkflowRunEventType]pb.WorkflowRunEvent_Type{
+		biz.WorkflowRunEventTypeAttestation: pb.WorkflowRunEvent_TYPE_ATTESTATION,
+		biz.WorkflowRunEventTypeMaterial:    pb.WorkflowRunEvent_TYPE_MATERIAL,
+		biz.WorkflowRunEventTypePolicies:    pb.WorkflowRunEvent_TYPE_POLICIES,
+	}
+	pbToBizRunEventStatus = map[pb.WorkflowRunEvent_Status]biz.WorkflowRunEventStatus{
+		pb.WorkflowRunEvent_STATUS_STARTED:   biz.WorkflowRunEventStatusStarted,
+		pb.WorkflowRunEvent_STATUS_SUCCEEDED: biz.WorkflowRunEventStatusSucceeded,
+		pb.WorkflowRunEvent_STATUS_FAILED:    biz.WorkflowRunEventStatusFailed,
+		pb.WorkflowRunEvent_STATUS_CANCELED:  biz.WorkflowRunEventStatusCanceled,
+	}
+	bizToPbRunEventStatus = map[biz.WorkflowRunEventStatus]pb.WorkflowRunEvent_Status{
+		biz.WorkflowRunEventStatusStarted:   pb.WorkflowRunEvent_STATUS_STARTED,
+		biz.WorkflowRunEventStatusSucceeded: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+		biz.WorkflowRunEventStatusFailed:    pb.WorkflowRunEvent_STATUS_FAILED,
+		biz.WorkflowRunEventStatusCanceled:  pb.WorkflowRunEvent_STATUS_CANCELED,
+	}
+	bizToPbRunEventSource = map[biz.WorkflowRunEventSource]pb.WorkflowRunEvent_Source{
+		biz.WorkflowRunEventSourceCLI:          pb.WorkflowRunEvent_SOURCE_CLI,
+		biz.WorkflowRunEventSourceControlPlane: pb.WorkflowRunEvent_SOURCE_CONTROL_PLANE,
+	}
+)
+
+// pbWorkflowRunEventToBiz converts an event that a client sent. The server sets the
+// id, the time, and the source, so they are ignored.
+func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, error) {
+	if in == nil {
+		return nil, biz.NewErrValidationStr("event is required")
+	}
+
+	eventType, ok := pbToBizRunEventType[in.GetType()]
+	if !ok {
+		return nil, biz.NewErrValidationStr(fmt.Sprintf("unsupported event type %s", in.GetType()))
+	}
+
+	status, ok := pbToBizRunEventStatus[in.GetStatus()]
+	if !ok {
+		return nil, biz.NewErrValidationStr(fmt.Sprintf("unsupported event status %s", in.GetStatus()))
+	}
+
+	out := &biz.WorkflowRunEvent{
+		Type:    eventType,
+		Key:     in.GetKey(),
+		Status:  status,
+		Message: in.GetMessage(),
+	}
+
+	switch attrs := in.GetAttributes().(type) {
+	case *pb.WorkflowRunEvent_Attestation:
+		a := attrs.Attestation
+		out.Attributes = &biz.WorkflowRunEventAttributes{Attestation: &biz.WorkflowRunEventAttestationAttributes{
+			ContractName:      a.GetContractName(),
+			ContractRevision:  a.GetContractRevision(),
+			RunnerType:        a.GetRunnerType(),
+			RemoteState:       a.GetRemoteState(),
+			CLIVersion:        a.GetCliVersion(),
+			AttestationDigest: a.GetAttestationDigest(),
+			BlockingPolicies:  a.GetBlockingPolicies(),
+		}}
+	case *pb.WorkflowRunEvent_Material:
+		m := attrs.Material
+		out.Attributes = &biz.WorkflowRunEventAttributes{Material: &biz.WorkflowRunEventMaterialAttributes{
+			Name:             m.GetName(),
+			MaterialType:     m.GetMaterialType(),
+			Value:            m.GetValue(),
+			Digest:           m.GetDigest(),
+			InContract:       m.GetInContract(),
+			AddedByCollector: m.GetAddedByCollector(),
+			Policies:         pbPolicyCountsToBiz(m.GetPolicies()),
+		}}
+	case *pb.WorkflowRunEvent_Policies:
+		p := attrs.Policies
+		out.Attributes = &biz.WorkflowRunEventAttributes{Policies: &biz.WorkflowRunEventPoliciesAttributes{
+			Phase:    p.GetPhase(),
+			Policies: pbPolicyCountsToBiz(p.GetPolicies()),
+		}}
+	}
+
+	return out, nil
+}
+
+func pbPolicyCountsToBiz(in *pb.WorkflowRunEvent_PolicyCounts) *biz.WorkflowRunEventPolicyCounts {
+	if in == nil {
+		return nil
+	}
+
+	return &biz.WorkflowRunEventPolicyCounts{
+		Evaluated:        in.GetEvaluated(),
+		Passed:           in.GetPassed(),
+		Violated:         in.GetViolated(),
+		Skipped:          in.GetSkipped(),
+		ViolatedPolicies: in.GetViolatedPolicies(),
+	}
+}
+
+func bizPolicyCountsToPb(in *biz.WorkflowRunEventPolicyCounts) *pb.WorkflowRunEvent_PolicyCounts {
+	if in == nil {
+		return nil
+	}
+
+	return &pb.WorkflowRunEvent_PolicyCounts{
+		Evaluated:        in.Evaluated,
+		Passed:           in.Passed,
+		Violated:         in.Violated,
+		Skipped:          in.Skipped,
+		ViolatedPolicies: in.ViolatedPolicies,
+	}
+}
+
+func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
+	out := &pb.WorkflowRunEvent{
+		Id:      in.ID.String(),
+		Source:  bizToPbRunEventSource[in.Source],
+		Type:    bizToPbRunEventType[in.Type],
+		Key:     in.Key,
+		Status:  bizToPbRunEventStatus[in.Status],
+		Message: in.Message,
+	}
+
+	if in.CreatedAt != nil {
+		out.CreatedAt = timestamppb.New(*in.CreatedAt)
+	}
+
+	attrs := in.Attributes
+	switch {
+	case attrs == nil:
+	case attrs.Attestation != nil:
+		a := attrs.Attestation
+		out.Attributes = &pb.WorkflowRunEvent_Attestation{Attestation: &pb.WorkflowRunEvent_AttestationAttributes{
+			ContractName:      a.ContractName,
+			ContractRevision:  a.ContractRevision,
+			RunnerType:        a.RunnerType,
+			RemoteState:       a.RemoteState,
+			CliVersion:        a.CLIVersion,
+			AttestationDigest: a.AttestationDigest,
+			BlockingPolicies:  a.BlockingPolicies,
+		}}
+	case attrs.Material != nil:
+		m := attrs.Material
+		out.Attributes = &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{
+			Name:             m.Name,
+			MaterialType:     m.MaterialType,
+			Value:            m.Value,
+			Digest:           m.Digest,
+			InContract:       m.InContract,
+			AddedByCollector: m.AddedByCollector,
+			Policies:         bizPolicyCountsToPb(m.Policies),
+		}}
+	case attrs.Policies != nil:
+		p := attrs.Policies
+		out.Attributes = &pb.WorkflowRunEvent_Policies{Policies: &pb.WorkflowRunEvent_PoliciesAttributes{
+			Phase:    p.Phase,
+			Policies: bizPolicyCountsToPb(p.Policies),
+		}}
+	}
+
+	return out
 }

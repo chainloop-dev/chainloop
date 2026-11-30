@@ -63,6 +63,7 @@ type TestingUseCases struct {
 	WorkflowContract       *biz.WorkflowContractUseCase
 	Workflow               *biz.WorkflowUseCase
 	WorkflowRun            *biz.WorkflowRunUseCase
+	WorkflowRunEvent       *biz.WorkflowRunEventUseCase
 	Prometheus             *biz.PrometheusUseCase
 	User                   *biz.UserUseCase
 	RobotAccount           *biz.RobotAccountUseCase
@@ -87,6 +88,7 @@ type TestingRepos struct {
 	Referrer          biz.ReferrerRepo
 	Workflow          biz.WorkflowRepo
 	WorkflowRunRepo   biz.WorkflowRunRepo
+	WorkflowRunEvent  biz.WorkflowRunEventRepo
 	AttestationState  biz.AttestationStateRepo
 	OrganizationRepo  biz.OrganizationRepo
 	GroupRepo         biz.GroupRepo

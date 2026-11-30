@@ -98,6 +98,8 @@ func (WorkflowRun) Edges() []ent.Edge {
 		// not required since we have old data
 		edge.From("version", ProjectVersion.Type).Field("version_id").Ref("runs").Unique().Required(),
 		edge.To("attestation_bundle", Attestation.Type).Unique().Annotations(entsql.Annotation{OnDelete: entsql.Cascade}),
+		// Progress events of the run, deleted with the run
+		edge.To("events", WorkflowRunEvent.Type).Annotations(entsql.Annotation{OnDelete: entsql.Cascade}),
 	}
 }
 

@@ -1,0 +1,43 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.MaterialAttributes.jsonschema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(added_by_collector)$": {
+      "type": "boolean"
+    },
+    "^(in_contract)$": {
+      "type": "boolean"
+    },
+    "^(material_type)$": {
+      "type": "string"
+    }
+  },
+  "properties": {
+    "addedByCollector": {
+      "type": "boolean"
+    },
+    "digest": {
+      "type": "string"
+    },
+    "inContract": {
+      "type": "boolean"
+    },
+    "materialType": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "policies": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.jsonschema.json"
+    },
+    "value": {
+      "description": "value shown by attestation status, cut to 256 characters",
+      "maxLength": 256,
+      "type": "string"
+    }
+  },
+  "title": "Material Attributes",
+  "type": "object"
+}

@@ -1230,6 +1230,29 @@ func HasAttestationBundleWith(preds ...predicate.Attestation) predicate.Workflow
 	})
 }
 
+// HasEvents applies the HasEdge predicate on the "events" edge.
+func HasEvents() predicate.WorkflowRun {
+	return predicate.WorkflowRun(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, EventsTable, EventsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasEventsWith applies the HasEdge predicate on the "events" edge with a given conditions (other predicates).
+func HasEventsWith(preds ...predicate.WorkflowRunEvent) predicate.WorkflowRun {
+	return predicate.WorkflowRun(func(s *sql.Selector) {
+		step := newEventsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.WorkflowRun) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.AndPredicates(predicates...))

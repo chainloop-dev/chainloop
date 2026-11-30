@@ -20,6 +20,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflow"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrunevent"
 	"github.com/google/uuid"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 )
@@ -366,6 +367,21 @@ func (_c *WorkflowRunCreate) SetAttestationBundle(v *Attestation) *WorkflowRunCr
 	return _c.SetAttestationBundleID(v.ID)
 }
 
+// AddEventIDs adds the "events" edge to the WorkflowRunEvent entity by IDs.
+func (_c *WorkflowRunCreate) AddEventIDs(ids ...uuid.UUID) *WorkflowRunCreate {
+	_c.mutation.AddEventIDs(ids...)
+	return _c
+}
+
+// AddEvents adds the "events" edges to the WorkflowRunEvent entity.
+func (_c *WorkflowRunCreate) AddEvents(v ...*WorkflowRunEvent) *WorkflowRunCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddEventIDs(ids...)
+}
+
 // Mutation returns the WorkflowRunMutation object of the builder.
 func (_c *WorkflowRunCreate) Mutation() *WorkflowRunMutation {
 	return _c.mutation
@@ -662,6 +678,22 @@ func (_c *WorkflowRunCreate) createSpec() (*WorkflowRun, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(attestation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.EventsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   workflowrun.EventsTable,
+			Columns: []string{workflowrun.EventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(workflowrunevent.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

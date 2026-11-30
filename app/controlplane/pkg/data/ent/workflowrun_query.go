@@ -21,6 +21,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflow"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrunevent"
 	"github.com/google/uuid"
 )
 
@@ -37,6 +38,7 @@ type WorkflowRunQuery struct {
 	withCasBackends       *CASBackendQuery
 	withVersion           *ProjectVersionQuery
 	withAttestationBundle *AttestationQuery
+	withEvents            *WorkflowRunEventQuery
 	withFKs               bool
 	modifiers             []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
@@ -200,6 +202,28 @@ func (_q *WorkflowRunQuery) QueryAttestationBundle() *AttestationQuery {
 			sqlgraph.From(workflowrun.Table, workflowrun.FieldID, selector),
 			sqlgraph.To(attestation.Table, attestation.FieldID),
 			sqlgraph.Edge(sqlgraph.O2O, false, workflowrun.AttestationBundleTable, workflowrun.AttestationBundleColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryEvents chains the current query on the "events" edge.
+func (_q *WorkflowRunQuery) QueryEvents() *WorkflowRunEventQuery {
+	query := (&WorkflowRunEventClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(workflowrun.Table, workflowrun.FieldID, selector),
+			sqlgraph.To(workflowrunevent.Table, workflowrunevent.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, workflowrun.EventsTable, workflowrun.EventsColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -405,6 +429,7 @@ func (_q *WorkflowRunQuery) Clone() *WorkflowRunQuery {
 		withCasBackends:       _q.withCasBackends.Clone(),
 		withVersion:           _q.withVersion.Clone(),
 		withAttestationBundle: _q.withAttestationBundle.Clone(),
+		withEvents:            _q.withEvents.Clone(),
 		// clone intermediate query.
 		sql:       _q.sql.Clone(),
 		path:      _q.path,
@@ -475,6 +500,17 @@ func (_q *WorkflowRunQuery) WithAttestationBundle(opts ...func(*AttestationQuery
 		opt(query)
 	}
 	_q.withAttestationBundle = query
+	return _q
+}
+
+// WithEvents tells the query-builder to eager-load the nodes that are connected to
+// the "events" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *WorkflowRunQuery) WithEvents(opts ...func(*WorkflowRunEventQuery)) *WorkflowRunQuery {
+	query := (&WorkflowRunEventClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withEvents = query
 	return _q
 }
 
@@ -557,13 +593,14 @@ func (_q *WorkflowRunQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*
 		nodes       = []*WorkflowRun{}
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
-		loadedTypes = [6]bool{
+		loadedTypes = [7]bool{
 			_q.withWorkflow != nil,
 			_q.withOrganization != nil,
 			_q.withContractVersion != nil,
 			_q.withCasBackends != nil,
 			_q.withVersion != nil,
 			_q.withAttestationBundle != nil,
+			_q.withEvents != nil,
 		}
 	)
 	if _q.withContractVersion != nil {
@@ -627,6 +664,13 @@ func (_q *WorkflowRunQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*
 	if query := _q.withAttestationBundle; query != nil {
 		if err := _q.loadAttestationBundle(ctx, query, nodes, nil,
 			func(n *WorkflowRun, e *Attestation) { n.Edges.AttestationBundle = e }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withEvents; query != nil {
+		if err := _q.loadEvents(ctx, query, nodes,
+			func(n *WorkflowRun) { n.Edges.Events = []*WorkflowRunEvent{} },
+			func(n *WorkflowRun, e *WorkflowRunEvent) { n.Edges.Events = append(n.Edges.Events, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -835,6 +879,36 @@ func (_q *WorkflowRunQuery) loadAttestationBundle(ctx context.Context, query *At
 		node, ok := nodeids[fk]
 		if !ok {
 			return fmt.Errorf(`unexpected referenced foreign-key "workflowrun_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *WorkflowRunQuery) loadEvents(ctx context.Context, query *WorkflowRunEventQuery, nodes []*WorkflowRun, init func(*WorkflowRun), assign func(*WorkflowRun, *WorkflowRunEvent)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*WorkflowRun)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(workflowrunevent.FieldWorkflowRunID)
+	}
+	query.Where(predicate.WorkflowRunEvent(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(workflowrun.EventsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.WorkflowRunID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "workflow_run_id" returned %v for node %v`, fk, n.ID)
 		}
 		assign(node, n)
 	}

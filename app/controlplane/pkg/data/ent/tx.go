@@ -56,6 +56,8 @@ type Tx struct {
 	WorkflowContractVersion *WorkflowContractVersionClient
 	// WorkflowRun is the client for interacting with the WorkflowRun builders.
 	WorkflowRun *WorkflowRunClient
+	// WorkflowRunEvent is the client for interacting with the WorkflowRunEvent builders.
+	WorkflowRunEvent *WorkflowRunEventClient
 
 	// lazily loaded.
 	client     *Client
@@ -209,6 +211,7 @@ func (tx *Tx) init() {
 	tx.WorkflowContract = NewWorkflowContractClient(tx.config)
 	tx.WorkflowContractVersion = NewWorkflowContractVersionClient(tx.config)
 	tx.WorkflowRun = NewWorkflowRunClient(tx.config)
+	tx.WorkflowRunEvent = NewWorkflowRunEventClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

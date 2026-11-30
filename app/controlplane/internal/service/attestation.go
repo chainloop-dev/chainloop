@@ -65,6 +65,7 @@ type AttestationService struct {
 	projectUseCase          *biz.ProjectUseCase
 	signingUseCase          *biz.SigningUseCase
 	userUseCase             *biz.UserUseCase
+	runEventUseCase         *biz.WorkflowRunEventUseCase
 	bootstrapConfig         *conf.Bootstrap
 	membershipsCache        cache.Cache[*entities.Membership]
 }
@@ -87,6 +88,7 @@ type NewAttestationServiceOpts struct {
 	ProjectVersionUC   *biz.ProjectVersionUseCase
 	SigningUseCase     *biz.SigningUseCase
 	UserUC             *biz.UserUseCase
+	RunEventUC         *biz.WorkflowRunEventUseCase
 	BootstrapConfig    *conf.Bootstrap
 	MembershipsCache   cache.Cache[*entities.Membership]
 	Opts               []NewOpt
@@ -112,6 +114,7 @@ func NewAttestationService(opts *NewAttestationServiceOpts) *AttestationService 
 		projectVersionUseCase:   opts.ProjectVersionUC,
 		signingUseCase:          opts.SigningUseCase,
 		userUseCase:             opts.UserUC,
+		runEventUseCase:         opts.RunEventUC,
 		bootstrapConfig:         opts.BootstrapConfig,
 		membershipsCache:        opts.MembershipsCache,
 	}
@@ -472,6 +475,43 @@ func (s *AttestationService) Cancel(ctx context.Context, req *cpAPI.AttestationS
 	_ = s.prometheusUseCase.ObserveAttestationIfNeeded(ctx, wRun, status)
 
 	return &cpAPI.AttestationServiceCancelResponse{}, nil
+}
+
+// RecordEvent records a progress event on a run in progress. It applies the same checks as Store.
+func (s *AttestationService) RecordEvent(ctx context.Context, req *cpAPI.AttestationServiceRecordEventRequest) (*cpAPI.AttestationServiceRecordEventResponse, error) {
+	robotAccount := usercontext.CurrentRobotAccount(ctx)
+	if robotAccount == nil {
+		return nil, errors.NotFound("not found", "robot account not found")
+	}
+
+	// This will make sure the provided workflowRunID belongs to the org encoded in the robot account
+	wf, err := s.findWorkflowFromTokenOrNameOrRunID(ctx, robotAccount.OrgID, "", "", req.WorkflowRunId)
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+
+	// Apply RBAC on the project
+	if _, err = s.userHasPermissionOnProject(ctx, robotAccount.OrgID, &cpAPI.IdentityReference{Name: &wf.Project}, authz.PolicyWorkflowRunCreate); err != nil {
+		return nil, err
+	}
+
+	wRun, err := s.wrUseCase.GetByIDInOrg(ctx, robotAccount.OrgID, req.WorkflowRunId)
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	} else if wRun == nil {
+		return nil, errors.NotFound("not found", "workflow run not found")
+	}
+
+	event, err := pbWorkflowRunEventToBiz(req.GetEvent())
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+
+	if _, err := s.runEventUseCase.Record(ctx, wRun.ID.String(), event); err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+
+	return &cpAPI.AttestationServiceRecordEventResponse{}, nil
 }
 
 // There is another endpoint to get credentials via casCredentialsService.Get

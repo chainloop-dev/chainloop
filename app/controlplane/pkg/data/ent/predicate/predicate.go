@@ -71,3 +71,6 @@ type WorkflowContractVersion func(*sql.Selector)
 
 // WorkflowRun is the predicate function for workflowrun builders.
 type WorkflowRun func(*sql.Selector)
+
+// WorkflowRunEvent is the predicate function for workflowrunevent builders.
+type WorkflowRunEvent func(*sql.Selector)

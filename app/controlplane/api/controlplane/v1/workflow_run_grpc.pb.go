@@ -40,6 +40,7 @@ const (
 	AttestationService_Store_FullMethodName                = "/controlplane.v1.AttestationService/Store"
 	AttestationService_GetUploadCreds_FullMethodName       = "/controlplane.v1.AttestationService/GetUploadCreds"
 	AttestationService_Cancel_FullMethodName               = "/controlplane.v1.AttestationService/Cancel"
+	AttestationService_RecordEvent_FullMethodName          = "/controlplane.v1.AttestationService/RecordEvent"
 	AttestationService_GetPolicy_FullMethodName            = "/controlplane.v1.AttestationService/GetPolicy"
 	AttestationService_GetPolicyGroup_FullMethodName       = "/controlplane.v1.AttestationService/GetPolicyGroup"
 )
@@ -56,6 +57,8 @@ type AttestationServiceClient interface {
 	// This one is kept since it leverages robot-accounts in the context of a workflow
 	GetUploadCreds(ctx context.Context, in *AttestationServiceGetUploadCredsRequest, opts ...grpc.CallOption) (*AttestationServiceGetUploadCredsResponse, error)
 	Cancel(ctx context.Context, in *AttestationServiceCancelRequest, opts ...grpc.CallOption) (*AttestationServiceCancelResponse, error)
+	// Record a progress event on a run that is in progress. Informational only.
+	RecordEvent(ctx context.Context, in *AttestationServiceRecordEventRequest, opts ...grpc.CallOption) (*AttestationServiceRecordEventResponse, error)
 	// Get policies from remote providers
 	GetPolicy(ctx context.Context, in *AttestationServiceGetPolicyRequest, opts ...grpc.CallOption) (*AttestationServiceGetPolicyResponse, error)
 	GetPolicyGroup(ctx context.Context, in *AttestationServiceGetPolicyGroupRequest, opts ...grpc.CallOption) (*AttestationServiceGetPolicyGroupResponse, error)
@@ -123,6 +126,15 @@ func (c *attestationServiceClient) Cancel(ctx context.Context, in *AttestationSe
 	return out, nil
 }
 
+func (c *attestationServiceClient) RecordEvent(ctx context.Context, in *AttestationServiceRecordEventRequest, opts ...grpc.CallOption) (*AttestationServiceRecordEventResponse, error) {
+	out := new(AttestationServiceRecordEventResponse)
+	err := c.cc.Invoke(ctx, AttestationService_RecordEvent_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *attestationServiceClient) GetPolicy(ctx context.Context, in *AttestationServiceGetPolicyRequest, opts ...grpc.CallOption) (*AttestationServiceGetPolicyResponse, error) {
 	out := new(AttestationServiceGetPolicyResponse)
 	err := c.cc.Invoke(ctx, AttestationService_GetPolicy_FullMethodName, in, out, opts...)
@@ -153,6 +165,8 @@ type AttestationServiceServer interface {
 	// This one is kept since it leverages robot-accounts in the context of a workflow
 	GetUploadCreds(context.Context, *AttestationServiceGetUploadCredsRequest) (*AttestationServiceGetUploadCredsResponse, error)
 	Cancel(context.Context, *AttestationServiceCancelRequest) (*AttestationServiceCancelResponse, error)
+	// Record a progress event on a run that is in progress. Informational only.
+	RecordEvent(context.Context, *AttestationServiceRecordEventRequest) (*AttestationServiceRecordEventResponse, error)
 	// Get policies from remote providers
 	GetPolicy(context.Context, *AttestationServiceGetPolicyRequest) (*AttestationServiceGetPolicyResponse, error)
 	GetPolicyGroup(context.Context, *AttestationServiceGetPolicyGroupRequest) (*AttestationServiceGetPolicyGroupResponse, error)
@@ -180,6 +194,9 @@ func (UnimplementedAttestationServiceServer) GetUploadCreds(context.Context, *At
 }
 func (UnimplementedAttestationServiceServer) Cancel(context.Context, *AttestationServiceCancelRequest) (*AttestationServiceCancelResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Cancel not implemented")
+}
+func (UnimplementedAttestationServiceServer) RecordEvent(context.Context, *AttestationServiceRecordEventRequest) (*AttestationServiceRecordEventResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RecordEvent not implemented")
 }
 func (UnimplementedAttestationServiceServer) GetPolicy(context.Context, *AttestationServiceGetPolicyRequest) (*AttestationServiceGetPolicyResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetPolicy not implemented")
@@ -308,6 +325,24 @@ func _AttestationService_Cancel_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AttestationService_RecordEvent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AttestationServiceRecordEventRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AttestationServiceServer).RecordEvent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AttestationService_RecordEvent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AttestationServiceServer).RecordEvent(ctx, req.(*AttestationServiceRecordEventRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AttestationService_GetPolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AttestationServiceGetPolicyRequest)
 	if err := dec(in); err != nil {
@@ -376,6 +411,10 @@ var AttestationService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AttestationService_Cancel_Handler,
 		},
 		{
+			MethodName: "RecordEvent",
+			Handler:    _AttestationService_RecordEvent_Handler,
+		},
+		{
 			MethodName: "GetPolicy",
 			Handler:    _AttestationService_GetPolicy_Handler,
 		},
@@ -389,8 +428,9 @@ var AttestationService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	WorkflowRunService_List_FullMethodName = "/controlplane.v1.WorkflowRunService/List"
-	WorkflowRunService_View_FullMethodName = "/controlplane.v1.WorkflowRunService/View"
+	WorkflowRunService_List_FullMethodName       = "/controlplane.v1.WorkflowRunService/List"
+	WorkflowRunService_View_FullMethodName       = "/controlplane.v1.WorkflowRunService/View"
+	WorkflowRunService_ListEvents_FullMethodName = "/controlplane.v1.WorkflowRunService/ListEvents"
 )
 
 // WorkflowRunServiceClient is the client API for WorkflowRunService service.
@@ -399,6 +439,8 @@ const (
 type WorkflowRunServiceClient interface {
 	List(ctx context.Context, in *WorkflowRunServiceListRequest, opts ...grpc.CallOption) (*WorkflowRunServiceListResponse, error)
 	View(ctx context.Context, in *WorkflowRunServiceViewRequest, opts ...grpc.CallOption) (*WorkflowRunServiceViewResponse, error)
+	// Events of a run, oldest first. Optional after_event_id returns only newer events.
+	ListEvents(ctx context.Context, in *WorkflowRunServiceListEventsRequest, opts ...grpc.CallOption) (*WorkflowRunServiceListEventsResponse, error)
 }
 
 type workflowRunServiceClient struct {
@@ -427,12 +469,23 @@ func (c *workflowRunServiceClient) View(ctx context.Context, in *WorkflowRunServ
 	return out, nil
 }
 
+func (c *workflowRunServiceClient) ListEvents(ctx context.Context, in *WorkflowRunServiceListEventsRequest, opts ...grpc.CallOption) (*WorkflowRunServiceListEventsResponse, error) {
+	out := new(WorkflowRunServiceListEventsResponse)
+	err := c.cc.Invoke(ctx, WorkflowRunService_ListEvents_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WorkflowRunServiceServer is the server API for WorkflowRunService service.
 // All implementations must embed UnimplementedWorkflowRunServiceServer
 // for forward compatibility
 type WorkflowRunServiceServer interface {
 	List(context.Context, *WorkflowRunServiceListRequest) (*WorkflowRunServiceListResponse, error)
 	View(context.Context, *WorkflowRunServiceViewRequest) (*WorkflowRunServiceViewResponse, error)
+	// Events of a run, oldest first. Optional after_event_id returns only newer events.
+	ListEvents(context.Context, *WorkflowRunServiceListEventsRequest) (*WorkflowRunServiceListEventsResponse, error)
 	mustEmbedUnimplementedWorkflowRunServiceServer()
 }
 
@@ -445,6 +498,9 @@ func (UnimplementedWorkflowRunServiceServer) List(context.Context, *WorkflowRunS
 }
 func (UnimplementedWorkflowRunServiceServer) View(context.Context, *WorkflowRunServiceViewRequest) (*WorkflowRunServiceViewResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method View not implemented")
+}
+func (UnimplementedWorkflowRunServiceServer) ListEvents(context.Context, *WorkflowRunServiceListEventsRequest) (*WorkflowRunServiceListEventsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListEvents not implemented")
 }
 func (UnimplementedWorkflowRunServiceServer) mustEmbedUnimplementedWorkflowRunServiceServer() {}
 
@@ -495,6 +551,24 @@ func _WorkflowRunService_View_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WorkflowRunService_ListEvents_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowRunServiceListEventsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkflowRunServiceServer).ListEvents(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WorkflowRunService_ListEvents_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkflowRunServiceServer).ListEvents(ctx, req.(*WorkflowRunServiceListEventsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WorkflowRunService_ServiceDesc is the grpc.ServiceDesc for WorkflowRunService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -509,6 +583,10 @@ var WorkflowRunService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "View",
 			Handler:    _WorkflowRunService_View_Handler,
+		},
+		{
+			MethodName: "ListEvents",
+			Handler:    _WorkflowRunService_ListEvents_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

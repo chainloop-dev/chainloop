@@ -46,6 +46,7 @@ var ProviderSet = wire.NewSet(
 	NewOrgInvitationUseCase,
 	NewAttestationUseCase,
 	NewWorkflowRunExpirerUseCase,
+	NewWorkflowRunEventUseCase,
 	NewCASMappingUseCase,
 	NewReferrerUseCase,
 	NewAPITokenUseCase,

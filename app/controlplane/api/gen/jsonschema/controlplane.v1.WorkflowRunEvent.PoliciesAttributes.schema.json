@@ -1,0 +1,16 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.PoliciesAttributes.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "phase": {
+      "description": "init or push",
+      "type": "string"
+    },
+    "policies": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.schema.json"
+    }
+  },
+  "title": "Policies Attributes",
+  "type": "object"
+}

@@ -20,6 +20,7 @@ package controlplane.v1;
 import "buf/validate/validate.proto";
 import "controlplane/v1/pagination.proto";
 import "controlplane/v1/response_messages.proto";
+import "google/protobuf/timestamp.proto";
 import "workflowcontract/v1/crafting_schema.proto";
 
 option go_package = "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1;v1";
@@ -34,6 +35,8 @@ service AttestationService {
   // This one is kept since it leverages robot-accounts in the context of a workflow
   rpc GetUploadCreds(AttestationServiceGetUploadCredsRequest) returns (AttestationServiceGetUploadCredsResponse);
   rpc Cancel(AttestationServiceCancelRequest) returns (AttestationServiceCancelResponse);
+  // Record a progress event on a run that is in progress. Informational only.
+  rpc RecordEvent(AttestationServiceRecordEventRequest) returns (AttestationServiceRecordEventResponse);
 
   // Get policies from remote providers
   rpc GetPolicy(AttestationServiceGetPolicyRequest) returns (AttestationServiceGetPolicyResponse);
@@ -44,6 +47,8 @@ service AttestationService {
 service WorkflowRunService {
   rpc List(WorkflowRunServiceListRequest) returns (WorkflowRunServiceListResponse);
   rpc View(WorkflowRunServiceViewRequest) returns (WorkflowRunServiceViewResponse);
+  // Events of a run, oldest first. Optional after_event_id returns only newer events.
+  rpc ListEvents(WorkflowRunServiceListEventsRequest) returns (WorkflowRunServiceListEventsResponse);
 }
 
 message FindOrCreateWorkflowRequest {
@@ -203,6 +208,110 @@ message AttestationServiceCancelRequest {
 }
 
 message AttestationServiceCancelResponse {}
+
+message AttestationServiceRecordEventRequest {
+  string workflow_run_id = 1 [(buf.validate.field).string.uuid = true];
+  // id, created_at, and source are set by the server and ignored here.
+  WorkflowRunEvent event = 2 [(buf.validate.field).required = true];
+}
+
+message AttestationServiceRecordEventResponse {}
+
+message WorkflowRunServiceListEventsRequest {
+  string workflow_run_id = 1 [(buf.validate.field).string.uuid = true];
+  // Optional. Return only the events recorded after this one.
+  string after_event_id = 2 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE
+    string: {uuid: true}
+  }];
+}
+
+message WorkflowRunServiceListEventsResponse {
+  repeated WorkflowRunEvent events = 1;
+}
+
+// A progress event of a workflow run. Unsigned and informational only.
+// It is never part of the attestation.
+message WorkflowRunEvent {
+  string id = 1;
+  // Time the control plane received the event
+  google.protobuf.Timestamp created_at = 2;
+  Source source = 3;
+  Type type = 4 [(buf.validate.field).enum = {
+    not_in: [0]
+    defined_only: true
+  }];
+  // Events with the same key are one step of the timeline
+  string key = 5 [(buf.validate.field).string.min_len = 1];
+  Status status = 6 [(buf.validate.field).enum = {
+    not_in: [0]
+    defined_only: true
+  }];
+  string message = 7 [(buf.validate.field).string.max_bytes = 1024];
+
+  oneof attributes {
+    AttestationAttributes attestation = 10;
+    MaterialAttributes material = 11;
+    PoliciesAttributes policies = 12;
+  }
+
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_CLI = 1;
+    SOURCE_CONTROL_PLANE = 2;
+  }
+
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_ATTESTATION = 1;
+    TYPE_MATERIAL = 2;
+    TYPE_POLICIES = 3;
+  }
+
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_STARTED = 1;
+    STATUS_SUCCEEDED = 2;
+    STATUS_FAILED = 3;
+    STATUS_CANCELED = 4;
+  }
+
+  message AttestationAttributes {
+    string contract_name = 1;
+    int32 contract_revision = 2;
+    string runner_type = 3;
+    bool remote_state = 4;
+    string cli_version = 5;
+    string attestation_digest = 6;
+    // policies that blocked a push
+    repeated string blocking_policies = 7;
+  }
+
+  message MaterialAttributes {
+    string name = 1;
+    string material_type = 2;
+    // value shown by attestation status, cut to 256 characters
+    string value = 3 [(buf.validate.field).string.max_len = 256];
+    string digest = 4;
+    bool in_contract = 5;
+    bool added_by_collector = 6;
+    PolicyCounts policies = 7;
+  }
+
+  message PoliciesAttributes {
+    // init or push
+    string phase = 1;
+    PolicyCounts policies = 2;
+  }
+
+  message PolicyCounts {
+    int32 evaluated = 1;
+    int32 passed = 2;
+    int32 violated = 3;
+    int32 skipped = 4;
+    repeated string violated_policies = 5;
+  }
+}
 
 message WorkflowRunServiceListRequest {
   // Filters
