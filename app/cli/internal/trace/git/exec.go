@@ -299,13 +299,6 @@ func (c *ExecClient) StagedFiles(repoRoot string) ([]string, error) {
 	return strings.Split(strings.TrimRight(out, "\n"), "\n"), nil
 }
 
-// SnapshotWorktree returns a signature of the working tree (repo-relative path
-// → content hash). The walk is git-binary-independent, so it shares the
-// implementation used by GoGitClient.
-func (c *ExecClient) SnapshotWorktree(repoRoot string) (map[string]string, error) {
-	return snapshotWorktree(repoRoot)
-}
-
 // IsMergeCommit reports whether the commit at sha has more than one parent.
 func (c *ExecClient) IsMergeCommit(repoRoot, sha string) (bool, error) {
 	cmd := exec.Command("git", "rev-list", "--no-walk", "--parents", sha)

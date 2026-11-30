@@ -319,9 +319,6 @@ func (f *fakeBranchClient) GeneratedMatcher(string) func(string) bool {
 	return func(string) bool { return false }
 }
 func (f *fakeBranchClient) StagedFiles(string) ([]string, error) { return nil, nil }
-func (f *fakeBranchClient) SnapshotWorktree(string) (map[string]string, error) {
-	return nil, nil
-}
 func (f *fakeBranchClient) SnapshotIndex(string) (map[string]string, error) {
 	return nil, nil
 }

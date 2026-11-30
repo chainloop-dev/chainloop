@@ -472,7 +472,7 @@ func TestGoGitClient_Worktree(t *testing.T) {
 	})
 }
 
-func TestGoGitClient_SnapshotWorktree(t *testing.T) {
+func TestSnapshotWorktree(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "keep.txt"), []byte("hello\n"), 0600))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "sub"), 0755))
@@ -485,8 +485,7 @@ func TestGoGitClient_SnapshotWorktree(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".git"), 0755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".git", "config"), []byte("[core]\n"), 0600))
 
-	c := NewGoGitClient()
-	sig, err := c.SnapshotWorktree(root)
+	sig, _, err := SnapshotWorktreeCached(root, nil)
 	require.NoError(t, err)
 
 	// Non-ignored files present (forward-slash keys), ignored + .git excluded.
@@ -500,13 +499,13 @@ func TestGoGitClient_SnapshotWorktree(t *testing.T) {
 	// Modifying a file changes its signature; adding one adds a key.
 	require.NoError(t, os.WriteFile(filepath.Join(root, "keep.txt"), []byte("hello world\n"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "new.txt"), []byte("new\n"), 0600))
-	sig2, err := c.SnapshotWorktree(root)
+	sig2, _, err := SnapshotWorktreeCached(root, nil)
 	require.NoError(t, err)
 	assert.NotEqual(t, sig["keep.txt"], sig2["keep.txt"])
 	assert.Contains(t, sig2, "new.txt")
 }
 
-func TestGoGitClient_SnapshotWorktree_TrackedIgnoredFile(t *testing.T) {
+func TestSnapshotWorktree_TrackedIgnoredFile(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary not found")
 	}
@@ -530,7 +529,7 @@ func TestGoGitClient_SnapshotWorktree_TrackedIgnoredFile(t *testing.T) {
 	run("add", "normal.txt", ".gitignore")
 	run("commit", "-m", "init")
 
-	sig, err := NewGoGitClient().SnapshotWorktree(root)
+	sig, _, err := SnapshotWorktreeCached(root, nil)
 	require.NoError(t, err)
 
 	assert.Contains(t, sig, "tracked.gen", "force-added tracked file must be snapshotted despite matching .gitignore")

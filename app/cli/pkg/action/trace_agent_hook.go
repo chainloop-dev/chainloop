@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -448,16 +449,6 @@ func shellCallKey(input *trace.HookInput) state.ShellCallKey {
 func captureWorktreeSnapshot(store *state.Store, repoRoot string, key state.ShellCallKey, log zerolog.Logger) {
 	client := tracegit.NewGitClient()
 	for _, root := range shellSnapshotRoots(store, repoRoot, key.SessionID) {
-		worktreeSig, err := client.SnapshotWorktree(root)
-		if err != nil {
-			log.Debug().Err(err).Str("root", root).Msg("pre-command: worktree snapshot failed")
-			continue
-		}
-		indexSig, err := client.SnapshotIndex(root)
-		if err != nil {
-			log.Debug().Err(err).Str("root", root).Msg("pre-command: index snapshot failed")
-		}
-
 		rootStore := store
 		if !sameDir(root, repoRoot) {
 			s, resolvedRoot, err := state.LocateFrom(root)
@@ -469,6 +460,16 @@ func captureWorktreeSnapshot(store *state.Store, repoRoot string, key state.Shel
 			if err := copySessionRecord(store, rootStore, key.SessionID); err != nil {
 				log.Debug().Err(err).Str("session_id", key.SessionID).Msg("pre-command: copy session record failed")
 			}
+		}
+
+		worktreeSig, err := snapshotCheckout(rootStore, root, log)
+		if err != nil {
+			log.Debug().Err(err).Str("root", root).Msg("pre-command: worktree snapshot failed")
+			continue
+		}
+		indexSig, err := client.SnapshotIndex(root)
+		if err != nil {
+			log.Debug().Err(err).Str("root", root).Msg("pre-command: index snapshot failed")
 		}
 
 		heads := make(map[string]string)
@@ -501,6 +502,27 @@ func captureWorktreeSnapshot(store *state.Store, repoRoot string, key state.Shel
 			log.Debug().Err(err).Str("root", root).Msg("pre-command: save HEAD reflog positions failed")
 		}
 	}
+}
+
+// snapshotCheckout returns the working-tree signature of a checkout. Files
+// whose stat did not change since an earlier snapshot of the checkout take
+// their hash from the cache in store, so the pre and post hooks of a shell
+// command read only the files that changed. The cache is saved for the next
+// snapshot when it changed.
+func snapshotCheckout(store *state.Store, root string, log zerolog.Logger) (map[string]string, error) {
+	cache := store.LoadWorktreeHashCache()
+	sig, next, err := tracegit.SnapshotWorktreeCached(root, cache)
+	if err != nil {
+		return nil, err
+	}
+
+	if !maps.Equal(cache, next) {
+		if err := store.SaveWorktreeHashCache(next); err != nil {
+			log.Debug().Err(err).Str("root", root).Msg("save worktree hash cache failed")
+		}
+	}
+
+	return sig, nil
 }
 
 func copySessionRecord(source, target *state.Store, sessionID string) error {
@@ -595,7 +617,12 @@ func registerCommandCheckouts(provider trace.Provider, input *trace.HookInput, h
 
 	for _, dir := range commandCheckoutDirs(input.Command, cwd) {
 		// A directory that does not exist yet (the target of a clone, at the
-		// pre hook) must not resolve to a repository above it.
+		// pre hook) must not resolve to a repository above it. A directory
+		// inside a .git folder resolves to the repository of that folder,
+		// but a command there does not work in its checkout.
+		if insideGitDir(dir) {
+			continue
+		}
 		if _, err := os.Stat(dir); err != nil {
 			continue
 		}
@@ -609,6 +636,14 @@ func registerCommandCheckouts(provider trace.Provider, input *trace.HookInput, h
 		ensureSessionTracked(provider, store, root, input, log)
 		registerSessionCheckout(input.SessionID, root, log)
 	}
+}
+
+// insideGitDir reports whether p is a .git entry (a folder, or the file of a
+// linked worktree) or a path below one. A path there resolves to the
+// repository of that entry, but a tool that works there does not work in its
+// checkout.
+func insideGitDir(p string) bool {
+	return slices.Contains(strings.Split(filepath.ToSlash(filepath.Clean(p)), "/"), ".git")
 }
 
 // sameDir reports whether a and b name the same directory, ignoring symlinks
@@ -736,6 +771,13 @@ func recordTranscriptPath(store *state.Store, rec *state.SessionRecord, transcri
 // session there.
 func locateForHook(provider trace.Provider, input *trace.HookInput) (*state.Store, string, error) {
 	if input.FilePath != "" && provider.IsFileWritingTool(input.ToolName) {
+		// The .git file of a linked worktree, or a file inside a .git
+		// folder (info/exclude, a hook), is not a file of the checkout, and
+		// its repository must not join the session.
+		if insideGitDir(input.FilePath) {
+			return nil, "", fmt.Errorf("%s is inside a .git folder, not in a checkout", input.FilePath)
+		}
+
 		return state.LocateFrom(filepath.Dir(input.FilePath))
 	}
 
@@ -1011,7 +1053,7 @@ type preCommand struct {
 // untracked file counts as new.
 func recordRootChanges(store *state.Store, repoRoot string, pre preCommand, before map[string]string, sessionID string, log zerolog.Logger) {
 	client := tracegit.NewGitClient()
-	after, err := client.SnapshotWorktree(repoRoot)
+	after, err := snapshotCheckout(store, repoRoot, log)
 	if err != nil {
 		log.Debug().Err(err).Str("root", repoRoot).Msg("post-command: worktree snapshot failed")
 		return
