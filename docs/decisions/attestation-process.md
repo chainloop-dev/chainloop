@@ -42,6 +42,7 @@ The `--org` flag and its environment variable win. For `init`, `add`, `push`, `s
 
 ### ATT-002: init, add, push, status, and reset read the organization from the file
 The attestation commands that contact the control plane read the organization from the repository config. They are `init`, `add`, `push`, `status`, and `reset`.
+- Partly replaced by ATT-006: after `init`, `add`, `push`, `status`, and `reset` use the organization of the local attestation state before the organization of the file.
 - Why: with remote state, a command must connect to the correct organization before it can load the state.
 - Deciders: migmartri, javirln
 - Source: [issue-3063-attestation-repo-config D-004](../specs/issue-3063-attestation-repo-config.md)

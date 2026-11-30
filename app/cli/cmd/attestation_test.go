@@ -144,6 +144,7 @@ func TestAttestationOrganizationPrecedence(t *testing.T) {
 		environment string
 		repository  string
 		local       string
+		remoteID    string
 		want        string
 	}{
 		{name: "flag", flag: "flag-org", environment: "environment-org", repository: "repository-org", local: "local-org", want: "flag-org"},
@@ -156,6 +157,10 @@ func TestAttestationOrganizationPrecedence(t *testing.T) {
 		{name: "saved default", want: "saved-org"},
 		{name: "init flag over repository", command: "init", flag: "flag-org", repository: "repository-org", want: "flag-org"},
 		{name: "init repository ignores local state", command: "init", repository: "repository-org", local: "local-org", want: "repository-org"},
+		// With --attestation-id the state is remote, so a leftover local state
+		// file must not select the organization.
+		{name: "remote state repository ignores local state", remoteID: "attestation-id", repository: "repository-org", local: "local-org", want: "repository-org"},
+		{name: "remote state saved default ignores local state", remoteID: "attestation-id", local: "local-org", want: "saved-org"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -172,6 +177,7 @@ func TestAttestationOrganizationPrecedence(t *testing.T) {
 			if tc.local != "" {
 				attestationLocalStatePath = writeAttestationOrganizationState(t, tc.local)
 			}
+			attestationID = tc.remoteID
 
 			require.NoError(t, resolveAttestationOrganization(cmd))
 			assert.Equal(t, tc.want, effectiveOrganization(cmd))
@@ -392,8 +398,10 @@ func newAttestationOrganizationTestCommand(t *testing.T, command, savedOrganizat
 	previousAPIToken := apiToken
 	previousLocalStatePath := attestationLocalStatePath
 	previousRemoteState := useAttestationRemoteState
+	previousAttestationID := attestationID
 	previousLogger := logger
 	apiToken = ""
+	attestationID = ""
 	missingLocalStatePath := filepath.Join(t.TempDir(), "missing-state.json")
 	useAttestationRemoteState = false
 	logger = zerolog.Nop()
@@ -401,6 +409,7 @@ func newAttestationOrganizationTestCommand(t *testing.T, command, savedOrganizat
 		apiToken = previousAPIToken
 		attestationLocalStatePath = previousLocalStatePath
 		useAttestationRemoteState = previousRemoteState
+		attestationID = previousAttestationID
 		logger = previousLogger
 	})
 

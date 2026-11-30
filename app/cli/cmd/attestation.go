@@ -117,8 +117,10 @@ func resolveAttestationOrganization(cmd *cobra.Command) error {
 		return nil
 	}
 
+	// With remote state (--remote-state on init, --attestation-id on the other
+	// commands), a local state file is a leftover of another run.
 	var localOrg string
-	if cmd.Name() != "init" && !useAttestationRemoteState {
+	if cmd.Name() != "init" && !useAttestationRemoteState && attestationID == "" {
 		localOrg = orgFromLocalState(attestationLocalStatePath)
 	}
 
