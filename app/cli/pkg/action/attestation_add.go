@@ -155,6 +155,12 @@ func (action *AttestationAdd) Run(ctx context.Context, attestationID, materialNa
 		return nil, err
 	}
 
+	// A large archive records one summary event, so that it does not use up the events of the run
+	if len(results) > runEventMaxArchiveMaterials {
+		_ = events.Record(ctx, archiveAddedEvent(crafter, materialName, materialType, materialValue, results))
+		return results, nil
+	}
+
 	for _, r := range results {
 		_ = events.Record(ctx, materialAddedEvent(crafter, r, false))
 	}

@@ -17,8 +17,10 @@ package action
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +48,9 @@ const (
 	// runEventMaxPolicyNames is the limit of the control plane for a list of policy names,
 	// see the max_items rules of PolicyCounts and PushAttributes in workflow_run.proto
 	runEventMaxPolicyNames = 100
+	// runEventMaxArchiveMaterials is the number of materials of an archive add above which
+	// the add records one summary event instead of one event for each material
+	runEventMaxArchiveMaterials = 20
 
 	runEventKeyPrefix         = "chainloop."
 	runEventKeyAttestation    = runEventKeyPrefix + "attestation"
@@ -216,6 +221,49 @@ func materialFailedEvent(c *crafter.Crafter, name, materialType, value string, a
 			MaterialType: materialType,
 			Value:        displayValue(value),
 			InContract:   name != "" && c.IsMaterialInContract(name),
+		}},
+	}
+}
+
+// archiveAddedEvent summarizes an add that expanded an archive into many materials.
+// It has the archive file name as value, the sum of the policy counts of the materials,
+// and a message with the number of materials.
+func archiveAddedEvent(c *crafter.Crafter, name, materialType, archivePath string, results []*AttestationStatusMaterial) *pb.WorkflowRunEvent {
+	value := displayValue(archivePath)
+	if name == "" {
+		// with no --name, the archive file name names the step
+		name = filepath.Base(archivePath)
+		for _, ext := range []string{".tar.gz", ".tgz", ".tar", ".zip"} {
+			if trimmed, ok := strings.CutSuffix(name, ext); ok {
+				name = trimmed
+				break
+			}
+		}
+	}
+
+	counts := &pb.WorkflowRunEvent_PolicyCounts{}
+	for _, r := range results {
+		pc := policyCounts(c.CraftingState.CraftingState, r.Name)
+		counts.Evaluated += pc.GetEvaluated()
+		counts.Passed += pc.GetPassed()
+		counts.Violated += pc.GetViolated()
+		counts.Skipped += pc.GetSkipped()
+		counts.ViolatedPolicies = append(counts.ViolatedPolicies, pc.GetViolatedPolicies()...)
+	}
+	slices.Sort(counts.ViolatedPolicies)
+	counts.ViolatedPolicies = slices.Compact(counts.ViolatedPolicies)
+
+	return &pb.WorkflowRunEvent{
+		Type:    pb.WorkflowRunEvent_TYPE_MATERIAL,
+		Key:     runEventKeyMaterialPrefix + name,
+		Status:  pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+		Message: fmt.Sprintf("%d materials from the archive", len(results)),
+		Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{
+			Name:         name,
+			MaterialType: materialType,
+			Value:        value,
+			InContract:   c.IsMaterialInContract(name),
+			Policies:     counts,
 		}},
 	}
 }

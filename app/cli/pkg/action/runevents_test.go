@@ -17,6 +17,7 @@ package action
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,7 @@ const (
 	testAtt      = "att"
 	testCommit   = "commit-1234"
 	testSBOMGate = "sbom-gate"
+	testLicenses = "cdx-licenses"
 )
 
 const testRunID = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
@@ -219,6 +221,49 @@ func TestRunEventRecorderLimits(t *testing.T) {
 	assert.LessOrEqual(t, len(msg), 1024)
 	assert.Equal(t, strings.Repeat("é", 512), msg, "the cut keeps whole characters")
 	assert.Len(t, got[0].GetEvent().GetMaterial().GetValue(), 256)
+}
+
+// A large archive add records one summary event, with the sum of the policy counts
+func TestArchiveAddedEvent(t *testing.T) {
+	conn := newFakeEventsConn(t, &fakeEventsControlPlane{})
+	c := newLocalCrafter(t, conn, filepath.Join(t.TempDir(), "state.json"))
+	violation := []*api.PolicyEvaluation_Violation{{Message: testBad}}
+	c.CraftingState.Attestation.PolicyEvaluations = []*api.PolicyEvaluation{
+		{Name: "cdx-fresh", MaterialName: "sbom-1"},
+		{Name: testLicenses, MaterialName: "sbom-2", Violations: violation},
+		{Name: testLicenses, MaterialName: "sbom-3", Violations: violation},
+	}
+
+	results := make([]*AttestationStatusMaterial, 0, 25)
+	for i := range 25 {
+		results = append(results, &AttestationStatusMaterial{Material: &Material{Name: fmt.Sprintf("sbom-%d", i)}})
+	}
+
+	testCases := []struct {
+		name     string
+		flagName string
+		wantKey  string
+	}{
+		{name: "with --name", flagName: "sboms", wantKey: "chainloop.material.sboms"},
+		{name: "with no --name, the archive file name", wantKey: "chainloop.material.bundle"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := archiveAddedEvent(c, tc.flagName, testSBOMKind, "/tmp/out/bundle.zip", results)
+
+			assert.Equal(t, tc.wantKey, ev.GetKey())
+			assert.Equal(t, pb.WorkflowRunEvent_STATUS_SUCCEEDED, ev.GetStatus())
+			assert.Equal(t, "25 materials from the archive", ev.GetMessage())
+			m := ev.GetMaterial()
+			assert.Equal(t, "/tmp/out/bundle.zip", m.GetValue(), "the path does not exist, so the value is kept")
+			assert.Equal(t, testSBOMKind, m.GetMaterialType())
+			assert.Equal(t, int32(3), m.GetPolicies().GetEvaluated())
+			assert.Equal(t, int32(1), m.GetPolicies().GetPassed())
+			assert.Equal(t, int32(2), m.GetPolicies().GetViolated())
+			assert.Equal(t, []string{testLicenses}, m.GetPolicies().GetViolatedPolicies(), "each policy once")
+		})
+	}
 }
 
 // The recorder keeps the policy name lists within the limit of the control plane
