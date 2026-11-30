@@ -30,7 +30,6 @@ import (
 	api "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/runners"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/statemanager/filesystem"
-	"github.com/chainloop-dev/chainloop/pkg/policies"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,6 +207,68 @@ func TestRunEventRecorderLimits(t *testing.T) {
 	assert.Len(t, got[0].GetEvent().GetMaterial().GetValue(), 256)
 }
 
+// The push event fails when a gate blocks the push, with the same rule as the push command
+func TestPushEvent(t *testing.T) {
+	violation := []*api.PolicyEvaluation_Violation{{Message: "bad"}}
+	suppressed := []*api.PolicyEvaluation_Violation{{Message: "not affected", Suppress: true}}
+
+	testCases := []struct {
+		name         string
+		evaluations  []*api.PolicyEvaluation
+		bypass       bool
+		wantStatus   pb.WorkflowRunEvent_Status
+		wantBlocking []string
+	}{
+		{
+			name:        "no gate",
+			evaluations: []*api.PolicyEvaluation{{Name: "advisory", Violations: violation}},
+			wantStatus:  pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+		},
+		{
+			name:         "gated attestation policy with violations",
+			evaluations:  []*api.PolicyEvaluation{{Name: "att-gate", Gate: true, Violations: violation}, {Name: "ok", Gate: true}},
+			wantStatus:   pb.WorkflowRunEvent_STATUS_FAILED,
+			wantBlocking: []string{"att-gate"},
+		},
+		{
+			name:         "gated material policy with violations",
+			evaluations:  []*api.PolicyEvaluation{{Name: "sbom-gate", MaterialName: "sbom", Gate: true, Violations: violation}},
+			wantStatus:   pb.WorkflowRunEvent_STATUS_FAILED,
+			wantBlocking: []string{"sbom-gate"},
+		},
+		{
+			name:        "gated policy with suppressed violations only",
+			evaluations: []*api.PolicyEvaluation{{Name: "att-gate", Gate: true, Violations: suppressed}},
+			wantStatus:  pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+		},
+		{
+			name:        "gate bypassed",
+			evaluations: []*api.PolicyEvaluation{{Name: "att-gate", Gate: true, Violations: violation}},
+			bypass:      true,
+			wantStatus:  pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &api.CraftingState{Attestation: &api.Attestation{PolicyEvaluations: tc.evaluations}}
+			ev := pushEvent(state, tc.bypass)
+
+			assert.Equal(t, "chainloop.push", ev.GetKey())
+			assert.Equal(t, pb.WorkflowRunEvent_TYPE_PUSH, ev.GetType())
+			assert.Equal(t, tc.wantStatus, ev.GetStatus())
+			assert.Equal(t, tc.wantBlocking, ev.GetPush().GetBlockingPolicies())
+			if tc.wantStatus == pb.WorkflowRunEvent_STATUS_FAILED {
+				assert.Contains(t, ev.GetMessage(), tc.wantBlocking[0])
+			} else {
+				assert.Empty(t, ev.GetMessage())
+			}
+			// the counts cover the attestation policies only, material policies are in material events
+			assert.Equal(t, policyCounts(state, ""), ev.GetPush().GetPolicies())
+		})
+	}
+}
+
 func TestPolicyCounts(t *testing.T) {
 	violation := []*api.PolicyEvaluation_Violation{{Message: "bad"}}
 	suppressed := []*api.PolicyEvaluation_Violation{{Message: "not affected", Suppress: true}}
@@ -288,7 +349,7 @@ func TestMaterialEventHoldsOnlySafeData(t *testing.T) {
 	events := []*pb.WorkflowRunEvent{
 		materialAddedEvent(c, res, false),
 		attestationStartedEvent(c.CraftingState.CraftingState, true, "v1.2.3"),
-		policiesEvent(c.CraftingState.CraftingState, policies.EvalPhaseInit),
+		pushEvent(c.CraftingState.CraftingState, false),
 	}
 
 	for _, ev := range events {

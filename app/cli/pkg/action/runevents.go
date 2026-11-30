@@ -20,13 +20,14 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter"
 	api "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
-	"github.com/chainloop-dev/chainloop/pkg/policies"
+
 	"github.com/rs/zerolog"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -43,7 +44,7 @@ const (
 
 	runEventKeyAttestation    = "chainloop.attestation"
 	runEventKeyMaterialPrefix = "chainloop.material."
-	runEventKeyPoliciesPrefix = "chainloop.policies."
+	runEventKeyPush           = "chainloop.push"
 )
 
 // runEventRecorder sends progress events of an attestation to the control plane.
@@ -112,7 +113,8 @@ func (r *runEventRecorder) Record(ctx context.Context, event *pb.WorkflowRunEven
 	return err
 }
 
-// attestationStartedEvent opens the timeline of the run
+// attestationStartedEvent opens the timeline of the run. It is sent at the end of init,
+// so it holds the results of the attestation policies evaluated at init.
 func attestationStartedEvent(state *api.CraftingState, remoteState bool, cliVersion string) *pb.WorkflowRunEvent {
 	att := state.GetAttestation()
 	var revision int32
@@ -130,26 +132,39 @@ func attestationStartedEvent(state *api.CraftingState, remoteState bool, cliVers
 			RunnerType:       att.GetRunnerType().String(),
 			RemoteState:      remoteState,
 			CliVersion:       cliVersion,
+			Policies:         policyCounts(state, ""),
 		}},
 	}
 }
 
-// policiesEvent holds the results of the attestation policies after an evaluation phase
-func policiesEvent(state *api.CraftingState, phase policies.EvalPhase) *pb.WorkflowRunEvent {
-	name := "push"
-	if phase == policies.EvalPhaseInit {
-		name = "init"
+// pushEvent is sent after the push-phase policies and before the attestation is stored.
+// It fails when a policy gate blocks the push, unless the check is bypassed.
+func pushEvent(state *api.CraftingState, bypassPolicyCheck bool) *pb.WorkflowRunEvent {
+	ev := &pb.WorkflowRunEvent{
+		Type:   pb.WorkflowRunEvent_TYPE_PUSH,
+		Key:    runEventKeyPush,
+		Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+	}
+	attrs := &pb.WorkflowRunEvent_PushAttributes{Policies: policyCounts(state, "")}
+	ev.Attributes = &pb.WorkflowRunEvent_Push{Push: attrs}
+
+	if bypassPolicyCheck {
+		return ev
 	}
 
-	return &pb.WorkflowRunEvent{
-		Type:   pb.WorkflowRunEvent_TYPE_POLICIES,
-		Key:    runEventKeyPoliciesPrefix + name,
-		Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
-		Attributes: &pb.WorkflowRunEvent_Policies{Policies: &pb.WorkflowRunEvent_PoliciesAttributes{
-			Phase:    name,
-			Policies: policyCounts(state, ""),
-		}},
+	// The same rule as the gate check of the push command
+	for _, e := range state.GetAttestation().GetPolicyEvaluations() {
+		if e.GetGate() && hasUnsuppressedViolation(e) {
+			attrs.BlockingPolicies = append(attrs.BlockingPolicies, e.GetName())
+		}
 	}
+
+	if len(attrs.BlockingPolicies) > 0 {
+		ev.Status = pb.WorkflowRunEvent_STATUS_FAILED
+		ev.Message = "blocked by policy gates: " + strings.Join(attrs.BlockingPolicies, ", ")
+	}
+
+	return ev
 }
 
 // materialAddedEvent describes a material in the crafting state. It holds only the

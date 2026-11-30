@@ -252,7 +252,7 @@ message WorkflowRunEvent {
   oneof attributes {
     AttestationAttributes attestation = 10;
     MaterialAttributes material = 11;
-    PoliciesAttributes policies = 12;
+    PushAttributes push = 12;
   }
 
   enum Source {
@@ -265,7 +265,7 @@ message WorkflowRunEvent {
     TYPE_UNSPECIFIED = 0;
     TYPE_ATTESTATION = 1;
     TYPE_MATERIAL = 2;
-    TYPE_POLICIES = 3;
+    TYPE_PUSH = 3;
   }
 
   enum Status {
@@ -283,8 +283,8 @@ message WorkflowRunEvent {
     bool remote_state = 4;
     string cli_version = 5;
     string attestation_digest = 6;
-    // policies that blocked a push
-    repeated string blocking_policies = 7;
+    // results of the attestation policies evaluated at init
+    PolicyCounts policies = 7;
   }
 
   message MaterialAttributes {
@@ -298,10 +298,11 @@ message WorkflowRunEvent {
     PolicyCounts policies = 7;
   }
 
-  message PoliciesAttributes {
-    // init or push
-    string phase = 1;
-    PolicyCounts policies = 2;
+  message PushAttributes {
+    // results of the attestation policies evaluated at push
+    PolicyCounts policies = 1;
+    // gated policies with violations that block the push
+    repeated string blocking_policies = 2;
   }
 
   message PolicyCounts {

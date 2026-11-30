@@ -531,26 +531,27 @@ func loadCertificates(certPath string) ([]*x509.Certificate, error) {
 
 // RunEvent is a progress event of a run. It is unsigned, reported data, never part of the attestation.
 type RunEvent struct {
-	ID          string                     `json:"id"`
-	CreatedAt   *time.Time                 `json:"created_at,omitempty"`
-	Source      string                     `json:"source"`
-	Type        string                     `json:"type"`
-	Key         string                     `json:"key"`
-	Status      string                     `json:"status"`
-	Message     string                     `json:"message,omitempty"`
-	Attestation *RunEventAttestation       `json:"attestation,omitempty"`
-	Material    *RunEventMaterial          `json:"material,omitempty"`
-	Policies    *RunEventPoliciesAttribute `json:"policies,omitempty"`
+	ID          string               `json:"id"`
+	CreatedAt   *time.Time           `json:"created_at,omitempty"`
+	Source      string               `json:"source"`
+	Type        string               `json:"type"`
+	Key         string               `json:"key"`
+	Status      string               `json:"status"`
+	Message     string               `json:"message,omitempty"`
+	Attestation *RunEventAttestation `json:"attestation,omitempty"`
+	Material    *RunEventMaterial    `json:"material,omitempty"`
+	Push        *RunEventPush        `json:"push,omitempty"`
 }
 
 type RunEventAttestation struct {
-	ContractName      string   `json:"contract_name,omitempty"`
-	ContractRevision  int32    `json:"contract_revision,omitempty"`
-	RunnerType        string   `json:"runner_type,omitempty"`
-	RemoteState       bool     `json:"remote_state,omitempty"`
-	CLIVersion        string   `json:"cli_version,omitempty"`
-	AttestationDigest string   `json:"attestation_digest,omitempty"`
-	BlockingPolicies  []string `json:"blocking_policies,omitempty"`
+	ContractName      string `json:"contract_name,omitempty"`
+	ContractRevision  int32  `json:"contract_revision,omitempty"`
+	RunnerType        string `json:"runner_type,omitempty"`
+	RemoteState       bool   `json:"remote_state,omitempty"`
+	CLIVersion        string `json:"cli_version,omitempty"`
+	AttestationDigest string `json:"attestation_digest,omitempty"`
+	// results of the attestation policies evaluated at init
+	Policies *RunEventPolicyCount `json:"policies,omitempty"`
 }
 
 type RunEventMaterial struct {
@@ -563,9 +564,10 @@ type RunEventMaterial struct {
 	Policies         *RunEventPolicyCount `json:"policies,omitempty"`
 }
 
-type RunEventPoliciesAttribute struct {
-	Phase    string               `json:"phase"`
-	Policies *RunEventPolicyCount `json:"policies,omitempty"`
+type RunEventPush struct {
+	// results of the attestation policies evaluated at push
+	Policies         *RunEventPolicyCount `json:"policies,omitempty"`
+	BlockingPolicies []string             `json:"blocking_policies,omitempty"`
 }
 
 type RunEventPolicyCount struct {
@@ -649,7 +651,7 @@ func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
 		out.Attestation = &RunEventAttestation{
 			ContractName: a.GetContractName(), ContractRevision: a.GetContractRevision(), RunnerType: a.GetRunnerType(),
 			RemoteState: a.GetRemoteState(), CLIVersion: a.GetCliVersion(), AttestationDigest: a.GetAttestationDigest(),
-			BlockingPolicies: a.GetBlockingPolicies(),
+			Policies: pbRunEventPolicyCountToAction(a.GetPolicies()),
 		}
 	}
 
@@ -660,8 +662,8 @@ func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
 		}
 	}
 
-	if p := in.GetPolicies(); p != nil {
-		out.Policies = &RunEventPoliciesAttribute{Phase: p.GetPhase(), Policies: pbRunEventPolicyCountToAction(p.GetPolicies())}
+	if p := in.GetPush(); p != nil {
+		out.Push = &RunEventPush{Policies: pbRunEventPolicyCountToAction(p.GetPolicies()), BlockingPolicies: p.GetBlockingPolicies()}
 	}
 
 	return out
@@ -708,8 +710,11 @@ func buildRunProgress(contractMaterials []*schemaapi.CraftingSchema_Material, ev
 			if e.Status == "failed" {
 				failed[name]++
 			}
-		case e.Policies != nil:
-			progress.AttestationPolicies = e.Policies.Policies
+		// the latest attestation policy results: init, then push
+		case e.Attestation != nil && e.Attestation.Policies != nil:
+			progress.AttestationPolicies = e.Attestation.Policies
+		case e.Push != nil && e.Push.Policies != nil:
+			progress.AttestationPolicies = e.Push.Policies
 		}
 	}
 

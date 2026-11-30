@@ -1,0 +1,29 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.PushAttributes.jsonschema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(blocking_policies)$": {
+      "description": "gated policies with violations that block the push",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "properties": {
+    "blockingPolicies": {
+      "description": "gated policies with violations that block the push",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "policies": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.jsonschema.json",
+      "description": "results of the attestation policies evaluated at push"
+    }
+  },
+  "title": "Push Attributes",
+  "type": "object"
+}

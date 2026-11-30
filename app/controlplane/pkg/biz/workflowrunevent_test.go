@@ -27,7 +27,7 @@ import (
 
 func TestValidateWorkflowRunEvent(t *testing.T) {
 	material := &WorkflowRunEventAttributes{Material: &WorkflowRunEventMaterialAttributes{Name: "sbom"}}
-	policies := &WorkflowRunEventAttributes{Policies: &WorkflowRunEventPoliciesAttributes{Phase: "init"}}
+	push := &WorkflowRunEventAttributes{Push: &WorkflowRunEventPushAttributes{BlockingPolicies: []string{"gate"}}}
 
 	testCases := []struct {
 		name    string
@@ -49,7 +49,7 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 		},
 		{
 			name:    "attributes of another type",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: "chainloop.material.sbom", Attributes: policies},
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: "chainloop.material.sbom", Attributes: push},
 			wantErr: "do not match",
 		},
 		{

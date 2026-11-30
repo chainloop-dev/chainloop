@@ -338,10 +338,6 @@ func (action *AttestationInit) Run(ctx context.Context, opts *AttestationInitRun
 		return "", err
 	}
 
-	// Progress events are best effort, they never stop the attestation
-	events := newRunEventRecorder(action.CPConnection, attestationID, action.Logger)
-	_ = events.Record(ctx, attestationStartedEvent(action.c.CraftingState.CraftingState, action.useRemoteState, action.CLIVersion))
-
 	// gate: false can not relax organization or contract enforcement (R-006)
 	if msg := ignoredGateOptOutsWarning(action.c.CraftingState.CraftingState); msg != "" {
 		action.Logger.Warn().Msg(msg)
@@ -376,9 +372,6 @@ func (action *AttestationInit) Run(ctx context.Context, opts *AttestationInitRun
 	}
 	action.c.RegisterCollectors(collectors...)
 	action.c.RunCollectors(ctx, attestationID, casBackend)
-	for _, ev := range collectedMaterialEvents(action.c, action.Logger) {
-		_ = events.Record(ctx, ev)
-	}
 
 	// Evaluate attestation-level policies at init phase
 	attClient := pb.NewAttestationServiceClient(action.CPConnection)
@@ -395,7 +388,14 @@ func (action *AttestationInit) Run(ctx context.Context, opts *AttestationInitRun
 	if err := action.c.EvaluateAttestationPolicies(ctx, attestationID, statement, policies.EvalPhaseInit); err != nil {
 		return "", fmt.Errorf("evaluating attestation policies: %w", err)
 	}
-	_ = events.Record(ctx, policiesEvent(action.c.CraftingState.CraftingState, policies.EvalPhaseInit))
+
+	// Progress events are best effort, they never stop the attestation. The start of the
+	// timeline holds the init policy results, then come the materials that collectors added.
+	events := newRunEventRecorder(action.CPConnection, attestationID, action.Logger)
+	_ = events.Record(ctx, attestationStartedEvent(action.c.CraftingState.CraftingState, action.useRemoteState, action.CLIVersion))
+	for _, ev := range collectedMaterialEvents(action.c, action.Logger) {
+		_ = events.Record(ctx, ev)
+	}
 
 	return attestationID, nil
 }

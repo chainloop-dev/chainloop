@@ -6,13 +6,6 @@
     "^(attestationDigest)$": {
       "type": "string"
     },
-    "^(blockingPolicies)$": {
-      "description": "policies that blocked a push",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
     "^(cliVersion)$": {
       "type": "string"
     },
@@ -35,13 +28,6 @@
     "attestation_digest": {
       "type": "string"
     },
-    "blocking_policies": {
-      "description": "policies that blocked a push",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
     "cli_version": {
       "type": "string"
     },
@@ -52,6 +38,10 @@
       "maximum": 2147483647,
       "minimum": -2147483648,
       "type": "integer"
+    },
+    "policies": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.schema.json",
+      "description": "results of the attestation policies evaluated at init"
     },
     "remote_state": {
       "type": "boolean"

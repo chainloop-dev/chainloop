@@ -32,8 +32,8 @@
       "maxLength": 1024,
       "type": "string"
     },
-    "policies": {
-      "$ref": "controlplane.v1.WorkflowRunEvent.PoliciesAttributes.jsonschema.json"
+    "push": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PushAttributes.jsonschema.json"
     },
     "source": {
       "anyOf": [
@@ -80,7 +80,7 @@
             "TYPE_UNSPECIFIED",
             "TYPE_ATTESTATION",
             "TYPE_MATERIAL",
-            "TYPE_POLICIES"
+            "TYPE_PUSH"
           ],
           "title": "Type",
           "type": "string"

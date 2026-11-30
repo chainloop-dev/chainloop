@@ -269,6 +269,18 @@ func TestBuildRunProgress(t *testing.T) {
 	}
 }
 
+// The attestation policy results come from the started event, then from the push event
+func TestBuildRunProgressAttestationPolicies(t *testing.T) {
+	now := time.Now()
+	initCounts := &RunEventPolicyCount{Evaluated: 2, Passed: 2}
+	pushCounts := &RunEventPolicyCount{Evaluated: 3, Passed: 2, Violated: 1}
+	started := &RunEvent{CreatedAt: &now, Key: "chainloop.attestation", Status: "started", Attestation: &RunEventAttestation{Policies: initCounts}}
+	push := &RunEvent{CreatedAt: &now, Key: "chainloop.push", Status: "failed", Push: &RunEventPush{Policies: pushCounts, BlockingPolicies: []string{"gate"}}}
+
+	assert.Equal(t, initCounts, buildRunProgress(nil, []*RunEvent{started}, now).AttestationPolicies)
+	assert.Equal(t, pushCounts, buildRunProgress(nil, []*RunEvent{started, push}, now).AttestationPolicies)
+}
+
 // fakeRunViewServer serves View for one run, and ListEvents with a configured answer
 type fakeRunViewServer struct {
 	pb.UnimplementedWorkflowRunServiceServer

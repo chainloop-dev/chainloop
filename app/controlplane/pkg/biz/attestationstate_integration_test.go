@@ -195,13 +195,19 @@ func (s *attestationStateTestSuite) TestWorkflowRunLifecycle() {
 	})
 
 	s.T().Run("or it expires", func(t *testing.T) {
-		_, err := s.AttestationState.Save(ctx, s.workflowOrg1.ID.String(), s.runOrg1.ID.String(), s.testState, s.passphrase)
+		// Expiry applies only to a run in progress, so it uses a new run
+		run, err := s.WorkflowRun.Create(ctx, &biz.WorkflowRunCreateOpts{
+			WorkflowID: s.workflowOrg1.ID.String(), ContractRevision: s.contractVersion, CASBackendID: s.casBackend.ID,
+		})
+		s.Require().NoError(err)
+
+		_, err = s.AttestationState.Save(ctx, s.workflowOrg1.ID.String(), run.ID.String(), s.testState, s.passphrase)
 		s.NoError(err)
 
-		err = s.Repos.WorkflowRunRepo.Expire(ctx, s.runOrg1.ID)
+		err = s.Repos.WorkflowRunRepo.Expire(ctx, run.ID)
 		s.NoError(err)
 
-		_, err = s.AttestationState.Read(ctx, s.workflowOrg1.ID.String(), s.runOrg1.ID.String(), s.passphrase)
+		_, err = s.AttestationState.Read(ctx, s.workflowOrg1.ID.String(), run.ID.String(), s.passphrase)
 		s.Error(err)
 		s.True(biz.IsNotFound(err))
 	})

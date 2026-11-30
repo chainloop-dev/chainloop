@@ -59,12 +59,12 @@ type WorkflowRunEventType string
 const (
 	WorkflowRunEventTypeAttestation WorkflowRunEventType = "attestation"
 	WorkflowRunEventTypeMaterial    WorkflowRunEventType = "material"
-	WorkflowRunEventTypePolicies    WorkflowRunEventType = "policies"
+	WorkflowRunEventTypePush        WorkflowRunEventType = "push"
 )
 
 // Values implements the ent enum interface
 func (WorkflowRunEventType) Values() []string {
-	return []string{string(WorkflowRunEventTypeAttestation), string(WorkflowRunEventTypeMaterial), string(WorkflowRunEventTypePolicies)}
+	return []string{string(WorkflowRunEventTypeAttestation), string(WorkflowRunEventTypeMaterial), string(WorkflowRunEventTypePush)}
 }
 
 type WorkflowRunEventStatus string
@@ -105,17 +105,18 @@ type WorkflowRunEvent struct {
 type WorkflowRunEventAttributes struct {
 	Attestation *WorkflowRunEventAttestationAttributes `json:"attestation,omitempty"`
 	Material    *WorkflowRunEventMaterialAttributes    `json:"material,omitempty"`
-	Policies    *WorkflowRunEventPoliciesAttributes    `json:"policies,omitempty"`
+	Push        *WorkflowRunEventPushAttributes        `json:"push,omitempty"`
 }
 
 type WorkflowRunEventAttestationAttributes struct {
-	ContractName      string   `json:"contract_name,omitempty"`
-	ContractRevision  int32    `json:"contract_revision,omitempty"`
-	RunnerType        string   `json:"runner_type,omitempty"`
-	RemoteState       bool     `json:"remote_state,omitempty"`
-	CLIVersion        string   `json:"cli_version,omitempty"`
-	AttestationDigest string   `json:"attestation_digest,omitempty"`
-	BlockingPolicies  []string `json:"blocking_policies,omitempty"`
+	ContractName      string `json:"contract_name,omitempty"`
+	ContractRevision  int32  `json:"contract_revision,omitempty"`
+	RunnerType        string `json:"runner_type,omitempty"`
+	RemoteState       bool   `json:"remote_state,omitempty"`
+	CLIVersion        string `json:"cli_version,omitempty"`
+	AttestationDigest string `json:"attestation_digest,omitempty"`
+	// Results of the attestation policies evaluated at init
+	Policies *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
 }
 
 type WorkflowRunEventMaterialAttributes struct {
@@ -128,9 +129,11 @@ type WorkflowRunEventMaterialAttributes struct {
 	Policies         *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
 }
 
-type WorkflowRunEventPoliciesAttributes struct {
-	Phase    string                        `json:"phase,omitempty"`
+type WorkflowRunEventPushAttributes struct {
+	// Results of the attestation policies evaluated at push
 	Policies *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
+	// Gated policies with violations that block the push
+	BlockingPolicies []string `json:"blocking_policies,omitempty"`
 }
 
 type WorkflowRunEventPolicyCounts struct {
@@ -199,10 +202,10 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 	var match bool
 	switch ev.Type {
 	case WorkflowRunEventTypeAttestation:
-		match = attrs == nil || (attrs.Material == nil && attrs.Policies == nil)
+		match = attrs == nil || (attrs.Material == nil && attrs.Push == nil)
 	case WorkflowRunEventTypeMaterial:
-		match = attrs == nil || (attrs.Attestation == nil && attrs.Policies == nil)
-	case WorkflowRunEventTypePolicies:
+		match = attrs == nil || (attrs.Attestation == nil && attrs.Push == nil)
+	case WorkflowRunEventTypePush:
 		match = attrs == nil || (attrs.Attestation == nil && attrs.Material == nil)
 	default:
 		return NewErrValidationStr(fmt.Sprintf("unsupported event type %q", ev.Type))
