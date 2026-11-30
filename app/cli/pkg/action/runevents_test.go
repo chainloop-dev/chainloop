@@ -249,6 +249,48 @@ func TestBlockingPolicies(t *testing.T) {
 	}
 }
 
+// The push records its event before the store: failed when a gate blocks it, succeeded
+// when the gate is bypassed, and nothing in a dry run
+func TestRecordPushEvent(t *testing.T) {
+	gated := map[string][]*PolicyEvaluation{testAtt: {{Name: testAttGate, Gate: true, Violations: []*PolicyViolation{{Message: testBad}}}}}
+	runState := &api.CraftingState{Attestation: &api.Attestation{Workflow: &api.WorkflowMetadata{WorkflowRunId: testRunID}}}
+	dryRunState := &api.CraftingState{DryRun: true, Attestation: runState.GetAttestation()}
+
+	testCases := []struct {
+		name         string
+		state        *api.CraftingState
+		bypass       bool
+		wantSent     bool
+		wantStatus   pb.WorkflowRunEvent_Status
+		wantBlocking []string
+	}{
+		{name: "blocked push", state: runState, wantSent: true, wantStatus: pb.WorkflowRunEvent_STATUS_FAILED, wantBlocking: []string{testAttGate}},
+		{name: "bypassed gate", state: runState, bypass: true, wantSent: true, wantStatus: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
+		{name: "dry run", state: dryRunState},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeEventsControlPlane{}
+			events := newRunEventRecorderFromState(newFakeEventsConn(t, fake), tc.state, zerolog.Nop())
+
+			recordPushEvent(context.Background(), events, tc.state, gated, tc.bypass)
+
+			got := fake.received()
+			if !tc.wantSent {
+				assert.Empty(t, got)
+				return
+			}
+
+			require.Len(t, got, 1)
+			ev := got[0].GetEvent()
+			assert.Equal(t, "chainloop.push", ev.GetKey())
+			assert.Equal(t, tc.wantStatus, ev.GetStatus())
+			assert.Equal(t, tc.wantBlocking, ev.GetPush().GetBlockingPolicies())
+		})
+	}
+}
+
 func TestPushEvent(t *testing.T) {
 	state := &api.CraftingState{Attestation: &api.Attestation{PolicyEvaluations: []*api.PolicyEvaluation{
 		{Name: testAttGate, Gate: true, Violations: []*api.PolicyEvaluation_Violation{{Message: testBad}}},

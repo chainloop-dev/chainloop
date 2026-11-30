@@ -19,7 +19,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -164,28 +163,6 @@ func pushEvent(state *api.CraftingState, blocking []string) *pb.WorkflowRunEvent
 	}
 
 	return ev
-}
-
-// BlockingPolicies returns the sorted names of the gated policies with a violation that an
-// assessment does not suppress. They block the push unless the check is bypassed.
-func BlockingPolicies(evaluations map[string][]*PolicyEvaluation) []string {
-	var blocking []string
-	for _, evs := range evaluations {
-		for _, ev := range evs {
-			if !ev.Gate {
-				continue
-			}
-			for _, v := range ev.Violations {
-				if !v.Suppress {
-					blocking = append(blocking, ev.Name)
-					break
-				}
-			}
-		}
-	}
-	sort.Strings(blocking)
-
-	return blocking
 }
 
 // materialAddedEvent describes a material in the crafting state. It holds only the

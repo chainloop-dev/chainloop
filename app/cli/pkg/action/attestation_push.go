@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"time"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
@@ -240,15 +241,6 @@ func (action *AttestationPush) Run(ctx context.Context, attestationID string, ru
 	// Update the status result with the definitive push-phase evaluation against the final statement
 	attestationStatus.PolicyEvaluations, attestationStatus.HasPolicyViolations = getPolicyEvaluations(crafter)
 
-	// Progress events are best effort, they never stop the push. The push command
-	// enforces the same gates after the attestation is stored.
-	var blocking []string
-	if !bypassPolicyCheck {
-		blocking = BlockingPolicies(attestationStatus.PolicyEvaluations)
-	}
-	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger)
-	_ = events.Record(ctx, pushEvent(crafter.CraftingState.CraftingState, blocking))
-
 	// Upload policy evaluations bundle to CAS when an external backend is available
 	if evaluations := crafter.CraftingState.GetAttestation().GetPolicyEvaluations(); !crafter.CraftingState.DryRun && len(evaluations) > 0 {
 		casBackend := &casclient.CASBackend{Name: "not-set"}
@@ -293,6 +285,11 @@ func (action *AttestationPush) Run(ctx context.Context, attestationID string, ru
 
 	workflow := crafter.CraftingState.Attestation.GetWorkflow()
 
+	// Progress events are best effort, they never stop the push. The push command
+	// enforces the same gates after the attestation is stored.
+	recordPushEvent(ctx, newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger),
+		crafter.CraftingState.CraftingState, attestationStatus.PolicyEvaluations, bypassPolicyCheck)
+
 	attestationResult.Digest, err = pushToControlPlane(ctx, action.CPConnection, bundle, workflow.GetWorkflowRunId(), workflow.GetVersion().GetMarkAsReleased())
 	if err != nil {
 		return nil, fmt.Errorf("pushing to control plane: %w", err)
@@ -332,6 +329,40 @@ func (action *AttestationPush) saveBundle(bundle *protobundle.Bundle) error {
 	}
 
 	return nil
+}
+
+// recordPushEvent records the push event with all the attestation policies of the run. It
+// fails when gates block the push and the check is not bypassed. A dry run has no run, so
+// its recorder sends nothing.
+func recordPushEvent(ctx context.Context, events *runEventRecorder, state *v1.CraftingState, evaluations map[string][]*PolicyEvaluation, bypassPolicyCheck bool) {
+	var blocking []string
+	if !bypassPolicyCheck {
+		blocking = BlockingPolicies(evaluations)
+	}
+
+	_ = events.Record(ctx, pushEvent(state, blocking))
+}
+
+// BlockingPolicies returns the sorted names of the gated policies with a violation that an
+// assessment does not suppress. They block the push unless the check is bypassed.
+func BlockingPolicies(evaluations map[string][]*PolicyEvaluation) []string {
+	var blocking []string
+	for _, evs := range evaluations {
+		for _, ev := range evs {
+			if !ev.Gate {
+				continue
+			}
+			for _, v := range ev.Violations {
+				if !v.Suppress {
+					blocking = append(blocking, ev.Name)
+					break
+				}
+			}
+		}
+	}
+	sort.Strings(blocking)
+
+	return blocking
 }
 
 func pushToControlPlane(ctx context.Context, conn *grpc.ClientConn, bundle *protobundle.Bundle, workflowRunID string, markVersionAsReleased bool) (string, error) {
