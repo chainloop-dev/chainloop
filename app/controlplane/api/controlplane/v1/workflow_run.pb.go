@@ -2714,50 +2714,51 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x0fworkflow_run_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\rworkflowRunId\x121\n" +
 	"\x0eafter_event_id\x18\x02 \x01(\tB\v\xbaH\b\xd8\x01\x01r\x03\xb0\x01\x01R\fafterEventId\"a\n" +
 	"$WorkflowRunServiceListEventsResponse\x129\n" +
-	"\x06events\x18\x01 \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\"\xb6\x0e\n" +
+	"\x06events\x18\x01 \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\"\xa1\x0f\n" +
 	"\x10WorkflowRunEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x129\n" +
 	"\n" +
 	"created_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12@\n" +
 	"\x06source\x18\x03 \x01(\x0e2(.controlplane.v1.WorkflowRunEvent.SourceR\x06source\x12F\n" +
 	"\x04type\x18\x04 \x01(\x0e2&.controlplane.v1.WorkflowRunEvent.TypeB\n" +
-	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04type\x12\x19\n" +
-	"\x03key\x18\x05 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03key\x12L\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04type\x12\x1c\n" +
+	"\x03key\x18\x05 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x03key\x12L\n" +
 	"\x06status\x18\x06 \x01(\x0e2(.controlplane.v1.WorkflowRunEvent.StatusB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06status\x12\"\n" +
 	"\amessage\x18\a \x01(\tB\b\xbaH\x05r\x03(\x80\bR\amessage\x12[\n" +
 	"\vattestation\x18\n" +
 	" \x01(\v27.controlplane.v1.WorkflowRunEvent.AttestationAttributesH\x00R\vattestation\x12R\n" +
 	"\bmaterial\x18\v \x01(\v24.controlplane.v1.WorkflowRunEvent.MaterialAttributesH\x00R\bmaterial\x12F\n" +
-	"\x04push\x18\f \x01(\v20.controlplane.v1.WorkflowRunEvent.PushAttributesH\x00R\x04push\x1a\xc9\x02\n" +
-	"\x15AttestationAttributes\x12#\n" +
-	"\rcontract_name\x18\x01 \x01(\tR\fcontractName\x12+\n" +
-	"\x11contract_revision\x18\x02 \x01(\x05R\x10contractRevision\x12\x1f\n" +
-	"\vrunner_type\x18\x03 \x01(\tR\n" +
+	"\x04push\x18\f \x01(\v20.controlplane.v1.WorkflowRunEvent.PushAttributesH\x00R\x04push\x1a\xf1\x02\n" +
+	"\x15AttestationAttributes\x12-\n" +
+	"\rcontract_name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fcontractName\x12+\n" +
+	"\x11contract_revision\x18\x02 \x01(\x05R\x10contractRevision\x12)\n" +
+	"\vrunner_type\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\n" +
 	"runnerType\x12!\n" +
-	"\fremote_state\x18\x04 \x01(\bR\vremoteState\x12\x1f\n" +
-	"\vcli_version\x18\x05 \x01(\tR\n" +
-	"cliVersion\x12-\n" +
-	"\x12attestation_digest\x18\x06 \x01(\tR\x11attestationDigest\x12J\n" +
-	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\xa0\x02\n" +
-	"\x12MaterialAttributes\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
-	"\rmaterial_type\x18\x02 \x01(\tR\fmaterialType\x12\x1e\n" +
-	"\x05value\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x05value\x12\x16\n" +
-	"\x06digest\x18\x04 \x01(\tR\x06digest\x12\x1f\n" +
+	"\fremote_state\x18\x04 \x01(\bR\vremoteState\x12)\n" +
+	"\vcli_version\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\n" +
+	"cliVersion\x127\n" +
+	"\x12attestation_digest\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x11attestationDigest\x12J\n" +
+	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\xbe\x02\n" +
+	"\x12MaterialAttributes\x12\x1c\n" +
+	"\x04name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x04name\x12-\n" +
+	"\rmaterial_type\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fmaterialType\x12\x1e\n" +
+	"\x05value\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x05value\x12 \n" +
+	"\x06digest\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x06digest\x12\x1f\n" +
 	"\vin_contract\x18\x05 \x01(\bR\n" +
 	"inContract\x12,\n" +
 	"\x12added_by_collector\x18\x06 \x01(\bR\x10addedByCollector\x12J\n" +
-	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\x89\x01\n" +
+	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\x9a\x01\n" +
 	"\x0ePushAttributes\x12J\n" +
-	"\bpolicies\x18\x01 \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x12+\n" +
-	"\x11blocking_policies\x18\x02 \x03(\tR\x10blockingPolicies\x1a\xa7\x01\n" +
+	"\bpolicies\x18\x01 \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x12<\n" +
+	"\x11blocking_policies\x18\x02 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10d\"\x05r\x03\x18\x80\x02R\x10blockingPolicies\x1a\xb8\x01\n" +
 	"\fPolicyCounts\x12\x1c\n" +
 	"\tevaluated\x18\x01 \x01(\x05R\tevaluated\x12\x16\n" +
 	"\x06passed\x18\x02 \x01(\x05R\x06passed\x12\x1a\n" +
 	"\bviolated\x18\x03 \x01(\x05R\bviolated\x12\x18\n" +
-	"\askipped\x18\x04 \x01(\x05R\askipped\x12+\n" +
-	"\x11violated_policies\x18\x05 \x03(\tR\x10violatedPolicies\"J\n" +
+	"\askipped\x18\x04 \x01(\x05R\askipped\x12<\n" +
+	"\x11violated_policies\x18\x05 \x03(\tB\x0f\xbaH\f\x92\x01\t\x10d\"\x05r\x03\x18\x80\x02R\x10violatedPolicies\"J\n" +
 	"\x06Source\x12\x16\n" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +

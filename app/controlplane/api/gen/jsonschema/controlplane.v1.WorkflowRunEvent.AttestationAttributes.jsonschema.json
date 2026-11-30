@@ -4,12 +4,15 @@
   "additionalProperties": false,
   "patternProperties": {
     "^(attestation_digest)$": {
+      "maxLength": 256,
       "type": "string"
     },
     "^(cli_version)$": {
+      "maxLength": 256,
       "type": "string"
     },
     "^(contract_name)$": {
+      "maxLength": 256,
       "type": "string"
     },
     "^(contract_revision)$": {
@@ -21,17 +24,21 @@
       "type": "boolean"
     },
     "^(runner_type)$": {
+      "maxLength": 256,
       "type": "string"
     }
   },
   "properties": {
     "attestationDigest": {
+      "maxLength": 256,
       "type": "string"
     },
     "cliVersion": {
+      "maxLength": 256,
       "type": "string"
     },
     "contractName": {
+      "maxLength": 256,
       "type": "string"
     },
     "contractRevision": {
@@ -47,6 +54,7 @@
       "type": "boolean"
     },
     "runnerType": {
+      "maxLength": 256,
       "type": "string"
     }
   },

@@ -5,6 +5,7 @@
   "patternProperties": {
     "^(violatedPolicies)$": {
       "items": {
+        "maxLength": 256,
         "type": "string"
       },
       "type": "array"
@@ -33,6 +34,7 @@
     },
     "violated_policies": {
       "items": {
+        "maxLength": 256,
         "type": "string"
       },
       "type": "array"

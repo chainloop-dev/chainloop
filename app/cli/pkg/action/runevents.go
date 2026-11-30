@@ -43,6 +43,9 @@ const (
 	// runEventMaxValueChars is the limit of the control plane for a material value,
 	// see the max_len rule of WorkflowRunEvent.MaterialAttributes.value in workflow_run.proto
 	runEventMaxValueChars = 256
+	// runEventMaxPolicyNames is the limit of the control plane for a list of policy names,
+	// see the max_items rules of PolicyCounts and PushAttributes in workflow_run.proto
+	runEventMaxPolicyNames = 100
 
 	runEventKeyPrefix         = "chainloop."
 	runEventKeyAttestation    = runEventKeyPrefix + "attestation"
@@ -96,6 +99,16 @@ func (r *runEventRecorder) Record(ctx context.Context, event *pb.WorkflowRunEven
 	event.Message = truncateBytes(event.GetMessage(), runEventMaxMessageBytes)
 	if m := event.GetMaterial(); m != nil {
 		m.Value = truncateChars(m.GetValue(), runEventMaxValueChars)
+		capPolicyNames(m.GetPolicies())
+	}
+	if a := event.GetAttestation(); a != nil {
+		capPolicyNames(a.GetPolicies())
+	}
+	if p := event.GetPush(); p != nil {
+		capPolicyNames(p.GetPolicies())
+		if len(p.BlockingPolicies) > runEventMaxPolicyNames {
+			p.BlockingPolicies = p.BlockingPolicies[:runEventMaxPolicyNames]
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
@@ -264,6 +277,14 @@ func displayValue(value string) string {
 	}
 
 	return value
+}
+
+// capPolicyNames keeps the first violated policy names that the control plane accepts.
+// The counts stay complete.
+func capPolicyNames(c *pb.WorkflowRunEvent_PolicyCounts) {
+	if c != nil && len(c.ViolatedPolicies) > runEventMaxPolicyNames {
+		c.ViolatedPolicies = c.ViolatedPolicies[:runEventMaxPolicyNames]
+	}
 }
 
 // truncateBytes cuts s to at most n bytes without splitting a UTF-8 character

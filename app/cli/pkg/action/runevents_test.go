@@ -221,6 +221,31 @@ func TestRunEventRecorderLimits(t *testing.T) {
 	assert.Len(t, got[0].GetEvent().GetMaterial().GetValue(), 256)
 }
 
+// The recorder keeps the policy name lists within the limit of the control plane
+func TestRunEventRecorderCapsPolicyNames(t *testing.T) {
+	names := make([]string, 150)
+	for i := range names {
+		names[i] = testAttGate
+	}
+
+	fake := &fakeEventsControlPlane{}
+	r := newRunEventRecorder(newFakeEventsConn(t, fake), testRunID, zerolog.Nop())
+	require.NoError(t, r.Record(context.Background(), &pb.WorkflowRunEvent{
+		Type: pb.WorkflowRunEvent_TYPE_PUSH, Key: "chainloop.push", Status: pb.WorkflowRunEvent_STATUS_FAILED,
+		Attributes: &pb.WorkflowRunEvent_Push{Push: &pb.WorkflowRunEvent_PushAttributes{
+			Policies:         &pb.WorkflowRunEvent_PolicyCounts{Violated: 150, ViolatedPolicies: names},
+			BlockingPolicies: names,
+		}},
+	}))
+
+	got := fake.received()
+	require.Len(t, got, 1)
+	push := got[0].GetEvent().GetPush()
+	assert.Len(t, push.GetBlockingPolicies(), 100)
+	assert.Len(t, push.GetPolicies().GetViolatedPolicies(), 100)
+	assert.Equal(t, int32(150), push.GetPolicies().GetViolated(), "the counts stay complete")
+}
+
 // The gate rule of the push: a gated policy with a violation that is not suppressed
 func TestBlockingPolicies(t *testing.T) {
 	violation := []*PolicyViolation{{Message: testBad}}

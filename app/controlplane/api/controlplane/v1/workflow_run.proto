@@ -242,7 +242,10 @@ message WorkflowRunEvent {
     defined_only: true
   }];
   // Events with the same key are one step of the timeline
-  string key = 5 [(buf.validate.field).string.min_len = 1];
+  string key = 5 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
   Status status = 6 [(buf.validate.field).enum = {
     not_in: [0]
     defined_only: true
@@ -277,22 +280,22 @@ message WorkflowRunEvent {
   }
 
   message AttestationAttributes {
-    string contract_name = 1;
+    string contract_name = 1 [(buf.validate.field).string.max_len = 256];
     int32 contract_revision = 2;
-    string runner_type = 3;
+    string runner_type = 3 [(buf.validate.field).string.max_len = 256];
     bool remote_state = 4;
-    string cli_version = 5;
-    string attestation_digest = 6;
+    string cli_version = 5 [(buf.validate.field).string.max_len = 256];
+    string attestation_digest = 6 [(buf.validate.field).string.max_len = 256];
     // results of the attestation policies evaluated at init
     PolicyCounts policies = 7;
   }
 
   message MaterialAttributes {
-    string name = 1;
-    string material_type = 2;
+    string name = 1 [(buf.validate.field).string.max_len = 256];
+    string material_type = 2 [(buf.validate.field).string.max_len = 256];
     // value shown by attestation status, cut to 256 characters
     string value = 3 [(buf.validate.field).string.max_len = 256];
-    string digest = 4;
+    string digest = 4 [(buf.validate.field).string.max_len = 256];
     bool in_contract = 5;
     bool added_by_collector = 6;
     PolicyCounts policies = 7;
@@ -302,7 +305,12 @@ message WorkflowRunEvent {
     // results of the attestation policies evaluated at push
     PolicyCounts policies = 1;
     // gated policies with violations that block the push
-    repeated string blocking_policies = 2;
+    repeated string blocking_policies = 2 [(buf.validate.field).repeated = {
+      max_items: 100
+      items: {
+        string: {max_len: 256}
+      }
+    }];
   }
 
   message PolicyCounts {
@@ -310,7 +318,12 @@ message WorkflowRunEvent {
     int32 passed = 2;
     int32 violated = 3;
     int32 skipped = 4;
-    repeated string violated_policies = 5;
+    repeated string violated_policies = 5 [(buf.validate.field).repeated = {
+      max_items: 100
+      items: {
+        string: {max_len: 256}
+      }
+    }];
   }
 }
 

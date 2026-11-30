@@ -22,6 +22,7 @@
     },
     "key": {
       "description": "Events with the same key are one step of the timeline",
+      "maxLength": 128,
       "minLength": 1,
       "type": "string"
     },

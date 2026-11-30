@@ -10,6 +10,7 @@
       "type": "boolean"
     },
     "^(materialType)$": {
+      "maxLength": 256,
       "type": "string"
     }
   },
@@ -18,15 +19,18 @@
       "type": "boolean"
     },
     "digest": {
+      "maxLength": 256,
       "type": "string"
     },
     "in_contract": {
       "type": "boolean"
     },
     "material_type": {
+      "maxLength": 256,
       "type": "string"
     },
     "name": {
+      "maxLength": 256,
       "type": "string"
     },
     "policies": {

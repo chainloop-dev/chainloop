@@ -6,6 +6,7 @@
     "^(blockingPolicies)$": {
       "description": "gated policies with violations that block the push",
       "items": {
+        "maxLength": 256,
         "type": "string"
       },
       "type": "array"
@@ -15,6 +16,7 @@
     "blocking_policies": {
       "description": "gated policies with violations that block the push",
       "items": {
+        "maxLength": 256,
         "type": "string"
       },
       "type": "array"
