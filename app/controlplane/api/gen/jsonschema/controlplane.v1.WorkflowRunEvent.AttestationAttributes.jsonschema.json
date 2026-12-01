@@ -1,0 +1,77 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.AttestationAttributes.jsonschema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(attestation_digest)$": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "^(cli_version)$": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "^(contract_name)$": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "^(contract_revision)$": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "^(expected_materials)$": {
+      "description": "the materials that the attestation expects, from the contract and its policy groups,\n as init resolves them. Set on the start event.",
+      "items": {
+        "$ref": "controlplane.v1.WorkflowRunEvent.ExpectedMaterial.jsonschema.json"
+      },
+      "type": "array"
+    },
+    "^(remote_state)$": {
+      "type": "boolean"
+    },
+    "^(runner_type)$": {
+      "maxLength": 256,
+      "type": "string"
+    }
+  },
+  "properties": {
+    "attestationDigest": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "cliVersion": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "contractName": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "contractRevision": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "expectedMaterials": {
+      "description": "the materials that the attestation expects, from the contract and its policy groups,\n as init resolves them. Set on the start event.",
+      "items": {
+        "$ref": "controlplane.v1.WorkflowRunEvent.ExpectedMaterial.jsonschema.json"
+      },
+      "type": "array"
+    },
+    "policies": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.jsonschema.json",
+      "description": "results of the attestation policies evaluated at init"
+    },
+    "remoteState": {
+      "type": "boolean"
+    },
+    "runnerType": {
+      "maxLength": 256,
+      "type": "string"
+    }
+  },
+  "title": "Attestation Attributes",
+  "type": "object"
+}

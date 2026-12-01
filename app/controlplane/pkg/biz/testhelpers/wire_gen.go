@@ -120,6 +120,8 @@ func WireTestData(contextContext context.Context, testDatabase *TestDatabase, t 
 		cleanup()
 		return nil, nil, err
 	}
+	workflowRunEventRepo := data.NewWorkflowRunEventRepo(dataData, logger)
+	workflowRunEventUseCase := biz.NewWorkflowRunEventUseCase(workflowRunEventRepo, logger)
 	v2 := NewPromSpec()
 	orgMetricsRepo := data.NewOrgMetricsRepo(dataData, logger)
 	orgMetricsUseCase, err := biz.NewOrgMetricsUseCase(orgMetricsRepo, organizationRepo, workflowUseCase, logger)
@@ -177,6 +179,7 @@ func WireTestData(contextContext context.Context, testDatabase *TestDatabase, t 
 		Referrer:          referrerRepo,
 		Workflow:          workflowRepo,
 		WorkflowRunRepo:   workflowRunRepo,
+		WorkflowRunEvent:  workflowRunEventRepo,
 		AttestationState:  attestationStateRepo,
 		OrganizationRepo:  organizationRepo,
 		GroupRepo:         groupRepo,
@@ -195,6 +198,7 @@ func WireTestData(contextContext context.Context, testDatabase *TestDatabase, t 
 		WorkflowContract:       workflowContractUseCase,
 		Workflow:               workflowUseCase,
 		WorkflowRun:            workflowRunUseCase,
+		WorkflowRunEvent:       workflowRunEventUseCase,
 		Prometheus:             prometheusUseCase,
 		User:                   userUseCase,
 		RobotAccount:           robotAccountUseCase,

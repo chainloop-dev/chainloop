@@ -219,3 +219,21 @@ func (e ErrInvalidPassphrase) Error() string {
 func IsErrInvalidPassphrase(err error) bool {
 	return errors.As(err, &ErrInvalidPassphrase{})
 }
+
+// ErrFailedPrecondition is returned when the request is valid but the state of the
+// resource does not allow it, for example an event for a run that is no longer in progress.
+type ErrFailedPrecondition struct {
+	msg string
+}
+
+func NewErrFailedPreconditionStr(msg string) ErrFailedPrecondition {
+	return ErrFailedPrecondition{msg}
+}
+
+func (e ErrFailedPrecondition) Error() string {
+	return e.msg
+}
+
+func IsErrFailedPrecondition(err error) bool {
+	return errors.As(err, &ErrFailedPrecondition{})
+}

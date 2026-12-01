@@ -36,6 +36,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontract"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrunevent"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/unmarshal"
 	"github.com/google/uuid"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
@@ -72,6 +73,7 @@ const (
 	TypeWorkflowContract        = "WorkflowContract"
 	TypeWorkflowContractVersion = "WorkflowContractVersion"
 	TypeWorkflowRun             = "WorkflowRun"
+	TypeWorkflowRunEvent        = "WorkflowRunEvent"
 )
 
 // APITokenMutation represents an operation that mutates the APIToken nodes in the graph.
@@ -20122,6 +20124,9 @@ type WorkflowRunMutation struct {
 	clearedversion                  bool
 	attestation_bundle              *uuid.UUID
 	clearedattestation_bundle       bool
+	events                          map[uuid.UUID]struct{}
+	removedevents                   map[uuid.UUID]struct{}
+	clearedevents                   bool
 	done                            bool
 	oldValue                        func(context.Context) (*WorkflowRun, error)
 	predicates                      []predicate.WorkflowRun
@@ -21576,6 +21581,60 @@ func (m *WorkflowRunMutation) ResetAttestationBundle() {
 	m.clearedattestation_bundle = false
 }
 
+// AddEventIDs adds the "events" edge to the WorkflowRunEvent entity by ids.
+func (m *WorkflowRunMutation) AddEventIDs(ids ...uuid.UUID) {
+	if m.events == nil {
+		m.events = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.events[ids[i]] = struct{}{}
+	}
+}
+
+// ClearEvents clears the "events" edge to the WorkflowRunEvent entity.
+func (m *WorkflowRunMutation) ClearEvents() {
+	m.clearedevents = true
+}
+
+// EventsCleared reports if the "events" edge to the WorkflowRunEvent entity was cleared.
+func (m *WorkflowRunMutation) EventsCleared() bool {
+	return m.clearedevents
+}
+
+// RemoveEventIDs removes the "events" edge to the WorkflowRunEvent entity by IDs.
+func (m *WorkflowRunMutation) RemoveEventIDs(ids ...uuid.UUID) {
+	if m.removedevents == nil {
+		m.removedevents = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.events, ids[i])
+		m.removedevents[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedEvents returns the removed IDs of the "events" edge to the WorkflowRunEvent entity.
+func (m *WorkflowRunMutation) RemovedEventsIDs() (ids []uuid.UUID) {
+	for id := range m.removedevents {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// EventsIDs returns the "events" edge IDs in the mutation.
+func (m *WorkflowRunMutation) EventsIDs() (ids []uuid.UUID) {
+	for id := range m.events {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetEvents resets all changes to the "events" edge.
+func (m *WorkflowRunMutation) ResetEvents() {
+	m.events = nil
+	m.clearedevents = false
+	m.removedevents = nil
+}
+
 // Where appends a list predicates to the WorkflowRunMutation builder.
 func (m *WorkflowRunMutation) Where(ps ...predicate.WorkflowRun) {
 	m.predicates = append(m.predicates, ps...)
@@ -22246,7 +22305,7 @@ func (m *WorkflowRunMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *WorkflowRunMutation) AddedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.workflow != nil {
 		edges = append(edges, workflowrun.EdgeWorkflow)
 	}
@@ -22264,6 +22323,9 @@ func (m *WorkflowRunMutation) AddedEdges() []string {
 	}
 	if m.attestation_bundle != nil {
 		edges = append(edges, workflowrun.EdgeAttestationBundle)
+	}
+	if m.events != nil {
+		edges = append(edges, workflowrun.EdgeEvents)
 	}
 	return edges
 }
@@ -22298,15 +22360,24 @@ func (m *WorkflowRunMutation) AddedIDs(name string) []ent.Value {
 		if id := m.attestation_bundle; id != nil {
 			return []ent.Value{*id}
 		}
+	case workflowrun.EdgeEvents:
+		ids := make([]ent.Value, 0, len(m.events))
+		for id := range m.events {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *WorkflowRunMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.removedcas_backends != nil {
 		edges = append(edges, workflowrun.EdgeCasBackends)
+	}
+	if m.removedevents != nil {
+		edges = append(edges, workflowrun.EdgeEvents)
 	}
 	return edges
 }
@@ -22321,13 +22392,19 @@ func (m *WorkflowRunMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case workflowrun.EdgeEvents:
+		ids := make([]ent.Value, 0, len(m.removedevents))
+		for id := range m.removedevents {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *WorkflowRunMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.clearedworkflow {
 		edges = append(edges, workflowrun.EdgeWorkflow)
 	}
@@ -22345,6 +22422,9 @@ func (m *WorkflowRunMutation) ClearedEdges() []string {
 	}
 	if m.clearedattestation_bundle {
 		edges = append(edges, workflowrun.EdgeAttestationBundle)
+	}
+	if m.clearedevents {
+		edges = append(edges, workflowrun.EdgeEvents)
 	}
 	return edges
 }
@@ -22365,6 +22445,8 @@ func (m *WorkflowRunMutation) EdgeCleared(name string) bool {
 		return m.clearedversion
 	case workflowrun.EdgeAttestationBundle:
 		return m.clearedattestation_bundle
+	case workflowrun.EdgeEvents:
+		return m.clearedevents
 	}
 	return false
 }
@@ -22414,6 +22496,814 @@ func (m *WorkflowRunMutation) ResetEdge(name string) error {
 	case workflowrun.EdgeAttestationBundle:
 		m.ResetAttestationBundle()
 		return nil
+	case workflowrun.EdgeEvents:
+		m.ResetEvents()
+		return nil
 	}
 	return fmt.Errorf("unknown WorkflowRun edge %s", name)
+}
+
+// WorkflowRunEventMutation represents an operation that mutates the WorkflowRunEvent nodes in the graph.
+type WorkflowRunEventMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *uuid.UUID
+	created_at          *time.Time
+	source              *biz.WorkflowRunEventSource
+	_type               *biz.WorkflowRunEventType
+	key                 *string
+	status              *biz.WorkflowRunEventStatus
+	message             *string
+	attributes          **biz.WorkflowRunEventAttributes
+	clearedFields       map[string]struct{}
+	workflow_run        *uuid.UUID
+	clearedworkflow_run bool
+	done                bool
+	oldValue            func(context.Context) (*WorkflowRunEvent, error)
+	predicates          []predicate.WorkflowRunEvent
+}
+
+var _ ent.Mutation = (*WorkflowRunEventMutation)(nil)
+
+// workflowruneventOption allows management of the mutation configuration using functional options.
+type workflowruneventOption func(*WorkflowRunEventMutation)
+
+// newWorkflowRunEventMutation creates new mutation for the WorkflowRunEvent entity.
+func newWorkflowRunEventMutation(c config, op Op, opts ...workflowruneventOption) *WorkflowRunEventMutation {
+	m := &WorkflowRunEventMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeWorkflowRunEvent,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withWorkflowRunEventID sets the ID field of the mutation.
+func withWorkflowRunEventID(id uuid.UUID) workflowruneventOption {
+	return func(m *WorkflowRunEventMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *WorkflowRunEvent
+		)
+		m.oldValue = func(ctx context.Context) (*WorkflowRunEvent, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().WorkflowRunEvent.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withWorkflowRunEvent sets the old WorkflowRunEvent of the mutation.
+func withWorkflowRunEvent(node *WorkflowRunEvent) workflowruneventOption {
+	return func(m *WorkflowRunEventMutation) {
+		m.oldValue = func(context.Context) (*WorkflowRunEvent, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m WorkflowRunEventMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m WorkflowRunEventMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of WorkflowRunEvent entities.
+func (m *WorkflowRunEventMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *WorkflowRunEventMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *WorkflowRunEventMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().WorkflowRunEvent.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetWorkflowRunID sets the "workflow_run_id" field.
+func (m *WorkflowRunEventMutation) SetWorkflowRunID(u uuid.UUID) {
+	m.workflow_run = &u
+}
+
+// WorkflowRunID returns the value of the "workflow_run_id" field in the mutation.
+func (m *WorkflowRunEventMutation) WorkflowRunID() (r uuid.UUID, exists bool) {
+	v := m.workflow_run
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowRunID returns the old "workflow_run_id" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldWorkflowRunID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowRunID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowRunID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowRunID: %w", err)
+	}
+	return oldValue.WorkflowRunID, nil
+}
+
+// ResetWorkflowRunID resets all changes to the "workflow_run_id" field.
+func (m *WorkflowRunEventMutation) ResetWorkflowRunID() {
+	m.workflow_run = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *WorkflowRunEventMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *WorkflowRunEventMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *WorkflowRunEventMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetSource sets the "source" field.
+func (m *WorkflowRunEventMutation) SetSource(bres biz.WorkflowRunEventSource) {
+	m.source = &bres
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *WorkflowRunEventMutation) Source() (r biz.WorkflowRunEventSource, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldSource(ctx context.Context) (v biz.WorkflowRunEventSource, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *WorkflowRunEventMutation) ResetSource() {
+	m.source = nil
+}
+
+// SetType sets the "type" field.
+func (m *WorkflowRunEventMutation) SetType(bret biz.WorkflowRunEventType) {
+	m._type = &bret
+}
+
+// GetType returns the value of the "type" field in the mutation.
+func (m *WorkflowRunEventMutation) GetType() (r biz.WorkflowRunEventType, exists bool) {
+	v := m._type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldType returns the old "type" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldType(ctx context.Context) (v biz.WorkflowRunEventType, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldType: %w", err)
+	}
+	return oldValue.Type, nil
+}
+
+// ResetType resets all changes to the "type" field.
+func (m *WorkflowRunEventMutation) ResetType() {
+	m._type = nil
+}
+
+// SetKey sets the "key" field.
+func (m *WorkflowRunEventMutation) SetKey(s string) {
+	m.key = &s
+}
+
+// Key returns the value of the "key" field in the mutation.
+func (m *WorkflowRunEventMutation) Key() (r string, exists bool) {
+	v := m.key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKey returns the old "key" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKey: %w", err)
+	}
+	return oldValue.Key, nil
+}
+
+// ResetKey resets all changes to the "key" field.
+func (m *WorkflowRunEventMutation) ResetKey() {
+	m.key = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *WorkflowRunEventMutation) SetStatus(bres biz.WorkflowRunEventStatus) {
+	m.status = &bres
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *WorkflowRunEventMutation) Status() (r biz.WorkflowRunEventStatus, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldStatus(ctx context.Context) (v biz.WorkflowRunEventStatus, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *WorkflowRunEventMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetMessage sets the "message" field.
+func (m *WorkflowRunEventMutation) SetMessage(s string) {
+	m.message = &s
+}
+
+// Message returns the value of the "message" field in the mutation.
+func (m *WorkflowRunEventMutation) Message() (r string, exists bool) {
+	v := m.message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMessage returns the old "message" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldMessage(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMessage: %w", err)
+	}
+	return oldValue.Message, nil
+}
+
+// ClearMessage clears the value of the "message" field.
+func (m *WorkflowRunEventMutation) ClearMessage() {
+	m.message = nil
+	m.clearedFields[workflowrunevent.FieldMessage] = struct{}{}
+}
+
+// MessageCleared returns if the "message" field was cleared in this mutation.
+func (m *WorkflowRunEventMutation) MessageCleared() bool {
+	_, ok := m.clearedFields[workflowrunevent.FieldMessage]
+	return ok
+}
+
+// ResetMessage resets all changes to the "message" field.
+func (m *WorkflowRunEventMutation) ResetMessage() {
+	m.message = nil
+	delete(m.clearedFields, workflowrunevent.FieldMessage)
+}
+
+// SetAttributes sets the "attributes" field.
+func (m *WorkflowRunEventMutation) SetAttributes(brea *biz.WorkflowRunEventAttributes) {
+	m.attributes = &brea
+}
+
+// Attributes returns the value of the "attributes" field in the mutation.
+func (m *WorkflowRunEventMutation) Attributes() (r *biz.WorkflowRunEventAttributes, exists bool) {
+	v := m.attributes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttributes returns the old "attributes" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldAttributes(ctx context.Context) (v *biz.WorkflowRunEventAttributes, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttributes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttributes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttributes: %w", err)
+	}
+	return oldValue.Attributes, nil
+}
+
+// ClearAttributes clears the value of the "attributes" field.
+func (m *WorkflowRunEventMutation) ClearAttributes() {
+	m.attributes = nil
+	m.clearedFields[workflowrunevent.FieldAttributes] = struct{}{}
+}
+
+// AttributesCleared returns if the "attributes" field was cleared in this mutation.
+func (m *WorkflowRunEventMutation) AttributesCleared() bool {
+	_, ok := m.clearedFields[workflowrunevent.FieldAttributes]
+	return ok
+}
+
+// ResetAttributes resets all changes to the "attributes" field.
+func (m *WorkflowRunEventMutation) ResetAttributes() {
+	m.attributes = nil
+	delete(m.clearedFields, workflowrunevent.FieldAttributes)
+}
+
+// ClearWorkflowRun clears the "workflow_run" edge to the WorkflowRun entity.
+func (m *WorkflowRunEventMutation) ClearWorkflowRun() {
+	m.clearedworkflow_run = true
+	m.clearedFields[workflowrunevent.FieldWorkflowRunID] = struct{}{}
+}
+
+// WorkflowRunCleared reports if the "workflow_run" edge to the WorkflowRun entity was cleared.
+func (m *WorkflowRunEventMutation) WorkflowRunCleared() bool {
+	return m.clearedworkflow_run
+}
+
+// WorkflowRunIDs returns the "workflow_run" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// WorkflowRunID instead. It exists only for internal usage by the builders.
+func (m *WorkflowRunEventMutation) WorkflowRunIDs() (ids []uuid.UUID) {
+	if id := m.workflow_run; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetWorkflowRun resets all changes to the "workflow_run" edge.
+func (m *WorkflowRunEventMutation) ResetWorkflowRun() {
+	m.workflow_run = nil
+	m.clearedworkflow_run = false
+}
+
+// Where appends a list predicates to the WorkflowRunEventMutation builder.
+func (m *WorkflowRunEventMutation) Where(ps ...predicate.WorkflowRunEvent) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the WorkflowRunEventMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *WorkflowRunEventMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.WorkflowRunEvent, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *WorkflowRunEventMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *WorkflowRunEventMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (WorkflowRunEvent).
+func (m *WorkflowRunEventMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *WorkflowRunEventMutation) Fields() []string {
+	fields := make([]string, 0, 8)
+	if m.workflow_run != nil {
+		fields = append(fields, workflowrunevent.FieldWorkflowRunID)
+	}
+	if m.created_at != nil {
+		fields = append(fields, workflowrunevent.FieldCreatedAt)
+	}
+	if m.source != nil {
+		fields = append(fields, workflowrunevent.FieldSource)
+	}
+	if m._type != nil {
+		fields = append(fields, workflowrunevent.FieldType)
+	}
+	if m.key != nil {
+		fields = append(fields, workflowrunevent.FieldKey)
+	}
+	if m.status != nil {
+		fields = append(fields, workflowrunevent.FieldStatus)
+	}
+	if m.message != nil {
+		fields = append(fields, workflowrunevent.FieldMessage)
+	}
+	if m.attributes != nil {
+		fields = append(fields, workflowrunevent.FieldAttributes)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *WorkflowRunEventMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case workflowrunevent.FieldWorkflowRunID:
+		return m.WorkflowRunID()
+	case workflowrunevent.FieldCreatedAt:
+		return m.CreatedAt()
+	case workflowrunevent.FieldSource:
+		return m.Source()
+	case workflowrunevent.FieldType:
+		return m.GetType()
+	case workflowrunevent.FieldKey:
+		return m.Key()
+	case workflowrunevent.FieldStatus:
+		return m.Status()
+	case workflowrunevent.FieldMessage:
+		return m.Message()
+	case workflowrunevent.FieldAttributes:
+		return m.Attributes()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *WorkflowRunEventMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case workflowrunevent.FieldWorkflowRunID:
+		return m.OldWorkflowRunID(ctx)
+	case workflowrunevent.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case workflowrunevent.FieldSource:
+		return m.OldSource(ctx)
+	case workflowrunevent.FieldType:
+		return m.OldType(ctx)
+	case workflowrunevent.FieldKey:
+		return m.OldKey(ctx)
+	case workflowrunevent.FieldStatus:
+		return m.OldStatus(ctx)
+	case workflowrunevent.FieldMessage:
+		return m.OldMessage(ctx)
+	case workflowrunevent.FieldAttributes:
+		return m.OldAttributes(ctx)
+	}
+	return nil, fmt.Errorf("unknown WorkflowRunEvent field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowRunEventMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case workflowrunevent.FieldWorkflowRunID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowRunID(v)
+		return nil
+	case workflowrunevent.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case workflowrunevent.FieldSource:
+		v, ok := value.(biz.WorkflowRunEventSource)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
+		return nil
+	case workflowrunevent.FieldType:
+		v, ok := value.(biz.WorkflowRunEventType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetType(v)
+		return nil
+	case workflowrunevent.FieldKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKey(v)
+		return nil
+	case workflowrunevent.FieldStatus:
+		v, ok := value.(biz.WorkflowRunEventStatus)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case workflowrunevent.FieldMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMessage(v)
+		return nil
+	case workflowrunevent.FieldAttributes:
+		v, ok := value.(*biz.WorkflowRunEventAttributes)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttributes(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRunEvent field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *WorkflowRunEventMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *WorkflowRunEventMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowRunEventMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown WorkflowRunEvent numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *WorkflowRunEventMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(workflowrunevent.FieldMessage) {
+		fields = append(fields, workflowrunevent.FieldMessage)
+	}
+	if m.FieldCleared(workflowrunevent.FieldAttributes) {
+		fields = append(fields, workflowrunevent.FieldAttributes)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *WorkflowRunEventMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *WorkflowRunEventMutation) ClearField(name string) error {
+	switch name {
+	case workflowrunevent.FieldMessage:
+		m.ClearMessage()
+		return nil
+	case workflowrunevent.FieldAttributes:
+		m.ClearAttributes()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRunEvent nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *WorkflowRunEventMutation) ResetField(name string) error {
+	switch name {
+	case workflowrunevent.FieldWorkflowRunID:
+		m.ResetWorkflowRunID()
+		return nil
+	case workflowrunevent.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case workflowrunevent.FieldSource:
+		m.ResetSource()
+		return nil
+	case workflowrunevent.FieldType:
+		m.ResetType()
+		return nil
+	case workflowrunevent.FieldKey:
+		m.ResetKey()
+		return nil
+	case workflowrunevent.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case workflowrunevent.FieldMessage:
+		m.ResetMessage()
+		return nil
+	case workflowrunevent.FieldAttributes:
+		m.ResetAttributes()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRunEvent field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *WorkflowRunEventMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.workflow_run != nil {
+		edges = append(edges, workflowrunevent.EdgeWorkflowRun)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *WorkflowRunEventMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case workflowrunevent.EdgeWorkflowRun:
+		if id := m.workflow_run; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *WorkflowRunEventMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *WorkflowRunEventMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *WorkflowRunEventMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedworkflow_run {
+		edges = append(edges, workflowrunevent.EdgeWorkflowRun)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *WorkflowRunEventMutation) EdgeCleared(name string) bool {
+	switch name {
+	case workflowrunevent.EdgeWorkflowRun:
+		return m.clearedworkflow_run
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *WorkflowRunEventMutation) ClearEdge(name string) error {
+	switch name {
+	case workflowrunevent.EdgeWorkflowRun:
+		m.ClearWorkflowRun()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRunEvent unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *WorkflowRunEventMutation) ResetEdge(name string) error {
+	switch name {
+	case workflowrunevent.EdgeWorkflowRun:
+		m.ResetWorkflowRun()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRunEvent edge %s", name)
 }

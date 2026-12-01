@@ -233,6 +233,8 @@ func wireApp(contextContext context.Context, bootstrap *conf.Bootstrap, readerWr
 		cleanup()
 		return nil, nil, err
 	}
+	workflowRunEventRepo := data.NewWorkflowRunEventRepo(dataData, logger)
+	workflowRunEventUseCase := biz.NewWorkflowRunEventUseCase(workflowRunEventRepo, logger)
 	newWorkflowRunServiceOpts := &service.NewWorkflowRunServiceOpts{
 		WorkflowRunUC:      workflowRunUseCase,
 		WorkflowUC:         workflowUseCase,
@@ -243,6 +245,7 @@ func wireApp(contextContext context.Context, bootstrap *conf.Bootstrap, readerWr
 		CASClient:          casClientUseCase,
 		CASMappingUC:       casMappingUseCase,
 		PolicyEvalCache:    policyevalbundleCache,
+		RunEventUC:         workflowRunEventUseCase,
 		BootstrapConfig:    bootstrap,
 		Opts:               v5,
 	}
@@ -277,6 +280,7 @@ func wireApp(contextContext context.Context, bootstrap *conf.Bootstrap, readerWr
 		ProjectVersionUC:   projectVersionUseCase,
 		SigningUseCase:     signingUseCase,
 		UserUC:             userUseCase,
+		RunEventUC:         workflowRunEventUseCase,
 		BootstrapConfig:    bootstrap,
 		MembershipsCache:   cache,
 		Opts:               v5,
@@ -401,7 +405,7 @@ func wireApp(contextContext context.Context, bootstrap *conf.Bootstrap, readerWr
 		cleanup()
 		return nil, nil, err
 	}
-	workflowRunExpirerUseCase := biz.NewWorkflowRunExpirerUseCase(workflowRunRepo, prometheusUseCase, logger)
+	workflowRunExpirerUseCase := biz.NewWorkflowRunExpirerUseCase(workflowRunRepo, prometheusUseCase, workflowRunEventUseCase, logger)
 	distributedLock := data.NewPostgresLock(dataData, logger)
 	casBackendChecker := biz.NewCASBackendChecker(logger, casBackendRepo, casBackendUseCase, distributedLock)
 	apiTokenStaleRevoker := biz.NewAPITokenStaleRevoker(organizationRepo, apiTokenRepo, apiTokenUseCase, logger)

@@ -147,6 +147,40 @@ func (action *AttestationAdd) Run(ctx context.Context, attestationID, materialNa
 		return nil, err
 	}
 
+	// Progress events are best effort, they never change the result of the add
+	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger)
+	results, err := action.addMaterial(ctx, crafter, attestationID, materialName, materialValue, materialType, annotations, policyInputFiles, runtimeInputs)
+	if err != nil {
+		_ = events.Record(ctx, materialFailedEvent(crafter, materialName, materialType, materialValue, err))
+		return nil, err
+	}
+
+	recordMaterialEvents(ctx, events, crafter, materialName, materialType, materialValue, results)
+
+	return results, nil
+}
+
+// recordMaterialEvents records the events of a successful add. A large archive records one
+// summary event, so that it does not use up the events of the run. An archive add also records
+// the EVIDENCE material that stores the archive itself.
+func recordMaterialEvents(ctx context.Context, events *runEventRecorder, c *crafter.Crafter, materialName, materialType, materialValue string, results []*AttestationStatusMaterial) {
+	if len(results) > runEventMaxArchiveMaterials {
+		_ = events.Record(ctx, archiveAddedEvent(c, materialName, materialType, materialValue, results))
+	} else {
+		for _, r := range results {
+			_ = events.Record(ctx, materialAddedEvent(c, r, false))
+		}
+	}
+
+	if format, err := shouldExplode(materialType, materialValue); err == nil && format != materials.ArchiveNone {
+		if archive := archiveEvidenceMaterial(c, results); archive != nil {
+			_ = events.Record(ctx, materialAddedEvent(c, archive, false))
+		}
+	}
+}
+
+// addMaterial adds the material, or the materials of an archive, to the loaded crafting state
+func (action *AttestationAdd) addMaterial(ctx context.Context, crafter *crafter.Crafter, attestationID, materialName, materialValue, materialType string, annotations map[string]string, policyInputFiles []*PolicyInputFromFile, runtimeInputs *policies.RuntimeInputs) ([]*AttestationStatusMaterial, error) {
 	// Default to inline CASBackend and override if we are not in dry-run mode
 	casBackend := &casclient.CASBackend{
 		Name: "not-set",

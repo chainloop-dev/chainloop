@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
@@ -37,6 +38,8 @@ import (
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	sigdsee "github.com/sigstore/sigstore/pkg/signature/dsse"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type WorkflowRunDescribe struct {
@@ -48,6 +51,10 @@ type WorkflowRunItemFull struct {
 	Workflow    *WorkflowItem               `json:"workflow"`
 	Attestation *WorkflowRunAttestationItem `json:"attestation,omitempty"`
 	Verified    bool                        `json:"verified"`
+	// Progress events reported during the attestation. Unsigned, informational data.
+	Events []*RunEvent `json:"events,omitempty"`
+	// Progress of a run in progress, built by the control plane
+	Progress *RunProgress `json:"progress,omitempty"`
 }
 
 type WorkflowRunAttestationItem struct {
@@ -208,6 +215,9 @@ func (action *WorkflowRunDescribe) Run(ctx context.Context, opts *WorkflowRunDes
 	if wr.FinishedAt != nil {
 		item.WorkflowRun.FinishedAt = toTimePtr(wr.FinishedAt.AsTime())
 	}
+
+	// Progress and events are optional: without them, describe shows the run as before
+	action.addRunProgress(ctx, client, wr.GetId(), item)
 
 	att := resp.GetResult().GetAttestation()
 	// The item does not have associated attestation
@@ -513,4 +523,196 @@ func loadCertificates(certPath string) ([]*x509.Certificate, error) {
 	}
 
 	return certs, nil
+}
+
+// RunEvent is a progress event of a run. It is unsigned, reported data, never part of the attestation.
+type RunEvent struct {
+	ID          string               `json:"id"`
+	CreatedAt   *time.Time           `json:"created_at,omitempty"`
+	Source      string               `json:"source"`
+	Type        string               `json:"type"`
+	Key         string               `json:"key"`
+	Status      string               `json:"status"`
+	Message     string               `json:"message,omitempty"`
+	Attestation *RunEventAttestation `json:"attestation,omitempty"`
+	Material    *RunEventMaterial    `json:"material,omitempty"`
+}
+
+type RunEventAttestation struct {
+	ContractName      string `json:"contract_name,omitempty"`
+	ContractRevision  int32  `json:"contract_revision,omitempty"`
+	RunnerType        string `json:"runner_type,omitempty"`
+	RemoteState       bool   `json:"remote_state"`
+	CLIVersion        string `json:"cli_version,omitempty"`
+	AttestationDigest string `json:"attestation_digest,omitempty"`
+	// results of the attestation policies evaluated at init
+	Policies *RunEventPolicyCount `json:"policies,omitempty"`
+}
+
+type RunEventMaterial struct {
+	Name             string               `json:"name"`
+	MaterialType     string               `json:"material_type,omitempty"`
+	Value            string               `json:"value,omitempty"`
+	Digest           string               `json:"digest,omitempty"`
+	InContract       bool                 `json:"in_contract"`
+	AddedByCollector bool                 `json:"added_by_collector"`
+	Policies         *RunEventPolicyCount `json:"policies,omitempty"`
+}
+
+type RunEventPolicyCount struct {
+	Evaluated        int32    `json:"evaluated"`
+	Passed           int32    `json:"passed"`
+	Violated         int32    `json:"violated"`
+	Skipped          int32    `json:"skipped"`
+	ViolatedPolicies []string `json:"violated_policies,omitempty"`
+}
+
+// RunProgress is the progress of a run in progress, as the control plane builds it from
+// the expected materials and the reported events
+type RunProgress struct {
+	// one row for each expected material, then the materials not in the contract
+	Materials []*RunProgressMaterial `json:"materials"`
+	// required materials, where a group of materials counts once
+	RequiredTotal    int `json:"required_total"`
+	RequiredProvided int `json:"required_provided"`
+	// results of the attestation policies evaluated at init
+	AttestationPolicies *RunEventPolicyCount `json:"attestation_policies,omitempty"`
+}
+
+type RunProgressMaterial struct {
+	Name string `json:"name"`
+	Type string `json:"type,omitempty"`
+	// required, optional, one_of_group, or not_in_contract
+	Requirement string `json:"requirement"`
+	// set when the material is one of a group, of which one is required
+	Group string `json:"group,omitempty"`
+	// missing, provided, or failed
+	Status string `json:"status"`
+	// value and policy results of the last successful add
+	Value    string               `json:"value,omitempty"`
+	Policies *RunEventPolicyCount `json:"policies,omitempty"`
+	// error of the last add, when it failed
+	LastError      string `json:"last_error,omitempty"`
+	FailedAttempts int    `json:"failed_attempts,omitempty"`
+}
+
+// Values of RunProgressMaterial
+const (
+	RunMaterialRequired      = "required"
+	RunMaterialOptional      = "optional"
+	RunMaterialOneOfGroup    = "one_of_group"
+	RunMaterialNotInContract = "not_in_contract"
+
+	RunMaterialMissing  = "missing"
+	RunMaterialProvided = "provided"
+	RunMaterialFailed   = "failed"
+)
+
+func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
+	out := &RunEvent{
+		ID:      in.GetId(),
+		Source:  strings.ToLower(strings.TrimPrefix(in.GetSource().String(), "SOURCE_")),
+		Type:    strings.ToLower(strings.TrimPrefix(in.GetType().String(), "TYPE_")),
+		Key:     in.GetKey(),
+		Status:  strings.ToLower(strings.TrimPrefix(in.GetStatus().String(), "STATUS_")),
+		Message: in.GetMessage(),
+	}
+
+	if in.GetCreatedAt() != nil {
+		out.CreatedAt = toTimePtr(in.GetCreatedAt().AsTime())
+	}
+
+	if a := in.GetAttestation(); a != nil {
+		out.Attestation = &RunEventAttestation{
+			ContractName: a.GetContractName(), ContractRevision: a.GetContractRevision(), RunnerType: a.GetRunnerType(),
+			RemoteState: a.GetRemoteState(), CLIVersion: a.GetCliVersion(), AttestationDigest: a.GetAttestationDigest(),
+			Policies: pbRunEventPolicyCountToAction(a.GetPolicies()),
+		}
+	}
+
+	if m := in.GetMaterial(); m != nil {
+		out.Material = &RunEventMaterial{
+			Name: m.GetName(), MaterialType: m.GetMaterialType(), Value: m.GetValue(), Digest: m.GetDigest(),
+			InContract: m.GetInContract(), AddedByCollector: m.GetAddedByCollector(), Policies: pbRunEventPolicyCountToAction(m.GetPolicies()),
+		}
+	}
+
+	return out
+}
+
+func pbRunEventPolicyCountToAction(in *pb.WorkflowRunEvent_PolicyCounts) *RunEventPolicyCount {
+	if in == nil {
+		return nil
+	}
+
+	return &RunEventPolicyCount{
+		Evaluated: in.GetEvaluated(), Passed: in.GetPassed(), Violated: in.GetViolated(), Skipped: in.GetSkipped(),
+		ViolatedPolicies: in.GetViolatedPolicies(),
+	}
+}
+
+// RunStepName is the name of a step shown to the user: the key with no automatic prefix
+func RunStepName(key string) string {
+	if material, ok := strings.CutPrefix(key, runEventKeyMaterialPrefix); ok {
+		return material
+	}
+
+	return strings.TrimPrefix(key, runEventKeyPrefix)
+}
+
+var (
+	pbToActionRunMaterialRequirement = map[pb.WorkflowRunProgress_Requirement]string{
+		pb.WorkflowRunProgress_REQUIREMENT_REQUIRED:        RunMaterialRequired,
+		pb.WorkflowRunProgress_REQUIREMENT_OPTIONAL:        RunMaterialOptional,
+		pb.WorkflowRunProgress_REQUIREMENT_ONE_OF_GROUP:    RunMaterialOneOfGroup,
+		pb.WorkflowRunProgress_REQUIREMENT_NOT_IN_CONTRACT: RunMaterialNotInContract,
+	}
+	pbToActionRunMaterialStatus = map[pb.WorkflowRunProgress_Status]string{
+		pb.WorkflowRunProgress_STATUS_MISSING:  RunMaterialMissing,
+		pb.WorkflowRunProgress_STATUS_PROVIDED: RunMaterialProvided,
+		pb.WorkflowRunProgress_STATUS_FAILED:   RunMaterialFailed,
+	}
+)
+
+// addRunProgress adds the events and the progress of the run to the item. An older control
+// plane does not have the call, and an error never fails describe.
+func (action *WorkflowRunDescribe) addRunProgress(ctx context.Context, client pb.WorkflowRunServiceClient, runID string, item *WorkflowRunItemFull) {
+	resp, err := client.GetProgress(ctx, &pb.WorkflowRunServiceGetProgressRequest{WorkflowRunId: runID})
+	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			action.cfg.Logger.Debug().Err(err).Msg("the control plane does not support run progress")
+		} else {
+			action.cfg.Logger.Warn().Err(err).Msg("failed to retrieve the progress of the run")
+		}
+		return
+	}
+
+	for _, e := range resp.GetEvents() {
+		item.Events = append(item.Events, pbRunEventToAction(e))
+	}
+	item.Progress = pbRunProgressToAction(resp.GetProgress())
+}
+
+func pbRunProgressToAction(in *pb.WorkflowRunProgress) *RunProgress {
+	if in == nil {
+		return nil
+	}
+
+	out := &RunProgress{
+		RequiredTotal: int(in.GetRequiredTotal()), RequiredProvided: int(in.GetRequiredProvided()),
+		AttestationPolicies: pbRunEventPolicyCountToAction(in.GetAttestationPolicies()),
+		Materials:           make([]*RunProgressMaterial, 0, len(in.GetMaterials())),
+	}
+	for _, m := range in.GetMaterials() {
+		out.Materials = append(out.Materials, &RunProgressMaterial{
+			Name: m.GetName(), Type: m.GetMaterialType(),
+			Requirement: pbToActionRunMaterialRequirement[m.GetRequirement()],
+			Group:       m.GetGroup(),
+			Status:      pbToActionRunMaterialStatus[m.GetStatus()],
+			Value:       m.GetValue(), Policies: pbRunEventPolicyCountToAction(m.GetPolicies()),
+			LastError: m.GetLastError(), FailedAttempts: int(m.GetFailedAttempts()),
+		})
+	}
+
+	return out
 }

@@ -54,20 +54,24 @@ While an attestation is in progress, the control plane knows only that its workf
 
 ## Requirements
 
-### R-001: Automatic events for every attestation
-The CLI MUST record a run event at each action of the attestation, with no new flags, in local and remote state modes. The actions are:
-- the start of the attestation, at the end of `init`, with the results of the attestation policies of `init`
-- each material that a collector adds at `init`
-- each `add` that succeeds or fails. An `add` that expands an archive into more than 20 materials records one summary event and the event of the archive file (see Proposal).
-- the `push`, before the control plane stores the attestation. It has the results of all attestation policies of the run, from `init` and from `push`. The event fails when a policy gate blocks the push. The control plane stores a blocked push as today, and then closes the attestation (R-006).
-- Done when: the run of a regular attestation (init, three adds, push) has the events of the Appendix example.
+### ~~R-001: Automatic events for every attestation~~
+Superseded by R-010.
+
+~~The CLI MUST record a run event at each action of the attestation, with no new flags, in local and remote state modes. The actions are:~~
+- ~~the start of the attestation, at the end of `init`, with the results of the attestation policies of `init`~~
+- ~~each material that a collector adds at `init`~~
+- ~~each `add` that succeeds or fails. An `add` that expands an archive into more than 20 materials records one summary event and the event of the archive file (see Proposal).~~
+- ~~the `push`, before the control plane stores the attestation. It has the results of all attestation policies of the run, from `init` and from `push`. The event fails when a policy gate blocks the push. The control plane stores a blocked push as today, and then closes the attestation (R-006).~~
+- ~~Done when: the run of a regular attestation (init, three adds, push) has the events of the Appendix example.~~
 
 ### R-002: Event recording never breaks the attestation
 A failure to record an event MUST NOT fail or stop the attestation. Each call has a timeout of 2 seconds. When the control plane does not know the call, the CLI stops sending events for the rest of the command, with no warning.
 - Done when: an attestation against a control plane that rejects or does not support events completes with the same result as today.
 
-### R-003: Read the events of a run
-The control plane MUST return the events of a run, oldest first. It uses the same permissions as the run view. A caller can ask only for events newer than one that it already has, so the UI follow-up needs no later control plane change.
+### ~~R-003: Read the events of a run~~
+Superseded by R-011.
+
+~~The control plane MUST return the events of a run, oldest first. It uses the same permissions as the run view. A caller can ask only for events newer than one that it already has, so the UI follow-up needs no later control plane change.~~
 
 ### R-004: Describe a run in progress
 For a run in progress, `chainloop workflow run describe` MUST show:
@@ -96,6 +100,17 @@ The control plane MUST reject an event that goes past a limit. The limits are 1,
 ### R-009: Custom events
 `chainloop attestation event <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, for example against an older control plane, it shows a warning and exits with success. A progress signal never breaks a pipeline.
 
+### R-010: Automatic events for every attestation
+Supersedes R-001. The CLI MUST record a run event at each action of the attestation, with no new flags, in local and remote state modes. The CLI records no event for the `push`. The closing event of the store shows it, and the signed attestation holds its policy results (D-011). The actions are:
+- the start of the attestation, at the end of `init`, with the results of the attestation policies of `init`
+- each material that a collector adds at `init`
+- each `add` that succeeds or fails. An `add` that expands an archive into more than 20 materials records one summary event and the event of the archive file (see Proposal).
+- Done when: the run of a regular attestation (init, three adds, push) has the events of the Appendix example, with no `chainloop.push` event.
+
+### R-011: Read the progress and the events of a run
+Supersedes R-003. A read call next to the run view MUST return the events of a run, oldest first. It has the permissions of the run view. For a run in progress, the call MUST also return the progress of the run. The progress has one row for each expected material, with its requirement and its status: missing, provided, or failed. It also has the required counts and the attestation policy results of `init`. The control plane builds the progress, so that the CLI, the UI, and other tools show it with no logic of their own (D-012). The expected materials are the ones that `init` resolves, from the contract and its policy groups. The start event lists them. A run whose start event has no list uses the materials of its contract.
+- Done when: a material that a policy group requires shows as missing until it is added. A failed `add` after a successful one keeps the material as provided, with the error.
+
 ## Constraints
 
 - Open source: the feature works in the control plane and the CLI alone. It does not need the event bus or any commercial component.
@@ -109,17 +124,18 @@ The control plane MUST reject an event that goes past a limit. The limits are 1,
 **Run events.** A run event has these fields:
 - a time, set by the control plane when it receives the event
 - a source: the CLI or the control plane
-- a type: attestation, material, push, or custom
+- ~~a type: attestation, material, push, or custom~~
+- a type: attestation, material, or custom (D-011)
 - a key
 - a status: started, succeeded, failed, or canceled
 - an optional message
 - typed attributes for its type
 
-The key groups events into a step. `chainloop.attestation` runs from `init` to the end of the run. `chainloop.material.<name>` holds each `add` of one material. A failed `add` with no material name uses the key `chainloop.material`. `chainloop.push` holds the push. A blocked push has the names of the blocking policies, and the message `blocked by policy gates: <names>`. The policy results go in the event of the action that evaluates them. Material policies go in the material event. The start event holds the attestation policies of `init`. The push event holds all attestation policies of the run. The status describes the step, not the policy result. When the CLI adds a material that has a policy violation, the status is succeeded, and the attributes hold the policy counts. Automatic events that succeed have no message, with one exception. An `add` can expand an archive (an SBOM or SARIF zip or tar) into more than 20 materials. It then records one succeeded event on `chainloop.material.<name>`, with the message "<N> materials from the archive". N counts the expanded materials, not the archive file. With no `--name`, the name is the archive file name without its archive extension (`.zip`, `.tar`, `.tar.gz`, or `.tgz`). The value is the archive file name, and the type is the kind of the `add`. The policy counts are the sum for all the materials, and each violated policy shows once. An archive with 20 materials or fewer records one event for each material. In both cases, the CLI also records one event for the archive file itself, which the CLI keeps as an evidence material. A large archive can have up to 10,000 entries, so one event for each would use up the limit of the run (R-008). The CLI and the UI build the text from the type and the attributes. The Appendix lists the events of a regular attestation.
+The key groups events into a step. `chainloop.attestation` runs from `init` to the end of the run. `chainloop.material.<name>` holds each `add` of one material. A failed `add` with no material name uses the key `chainloop.material`. ~~`chainloop.push` holds the push. A blocked push has the names of the blocking policies, and the message `blocked by policy gates: <names>`.~~ The closing event of the store ends the push (D-011). The policy results go in the event of the action that evaluates them. Material policies go in the material event. The start event holds the attestation policies of `init`. ~~The push event holds all attestation policies of the run.~~ The signed attestation holds the final policy results (D-011). The status describes the step, not the policy result. When the CLI adds a material that has a policy violation, the status is succeeded, and the attributes hold the policy counts. Automatic events that succeed have no message, with one exception. An `add` can expand an archive (an SBOM or SARIF zip or tar) into more than 20 materials. It then records one succeeded event on `chainloop.material.<name>`, with the message "<N> materials from the archive". N counts the expanded materials, not the archive file. With no `--name`, the name is the archive file name without its archive extension (`.zip`, `.tar`, `.tar.gz`, or `.tgz`). The value is the archive file name, and the type is the kind of the `add`. The policy counts are the sum for all the materials, and each violated policy shows once. An archive with 20 materials or fewer records one event for each material. In both cases, the CLI also records one event for the archive file itself, which the CLI keeps as an evidence material. A large archive can have up to 10,000 entries, so one event for each would use up the limit of the run (R-008). The CLI and the UI build the text from the type and the attributes. The Appendix lists the events of a regular attestation.
 
-**CLI.** The attestation commands record events through the new write call of the attestation API. That API already holds the run-scoped authentication of the CI token. Each call is best effort (R-002). The CLI sends each event when the action happens. It does not batch events, so the receive time stays close to the action time. `chainloop workflow run describe` reads the run, its contract, and its events. It builds the list of provided and missing materials from the contract (the run view already returns it) and the material events. So the events are the only new data.
+**CLI.** The attestation commands record events through the new write call of the attestation API. That API already holds the run-scoped authentication of the CI token. Each call is best effort (R-002). The CLI sends each event when the action happens. It does not batch events, so the receive time stays close to the action time. ~~`chainloop workflow run describe` reads the run, its contract, and its events. It builds the list of provided and missing materials from the contract (the run view already returns it) and the material events. So the events are the only new data.~~ `chainloop workflow run describe` shows the progress and the events that the new read call returns (D-012).
 
-**Control plane.** The control plane stores events with the run, in its own database (D-002). It closes the timeline (R-006), deletes old events (R-007), and returns events through a new read call (R-003, D-007).
+**Control plane.** The control plane stores events with the run, in its own database (D-002). It closes the timeline (R-006), deletes old events (R-007), and ~~returns events through a new read call (R-003, D-007).~~ It builds the progress of a run in progress and returns it with the events through a new read call (R-011, D-012).
 
 **UI (described, built in a follow-up).** The run page shows the same data as `describe` in place of its spinner. It polls the read call while the run is in progress.
 
@@ -141,7 +157,7 @@ sequenceDiagram
     CP-->>U: signed attestation + timeline as history
 ```
 
-Dashed arrows are best effort. A failed event does not stop the attestation.
+Dashed arrows are best effort. A failed event does not stop the attestation. Since D-011, the CLI sends no push event. Since D-012, "list events" also returns the progress.
 
 ## Decision Record
 
@@ -190,12 +206,14 @@ Each event type has a fixed set of attributes that the control plane checks. The
   - A free JSON map: no API change for new types, but no check of the content.
 - Source: drafting
 
-### D-007: A separate read call for events
-The run read API gets a new call for the events of a run (R-003). The run view call does not change.
-- Why: the run view also returns the full attestation. A client that polls every few seconds while a run is in progress must not get the attestation again each time.
-- Alternatives considered:
-  - Add the events to the run view: one call, but heavy polling.
-- Source: drafting
+### ~~D-007: A separate read call for events~~
+Superseded by D-012.
+
+~~The run read API gets a new call for the events of a run (R-003). The run view call does not change.~~
+- ~~Why: the run view also returns the full attestation. A client that polls every few seconds while a run is in progress must not get the attestation again each time.~~
+- ~~Alternatives considered:~~
+  - ~~Add the events to the run view: one call, but heavy polling.~~
+- ~~Source: drafting~~
 
 ### D-008: The limits of R-008 stay as proposed
 The limits are 1,000 events for each run, 64 characters for a custom key, and 1 KB for a message.
@@ -218,13 +236,29 @@ The control plane rejects an event with a field that goes past its bound (R-008)
   - A bound on the size of the full event only: one check, but the client cannot see which field goes past it.
 - Source: implementation review of #3859
 
+### D-011: No push event, the store closes the step
+The CLI records no `chainloop.push` event. The closing event of the store (R-006) is the end of the push for the user. The policy results and the gate result come from the signed attestation, which `describe` and the UI already read for a stored run. The event types are attestation, material, and custom.
+- Why: the push event and the closing event described one step, "pushed and stored", in two events. The signed attestation holds the final policy results. A copy in an event can only disagree with it, for example after a retry of the push.
+- Alternatives considered:
+  - Keep the push event, and show it and the closing event as one line: two events for one step.
+  - Copy the policy summary of the attestation to the closing event: a second copy of data that the attestation already has.
+- Source: implementation of #3859
+
+### D-012: A separate read call returns the progress and the events
+Supersedes D-007. A new call of the run read API returns the events and, for a run in progress, the progress (R-011). The control plane builds the progress. The run view call does not change.
+- Why: a client polls while a run is in progress. It gets the progress and the timeline, not the run and its attestation again each time. The run view stays as it is for its other callers. The control plane builds the progress once, so all clients show the same result. No client joins the contract and the events.
+- Alternatives considered:
+  - A read call for events only, with the progress built by each client (D-007): each client repeats the same join. Also, the CLI cannot resolve the policy groups of the contract with a user token.
+  - Add the progress and the events to the run view: one call, but every caller of the run view gets the events.
+- Source: implementation review of #3859
+
 ## Open Questions
 
 None.
 
 ## Milestones
 
-1. **Automatic progress.** Automatic events (R-001, R-002, R-005, R-006), the read call (R-003), `describe` for runs in progress (R-004), retention (R-007), and limits (R-008).
+1. **Automatic progress.** Automatic events (R-001, R-002, R-005, R-006), the read call (R-003), `describe` for runs in progress (R-004), retention (R-007), and limits (R-008). R-010 supersedes R-001, and R-011 supersedes R-003.
 2. **Custom events.** `chainloop attestation event` (R-009).
 
 ## Risks
@@ -235,9 +269,9 @@ None.
 | Material values stay in events of runs that never finish. Today the control plane clears their state. | Values are cut to 256 characters and deleted after the retention period. Run viewers can already read the same values in stored attestations. |
 | The error text of a failed `add` quotes part of a file. | The 1 KB message limit (D-009). |
 | Event volume grows the database. | The limit for each run and the retention period. |
-| A run with about 1,000 separate `add` commands fills the limit of 1,000 events. The control plane then rejects the later events, also the push event, and the CLI shows a warning. | Accepted. The limit applies only to the events of the client. The store and the closing event of the control plane do not depend on events. |
+| A run with about 1,000 separate `add` commands fills the limit of 1,000 events. The control plane then rejects the later events~~, also the push event~~, and the CLI shows a warning (D-011). | Accepted. The limit applies only to the events of the client. The store and the closing event of the control plane do not depend on events. |
 | The start event comes at the end of `init`, so its time is a few seconds after the start of the run. | The run keeps its exact creation time. |
-| The push event shows the gate result, not the store result. A retry of the push records it again. A store that fails leaves a succeeded push event on a run in progress. | `describe` uses the latest push event. The closing event of the control plane shows the store (R-006). |
+| Superseded by D-011. ~~The push event shows the gate result, not the store result. A retry of the push records it again. A store that fails leaves a succeeded push event on a run in progress.~~ | ~~`describe` uses the latest push event. The closing event of the control plane shows the store (R-006).~~ |
 
 ## Appendix: Events of a regular attestation
 
@@ -250,7 +284,9 @@ Contract: `image` (container image, required), `sbom` (CycloneDX, required), and
 | 10:03:10 | cli | material | `chainloop.material.sbom` | failed | invalid CycloneDX document: missing bomFormat | CycloneDX, value `sbom.json` |
 | 10:04:05 | cli | material | `chainloop.material.sbom` | succeeded | | CycloneDX, value `sbom.json`, digest, in contract, 2 evaluated, 2 passed, 0 violated, 0 skipped |
 | 10:05:40 | cli | material | `chainloop.material.image` | succeeded | | container image, value `ghcr.io/example/app:1.4.2`, digest, in contract, 1 evaluated, 1 passed, 0 violated, 0 skipped |
-| 10:06:00 | cli | push | `chainloop.push` | succeeded | | 3 evaluated, 3 passed, 0 violated, 0 skipped |
+| ~~10:06:00~~ | ~~cli~~ | ~~push~~ | ~~`chainloop.push`~~ | ~~succeeded~~ | | ~~3 evaluated, 3 passed, 0 violated, 0 skipped~~ |
 | 10:06:03 | control plane | attestation | `chainloop.attestation` | succeeded | | attestation digest |
 
-When a policy gate blocks the push, the push event is failed, with the blocking policies. The control plane still stores the attestation, so the closing event is succeeded (R-006). Reset and expiry follow R-006.
+~~When a policy gate blocks the push, the push event is failed, with the blocking policies. The control plane still stores the attestation, so the closing event is succeeded (R-006). Reset and expiry follow R-006.~~
+
+Since D-011, the CLI records no push event (struck-through row). When a policy gate blocks the push, the control plane still stores the attestation, so the closing event is succeeded (R-006). The signed attestation shows the block. Reset and expiry follow R-006.

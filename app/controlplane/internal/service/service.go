@@ -545,7 +545,7 @@ func handleUseCaseErr(ctx context.Context, err error, l *log.Helper) error {
 		return status.Error(codes.Unimplemented, err.Error())
 	case biz.IsErrAlreadyExists(err):
 		return status.Error(codes.AlreadyExists, err.Error())
-	case biz.IsErrReleasedVersionImmutable(err):
+	case biz.IsErrReleasedVersionImmutable(err) || biz.IsErrFailedPrecondition(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case biz.IsErrInvalidPassphrase(err):
 		// Client-side condition: the state was encrypted with a different token

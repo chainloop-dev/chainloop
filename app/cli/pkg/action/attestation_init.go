@@ -389,6 +389,14 @@ func (action *AttestationInit) Run(ctx context.Context, opts *AttestationInitRun
 		return "", fmt.Errorf("evaluating attestation policies: %w", err)
 	}
 
+	// Progress events are best effort, they never stop the attestation. The start of the
+	// timeline holds the init policy results, then come the materials that collectors added.
+	events := newRunEventRecorder(action.CPConnection, attestationID, action.Logger)
+	_ = events.Record(ctx, attestationStartedEvent(action.c.CraftingState.CraftingState, action.useRemoteState, action.CLIVersion))
+	for _, ev := range collectedMaterialEvents(action.c, action.Logger) {
+		_ = events.Record(ctx, ev)
+	}
+
 	return attestationID, nil
 }
 

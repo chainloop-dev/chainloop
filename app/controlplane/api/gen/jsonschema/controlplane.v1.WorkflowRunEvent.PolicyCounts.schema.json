@@ -1,0 +1,45 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.PolicyCounts.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(violatedPolicies)$": {
+      "items": {
+        "maxLength": 256,
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "properties": {
+    "evaluated": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "passed": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "skipped": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "violated": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "violated_policies": {
+      "items": {
+        "maxLength": 256,
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "title": "Policy Counts",
+  "type": "object"
+}

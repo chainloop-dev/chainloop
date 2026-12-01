@@ -142,6 +142,13 @@ func TestHandleUseCaseErr(t *testing.T) {
 			wantCode:    codes.FailedPrecondition,
 			wantMessage: "failed to decrypt attestation state: " + biz.NewErrInvalidPassphrase().Error(),
 		},
+		{
+			// A run event for a run that is no longer in progress, or over the limit
+			name:        "failed precondition maps to failed precondition",
+			err:         fmt.Errorf("recording event: %w", biz.NewErrFailedPreconditionStr("the workflow run is not in progress")),
+			wantCode:    codes.FailedPrecondition,
+			wantMessage: "recording event: the workflow run is not in progress",
+		},
 	}
 
 	for _, tc := range testCases {

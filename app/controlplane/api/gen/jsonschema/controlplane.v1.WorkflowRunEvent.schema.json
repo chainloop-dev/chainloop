@@ -1,0 +1,95 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A progress event of a workflow run. Unsigned and informational only.\n It is never part of the attestation.",
+  "patternProperties": {
+    "^(createdAt)$": {
+      "$ref": "google.protobuf.Timestamp.schema.json",
+      "description": "Time the control plane received the event"
+    }
+  },
+  "properties": {
+    "attestation": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.AttestationAttributes.schema.json"
+    },
+    "created_at": {
+      "$ref": "google.protobuf.Timestamp.schema.json",
+      "description": "Time the control plane received the event"
+    },
+    "id": {
+      "type": "string"
+    },
+    "key": {
+      "description": "Events with the same key are one step of the timeline",
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+    },
+    "material": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.MaterialAttributes.schema.json"
+    },
+    "message": {
+      "maxLength": 1024,
+      "type": "string"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "enum": [
+            "SOURCE_UNSPECIFIED",
+            "SOURCE_CLI",
+            "SOURCE_CONTROL_PLANE"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        }
+      ]
+    },
+    "status": {
+      "anyOf": [
+        {
+          "enum": [
+            "STATUS_UNSPECIFIED",
+            "STATUS_STARTED",
+            "STATUS_SUCCEEDED",
+            "STATUS_FAILED",
+            "STATUS_CANCELED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        }
+      ]
+    },
+    "type": {
+      "anyOf": [
+        {
+          "enum": [
+            "TYPE_UNSPECIFIED",
+            "TYPE_ATTESTATION",
+            "TYPE_MATERIAL"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        }
+      ]
+    }
+  },
+  "title": "Workflow Run Event",
+  "type": "object"
+}

@@ -1,0 +1,88 @@
+{
+  "$id": "controlplane.v1.WorkflowRunProgress.Material.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(failedAttempts)$": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "^(lastError)$": {
+      "description": "Error of the last failed add, also after a successful one",
+      "type": "string"
+    },
+    "^(materialType)$": {
+      "type": "string"
+    }
+  },
+  "properties": {
+    "failed_attempts": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "group": {
+      "description": "Set when the requirement is ONE_OF_GROUP",
+      "type": "string"
+    },
+    "last_error": {
+      "description": "Error of the last failed add, also after a successful one",
+      "type": "string"
+    },
+    "material_type": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "policies": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.schema.json"
+    },
+    "requirement": {
+      "anyOf": [
+        {
+          "enum": [
+            "REQUIREMENT_UNSPECIFIED",
+            "REQUIREMENT_REQUIRED",
+            "REQUIREMENT_OPTIONAL",
+            "REQUIREMENT_ONE_OF_GROUP",
+            "REQUIREMENT_NOT_IN_CONTRACT"
+          ],
+          "title": "Requirement",
+          "type": "string"
+        },
+        {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        }
+      ]
+    },
+    "status": {
+      "anyOf": [
+        {
+          "enum": [
+            "STATUS_UNSPECIFIED",
+            "STATUS_MISSING",
+            "STATUS_PROVIDED",
+            "STATUS_FAILED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        {
+          "maximum": 2147483647,
+          "minimum": -2147483648,
+          "type": "integer"
+        }
+      ]
+    },
+    "value": {
+      "description": "Value and policy results of the last successful add",
+      "type": "string"
+    }
+  },
+  "title": "Material",
+  "type": "object"
+}

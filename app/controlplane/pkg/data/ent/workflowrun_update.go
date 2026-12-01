@@ -18,6 +18,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/projectversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrunevent"
 	"github.com/google/uuid"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 )
@@ -483,6 +484,21 @@ func (_u *WorkflowRunUpdate) SetAttestationBundle(v *Attestation) *WorkflowRunUp
 	return _u.SetAttestationBundleID(v.ID)
 }
 
+// AddEventIDs adds the "events" edge to the WorkflowRunEvent entity by IDs.
+func (_u *WorkflowRunUpdate) AddEventIDs(ids ...uuid.UUID) *WorkflowRunUpdate {
+	_u.mutation.AddEventIDs(ids...)
+	return _u
+}
+
+// AddEvents adds the "events" edges to the WorkflowRunEvent entity.
+func (_u *WorkflowRunUpdate) AddEvents(v ...*WorkflowRunEvent) *WorkflowRunUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddEventIDs(ids...)
+}
+
 // Mutation returns the WorkflowRunMutation object of the builder.
 func (_u *WorkflowRunUpdate) Mutation() *WorkflowRunMutation {
 	return _u.mutation
@@ -525,6 +541,27 @@ func (_u *WorkflowRunUpdate) ClearVersion() *WorkflowRunUpdate {
 func (_u *WorkflowRunUpdate) ClearAttestationBundle() *WorkflowRunUpdate {
 	_u.mutation.ClearAttestationBundle()
 	return _u
+}
+
+// ClearEvents clears all "events" edges to the WorkflowRunEvent entity.
+func (_u *WorkflowRunUpdate) ClearEvents() *WorkflowRunUpdate {
+	_u.mutation.ClearEvents()
+	return _u
+}
+
+// RemoveEventIDs removes the "events" edge to WorkflowRunEvent entities by IDs.
+func (_u *WorkflowRunUpdate) RemoveEventIDs(ids ...uuid.UUID) *WorkflowRunUpdate {
+	_u.mutation.RemoveEventIDs(ids...)
+	return _u
+}
+
+// RemoveEvents removes "events" edges to WorkflowRunEvent entities.
+func (_u *WorkflowRunUpdate) RemoveEvents(v ...*WorkflowRunEvent) *WorkflowRunUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveEventIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -841,6 +878,51 @@ func (_u *WorkflowRunUpdate) sqlSave(ctx context.Context) (_node int, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(attestation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.EventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   workflowrun.EventsTable,
+			Columns: []string{workflowrun.EventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(workflowrunevent.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedEventsIDs(); len(nodes) > 0 && !_u.mutation.EventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   workflowrun.EventsTable,
+			Columns: []string{workflowrun.EventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(workflowrunevent.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.EventsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   workflowrun.EventsTable,
+			Columns: []string{workflowrun.EventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(workflowrunevent.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
@@ -1317,6 +1399,21 @@ func (_u *WorkflowRunUpdateOne) SetAttestationBundle(v *Attestation) *WorkflowRu
 	return _u.SetAttestationBundleID(v.ID)
 }
 
+// AddEventIDs adds the "events" edge to the WorkflowRunEvent entity by IDs.
+func (_u *WorkflowRunUpdateOne) AddEventIDs(ids ...uuid.UUID) *WorkflowRunUpdateOne {
+	_u.mutation.AddEventIDs(ids...)
+	return _u
+}
+
+// AddEvents adds the "events" edges to the WorkflowRunEvent entity.
+func (_u *WorkflowRunUpdateOne) AddEvents(v ...*WorkflowRunEvent) *WorkflowRunUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddEventIDs(ids...)
+}
+
 // Mutation returns the WorkflowRunMutation object of the builder.
 func (_u *WorkflowRunUpdateOne) Mutation() *WorkflowRunMutation {
 	return _u.mutation
@@ -1359,6 +1456,27 @@ func (_u *WorkflowRunUpdateOne) ClearVersion() *WorkflowRunUpdateOne {
 func (_u *WorkflowRunUpdateOne) ClearAttestationBundle() *WorkflowRunUpdateOne {
 	_u.mutation.ClearAttestationBundle()
 	return _u
+}
+
+// ClearEvents clears all "events" edges to the WorkflowRunEvent entity.
+func (_u *WorkflowRunUpdateOne) ClearEvents() *WorkflowRunUpdateOne {
+	_u.mutation.ClearEvents()
+	return _u
+}
+
+// RemoveEventIDs removes the "events" edge to WorkflowRunEvent entities by IDs.
+func (_u *WorkflowRunUpdateOne) RemoveEventIDs(ids ...uuid.UUID) *WorkflowRunUpdateOne {
+	_u.mutation.RemoveEventIDs(ids...)
+	return _u
+}
+
+// RemoveEvents removes "events" edges to WorkflowRunEvent entities.
+func (_u *WorkflowRunUpdateOne) RemoveEvents(v ...*WorkflowRunEvent) *WorkflowRunUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveEventIDs(ids...)
 }
 
 // Where appends a list predicates to the WorkflowRunUpdate builder.
@@ -1705,6 +1823,51 @@ func (_u *WorkflowRunUpdateOne) sqlSave(ctx context.Context) (_node *WorkflowRun
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(attestation.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.EventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   workflowrun.EventsTable,
+			Columns: []string{workflowrun.EventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(workflowrunevent.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedEventsIDs(); len(nodes) > 0 && !_u.mutation.EventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   workflowrun.EventsTable,
+			Columns: []string{workflowrun.EventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(workflowrunevent.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.EventsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   workflowrun.EventsTable,
+			Columns: []string{workflowrun.EventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(workflowrunevent.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

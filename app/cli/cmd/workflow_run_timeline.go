@@ -1,0 +1,411 @@
+//
+// Copyright 2026 The Chainloop Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cmd
+
+import (
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/chainloop-dev/chainloop/app/cli/pkg/action"
+	"github.com/jedib0t/go-pretty/v6/text"
+)
+
+const (
+	timelineKeyAttestation = "chainloop.attestation"
+	// timelineMaxDetail keeps each line of the tree readable. JSON output has the full text.
+	timelineMaxDetail = 120
+
+	timelineFailed    = "failed"
+	timelineSourceCLI = "cli"
+	timelineStarted   = "started"
+	timelineSucceeded = "succeeded"
+)
+
+// timelineNode is one line of the timeline tree
+type timelineNode struct {
+	at       string
+	symbol   string
+	name     string
+	details  []string
+	children []*timelineNode
+}
+
+// renderRunTimeline writes the events of a run as a tree. The root line is the attestation,
+// with its start and its end. Each step is one line, and a step with more than one event
+// folds its events below it. For a run in progress, progress adds the contract materials
+// that are still missing, and the push that is still to come. The closing event of the
+// control plane is the last line, with the policy status of the stored attestation.
+func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.RunProgress, stored *action.PolicyEvaluationStatus, now time.Time) {
+	// An older CLI records no events, and the run shows as before. The closing event of the
+	// control plane alone is not a timeline.
+	if !slices.ContainsFunc(events, func(e *action.RunEvent) bool { return e.Source == timelineSourceCLI }) {
+		return
+	}
+
+	// group the events by key, in the order of their first event
+	var keys []string
+	groups := make(map[string][]*action.RunEvent)
+	for _, e := range events {
+		if _, ok := groups[e.Key]; !ok {
+			keys = append(keys, e.Key)
+		}
+		groups[e.Key] = append(groups[e.Key], e)
+	}
+
+	materials := make(map[string]*action.RunProgressMaterial)
+	if progress != nil {
+		for _, m := range progress.Materials {
+			materials[m.Name] = m
+		}
+	}
+
+	var nodes []*timelineNode
+	var started, closing *action.RunEvent
+	reported := make(map[string]bool)
+	for _, key := range keys {
+		evs := groups[key]
+		switch key {
+		case timelineKeyAttestation:
+			for _, e := range evs {
+				if e.Status == timelineStarted {
+					started = e
+					nodes = append(nodes, timelineInit(e))
+					break
+				}
+			}
+			// the closing event of the control plane ends the timeline
+			if last := evs[len(evs)-1]; last.Status != timelineStarted {
+				closing = last
+			}
+		default:
+			if m := evs[len(evs)-1].Material; m != nil {
+				reported[m.Name] = true
+			}
+			nodes = append(nodes, timelineStep(key, evs, materials))
+		}
+	}
+
+	if progress != nil {
+		for _, m := range progress.Materials {
+			if m.Requirement != action.RunMaterialNotInContract && !reported[m.Name] {
+				nodes = append(nodes, &timelineNode{
+					symbol: text.Faint.Sprint("○"), name: "missing evidence " + timelineQuote(m.Name),
+					details: []string{timelineRequirement(m)},
+				})
+			}
+		}
+		if closing == nil {
+			nodes = append(nodes, &timelineNode{symbol: timelineSymbol(timelineStarted), name: "waiting for push"})
+		}
+	}
+
+	if closing != nil {
+		nodes = append(nodes, timelineEnd(closing, stored))
+	}
+
+	fmt.Fprintln(w, timelineHeader(started, events, closing, progress, now))
+	writeTimelineNodes(w, nodes, "", timelineNameWidth(nodes))
+}
+
+// timelineHeader is the root line: the start of the attestation, and its end or how long it runs
+func timelineHeader(started *action.RunEvent, events []*action.RunEvent, closing *action.RunEvent, progress *action.RunProgress, now time.Time) string {
+	title := "Timeline"
+	if progress != nil {
+		title = "Timeline (reported progress)"
+	}
+
+	start := events[0].CreatedAt
+	if started != nil {
+		start = started.CreatedAt
+	}
+
+	parts := []string{title}
+	if start != nil {
+		parts = append(parts, "started "+timelineTime(start))
+	}
+
+	switch {
+	case closing != nil:
+		end := "finished " + timelineTime(closing.CreatedAt)
+		if start != nil && closing.CreatedAt != nil {
+			end += fmt.Sprintf(" (%s)", closing.CreatedAt.Sub(*start).Round(time.Second))
+		}
+		parts = append(parts, end, timelineStatus(closing.Status))
+	case start != nil:
+		parts = append(parts, "running for "+now.Sub(*start).Round(time.Second).String())
+	}
+
+	if progress != nil {
+		parts = append(parts, fmt.Sprintf("%d of %d required provided", progress.RequiredProvided, progress.RequiredTotal))
+		if s := runPolicyCountSummary(progress.AttestationPolicies); s != "" {
+			parts = append(parts, "attestation policies: "+s)
+		}
+	}
+
+	return strings.Join(parts, " · ")
+}
+
+// timelineInit is the line of the start of the attestation, with its contract and its runner
+func timelineInit(e *action.RunEvent) *timelineNode {
+	node := &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(timelineSucceeded), name: "initialized"}
+	a := e.Attestation
+	if a == nil {
+		return node
+	}
+
+	if a.ContractName != "" {
+		contract := "contract " + a.ContractName
+		if a.ContractRevision > 0 {
+			contract += fmt.Sprintf(" rev %d", a.ContractRevision)
+		}
+		node.details = append(node.details, contract)
+	}
+	if a.RunnerType != "" {
+		node.details = append(node.details, a.RunnerType)
+	}
+	if a.RemoteState {
+		node.details = append(node.details, "remote state")
+	} else {
+		node.details = append(node.details, "local state")
+	}
+	if s := runPolicyCountSummary(a.Policies); s != "" {
+		node.details = append(node.details, "policies: "+s)
+	}
+
+	return node
+}
+
+// timelineEnd is the last line of the timeline. The control plane closes the timeline when
+// it stores the attestation: the push and the store are one step for the user, with the
+// policy status of the signed attestation and its digest. A run that ends with no store
+// (reset or expiry) shows how it ended.
+func timelineEnd(closing *action.RunEvent, stored *action.PolicyEvaluationStatus) *timelineNode {
+	node := &timelineNode{at: timelineTime(closing.CreatedAt), symbol: timelineSymbol(closing.Status), name: closing.Status}
+	if closing.Status == timelineSucceeded {
+		node.name = "pushed and stored"
+		node.details = append(node.details, timelinePolicyStatus(stored)...)
+	}
+	if d := timelineDigest(closing); d != "" {
+		node.details = append(node.details, d)
+	}
+	if closing.Message != "" {
+		node.details = append(node.details, timelineMessage(closing))
+	}
+
+	return node
+}
+
+// timelinePolicyStatus is the policy result of the stored attestation. A blocked attestation
+// is stored too, and the push command fails after the store. The line does not name the
+// gates: when the policy evaluations are in the CAS, the stored attestation holds only
+// the counts and the blocked flag, and the push output of the CI job names them.
+func timelinePolicyStatus(st *action.PolicyEvaluationStatus) []string {
+	if st == nil {
+		return nil
+	}
+
+	var details []string
+	counts := &action.RunEventPolicyCount{Evaluated: int32(st.Total), Passed: int32(st.Passed), Violated: int32(st.Violated), Skipped: int32(st.Skipped)}
+	if s := runPolicyCountSummary(counts); s != "" {
+		details = append(details, "policies: "+s)
+	}
+	if st.Blocked {
+		details = append(details, text.FgHiRed.Sprint("blocked by policy gates"))
+	}
+
+	return details
+}
+
+// timelineDigest is the short digest of the stored attestation. The attestation table has it in full.
+func timelineDigest(e *action.RunEvent) string {
+	if e.Attestation == nil || e.Attestation.AttestationDigest == "" {
+		return ""
+	}
+
+	d := e.Attestation.AttestationDigest
+	if algo, hex, ok := strings.Cut(d, ":"); ok && len(hex) > 12 {
+		return algo + ":" + hex[:12] + "…"
+	}
+	return d
+}
+
+// timelineStep is the line of one step of evidence. A step with more than one event folds
+// its events below it.
+func timelineStep(key string, evs []*action.RunEvent, materials map[string]*action.RunProgressMaterial) *timelineNode {
+	last := evs[len(evs)-1]
+	// A failed add after a successful one leaves the material in the attestation, so the
+	// step shows the last successful add, and the failed attempts below it. The control
+	// plane applies the same rule to the progress (biz.BuildWorkflowRunProgress). The
+	// timeline needs its own copy because a finished run has no progress.
+	shown := last
+	for _, e := range slices.Backward(evs) {
+		if e.Status == timelineSucceeded {
+			shown = e
+			break
+		}
+	}
+
+	name := action.RunStepName(key)
+	node := &timelineNode{at: timelineTime(evs[0].CreatedAt), symbol: timelineSymbol(shown.Status), name: timelineEvidenceAction(shown, name)}
+
+	// details in order: type, value, requirement, policies
+	m := shown.Material
+	if m != nil && m.MaterialType != "" {
+		node.details = append(node.details, m.MaterialType)
+	}
+	if m != nil && m.Value != "" {
+		node.details = append(node.details, m.Value)
+	}
+	if req := materials[name]; req != nil {
+		node.details = append(node.details, timelineRequirement(req))
+	}
+	if m != nil {
+		if s := runPolicyCountSummary(m.Policies); s != "" {
+			node.details = append(node.details, "policies: "+s)
+		}
+	}
+
+	if len(evs) == 1 {
+		if last.Message != "" {
+			node.details = append(node.details, timelineMessage(last))
+		}
+		return node
+	}
+
+	var failed int
+	for _, e := range evs {
+		if e.Status == timelineFailed {
+			failed++
+		}
+		node.children = append(node.children, &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(e.Status), name: timelineMessage(e)})
+	}
+	switch {
+	case failed == 1:
+		node.details = append(node.details, "1 failed attempt")
+	case failed > 1:
+		node.details = append(node.details, fmt.Sprintf("%d failed attempts", failed))
+	}
+
+	return node
+}
+
+// timelineEvidenceAction names what happened to a piece of evidence
+func timelineEvidenceAction(last *action.RunEvent, name string) string {
+	quoted := timelineQuote(name)
+	switch {
+	case last.Status == timelineFailed:
+		return "failed to add evidence " + quoted
+	case last.Material != nil && last.Material.AddedByCollector:
+		return "collected evidence " + quoted
+	default:
+		return "added evidence " + quoted
+	}
+}
+
+func timelineQuote(name string) string {
+	if name == "" {
+		return "(no name)"
+	}
+	return "`" + name + "`"
+}
+
+func writeTimelineNodes(w io.Writer, nodes []*timelineNode, prefix string, nameWidth int) {
+	for i, n := range nodes {
+		connector, next := "├─ ", "│  "
+		if i == len(nodes)-1 {
+			connector, next = "└─ ", "   "
+		}
+
+		line := fmt.Sprintf("%-8s  %s %s", n.at, n.symbol, n.name)
+		if len(n.details) > 0 {
+			line = fmt.Sprintf("%-8s  %s %-*s  %s", n.at, n.symbol, nameWidth, n.name, strings.Join(n.details, " · "))
+		}
+		fmt.Fprintln(w, strings.TrimRight(prefix+connector+line, " "))
+
+		// the events of a step do not align with the names of the steps
+		writeTimelineNodes(w, n.children, prefix+next, 0)
+	}
+}
+
+func timelineNameWidth(nodes []*timelineNode) int {
+	var width int
+	for _, n := range nodes {
+		width = max(width, utf8.RuneCountInString(n.name))
+	}
+	return width
+}
+
+// timelineRequirement shows how the contract asks for a material
+func timelineRequirement(m *action.RunProgressMaterial) string {
+	switch m.Requirement {
+	case action.RunMaterialNotInContract:
+		return "not in contract"
+	case action.RunMaterialOneOfGroup:
+		return "one of " + m.Group
+	case action.RunMaterialRequired:
+		return "required"
+	default:
+		return "optional"
+	}
+}
+
+func timelineSymbol(status string) string {
+	switch status {
+	case timelineSucceeded:
+		return text.FgHiGreen.Sprint("✓")
+	case timelineFailed:
+		return text.FgHiRed.Sprint("✗")
+	case "canceled":
+		return text.FgYellow.Sprint("⊘")
+	default:
+		return text.FgYellow.Sprint("●")
+	}
+}
+
+// timelineStatus names how the attestation ended
+func timelineStatus(status string) string {
+	if status == timelineSucceeded {
+		return "stored"
+	}
+	return status
+}
+
+func timelineMessage(e *action.RunEvent) string {
+	msg := e.Message
+	if msg == "" {
+		return e.Status
+	}
+
+	msg = strings.Join(strings.Fields(msg), " ")
+	if utf8.RuneCountInString(msg) > timelineMaxDetail {
+		msg = string([]rune(msg)[:timelineMaxDetail]) + "…"
+	}
+	if e.Status == timelineFailed {
+		return text.FgHiRed.Sprint(msg)
+	}
+	return msg
+}
+
+func timelineTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Local().Format(time.TimeOnly)
+}

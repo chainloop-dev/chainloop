@@ -22,9 +22,15 @@ import (
 	"testing"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
+	"github.com/rs/zerolog"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type WorkflowRunDescribeTestSuite struct {
@@ -153,6 +159,97 @@ func TestPBPolicyEvaluationsRefToAction(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, pbPolicyEvaluationsRefToAction(tc.in))
+		})
+	}
+}
+
+// fakeRunViewServer serves View for one run, and GetProgress with the events, the progress,
+// or the error it is given
+type fakeRunViewServer struct {
+	pb.UnimplementedWorkflowRunServiceServer
+	status      pb.RunStatus
+	events      []*pb.WorkflowRunEvent
+	progress    *pb.WorkflowRunProgress
+	progressErr error
+}
+
+func (f *fakeRunViewServer) View(context.Context, *pb.WorkflowRunServiceViewRequest) (*pb.WorkflowRunServiceViewResponse, error) {
+	return &pb.WorkflowRunServiceViewResponse{Result: &pb.WorkflowRunServiceViewResponse_Result{
+		WorkflowRun: &pb.WorkflowRunItem{Id: testRunID, Status: f.status, CreatedAt: timestamppb.Now()},
+	}}, nil
+}
+
+func (f *fakeRunViewServer) GetProgress(context.Context, *pb.WorkflowRunServiceGetProgressRequest) (*pb.WorkflowRunServiceGetProgressResponse, error) {
+	if f.progressErr != nil {
+		return nil, f.progressErr
+	}
+
+	return &pb.WorkflowRunServiceGetProgressResponse{Events: f.events, Progress: f.progress}, nil
+}
+
+func TestWorkflowRunDescribeEvents(t *testing.T) {
+	sbomFailed := &pb.WorkflowRunEvent{
+		Id: "1", CreatedAt: timestamppb.Now(), Source: pb.WorkflowRunEvent_SOURCE_CLI, Type: pb.WorkflowRunEvent_TYPE_MATERIAL,
+		Key: testSBOMKey, Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: testInvalid,
+		Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: testSBOM, InContract: true}},
+	}
+	expired := &pb.WorkflowRunEvent{
+		Id: "2", CreatedAt: timestamppb.Now(), Source: pb.WorkflowRunEvent_SOURCE_CONTROL_PLANE, Type: pb.WorkflowRunEvent_TYPE_ATTESTATION,
+		Key: testAttKey, Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "expired",
+	}
+	progress := &pb.WorkflowRunProgress{
+		RequiredTotal: 2, RequiredProvided: 1,
+		Materials: []*pb.WorkflowRunProgress_Material{
+			{Name: testSBOM, MaterialType: testSBOMKind, Requirement: pb.WorkflowRunProgress_REQUIREMENT_REQUIRED,
+				Status: pb.WorkflowRunProgress_STATUS_FAILED, LastError: testInvalid, FailedAttempts: 1},
+			{Name: testCDX, Requirement: pb.WorkflowRunProgress_REQUIREMENT_ONE_OF_GROUP, Group: testSBOMs, Status: pb.WorkflowRunProgress_STATUS_PROVIDED, Value: "bom.json"},
+		},
+	}
+
+	testCases := []struct {
+		name         string
+		server       *fakeRunViewServer
+		wantEvents   int
+		wantProgress *RunProgress
+	}{
+		{
+			name:       "run in progress",
+			server:     &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, events: []*pb.WorkflowRunEvent{sbomFailed}, progress: progress},
+			wantEvents: 1,
+			wantProgress: &RunProgress{RequiredTotal: 2, RequiredProvided: 1, Materials: []*RunProgressMaterial{
+				{Name: testSBOM, Type: testSBOMKind, Requirement: RunMaterialRequired, Status: RunMaterialFailed, LastError: testInvalid, FailedAttempts: 1},
+				{Name: testCDX, Requirement: RunMaterialOneOfGroup, Group: testSBOMs, Status: RunMaterialProvided, Value: "bom.json"},
+			}},
+		},
+		{
+			name:       "expired run shows the timeline as history",
+			server:     &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_EXPIRED, events: []*pb.WorkflowRunEvent{sbomFailed, expired}},
+			wantEvents: 2,
+		},
+		{
+			name:   "run with no events, as from an older CLI",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED},
+		},
+		{
+			name:   "older control plane",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, progressErr: status.Error(codes.Unimplemented, "unknown method")},
+		},
+		{
+			name:   "other error",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, progressErr: status.Error(codes.Internal, "boom")},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := newBufConn(t, func(s *grpc.Server) { pb.RegisterWorkflowRunServiceServer(s, tc.server) })
+
+			got, err := NewWorkflowRunDescribe(&ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()}).
+				Run(context.Background(), &WorkflowRunDescribeOpts{RunID: testRunID})
+			require.NoError(t, err, "describe never fails because of the progress")
+
+			assert.Len(t, got.Events, tc.wantEvents)
+			assert.Equal(t, tc.wantProgress, got.Progress)
 		})
 	}
 }

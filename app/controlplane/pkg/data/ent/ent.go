@@ -34,6 +34,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontract"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrunevent"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -116,6 +117,7 @@ func checkColumn(t, c string) error {
 			workflowcontract.Table:        workflowcontract.ValidColumn,
 			workflowcontractversion.Table: workflowcontractversion.ValidColumn,
 			workflowrun.Table:             workflowrun.ValidColumn,
+			workflowrunevent.Table:        workflowrunevent.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

@@ -1,0 +1,26 @@
+{
+  "$id": "controlplane.v1.AttestationServiceRecordEventRequest.jsonschema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(workflow_run_id)$": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "event": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.jsonschema.json",
+      "description": "id, created_at, and source are set by the server and ignored here."
+    },
+    "workflowRunId": {
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event"
+  ],
+  "title": "Attestation Service Record Event Request",
+  "type": "object"
+}

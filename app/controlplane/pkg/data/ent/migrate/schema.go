@@ -996,6 +996,44 @@ var (
 			},
 		},
 	}
+	// WorkflowRunEventsColumns holds the columns for the "workflow_run_events" table.
+	WorkflowRunEventsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID, Unique: true},
+		{Name: "created_at", Type: field.TypeTime, Default: "CURRENT_TIMESTAMP"},
+		{Name: "source", Type: field.TypeEnum, Enums: []string{"cli", "control_plane"}},
+		{Name: "type", Type: field.TypeEnum, Enums: []string{"attestation", "material"}},
+		{Name: "key", Type: field.TypeString},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"started", "succeeded", "failed", "canceled"}},
+		{Name: "message", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "attributes", Type: field.TypeJSON, Nullable: true},
+		{Name: "workflow_run_id", Type: field.TypeUUID},
+	}
+	// WorkflowRunEventsTable holds the schema information for the "workflow_run_events" table.
+	WorkflowRunEventsTable = &schema.Table{
+		Name:       "workflow_run_events",
+		Columns:    WorkflowRunEventsColumns,
+		PrimaryKey: []*schema.Column{WorkflowRunEventsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "workflow_run_events_workflow_runs_events",
+				Columns:    []*schema.Column{WorkflowRunEventsColumns[8]},
+				RefColumns: []*schema.Column{WorkflowRunsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "workflowrunevent_workflow_run_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{WorkflowRunEventsColumns[8], WorkflowRunEventsColumns[1]},
+			},
+			{
+				Name:    "workflowrunevent_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{WorkflowRunEventsColumns[1]},
+			},
+		},
+	}
 	// ReferrerWorkflowsColumns holds the columns for the "referrer_workflows" table.
 	ReferrerWorkflowsColumns = []*schema.Column{
 		{Name: "referrer_id", Type: field.TypeUUID},
@@ -1070,6 +1108,7 @@ var (
 		WorkflowContractsTable,
 		WorkflowContractVersionsTable,
 		WorkflowRunsTable,
+		WorkflowRunEventsTable,
 		ReferrerWorkflowsTable,
 		WorkflowRunCasBackendsTable,
 	}
@@ -1114,6 +1153,7 @@ func init() {
 	WorkflowRunsTable.ForeignKeys[1].RefTable = ProjectVersionsTable
 	WorkflowRunsTable.ForeignKeys[2].RefTable = WorkflowsTable
 	WorkflowRunsTable.ForeignKeys[3].RefTable = WorkflowContractVersionsTable
+	WorkflowRunEventsTable.ForeignKeys[0].RefTable = WorkflowRunsTable
 	ReferrerWorkflowsTable.ForeignKeys[0].RefTable = ReferrersTable
 	ReferrerWorkflowsTable.ForeignKeys[1].RefTable = WorkflowsTable
 	WorkflowRunCasBackendsTable.ForeignKeys[0].RefTable = WorkflowRunsTable

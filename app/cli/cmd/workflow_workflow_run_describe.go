@@ -134,8 +134,15 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 	gt.AppendRow(table.Row{"Policy Status", wr.PolicyStatus})
 	gt.AppendRow(table.Row{"Runner Link", wr.RunURL})
 
+	if run.Progress != nil {
+		gt.Render()
+		renderRunTimeline(os.Stdout, run.Events, run.Progress, nil, time.Now())
+		return nil
+	}
+
 	if run.WorkflowRun.FinishedAt == nil {
 		gt.Render()
+		renderRunTimeline(os.Stdout, run.Events, nil, nil, time.Now())
 		logger.Info().Msg("the attestation crafting process is in progress, it has not been received yet")
 		return nil
 	}
@@ -143,6 +150,7 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 	att := run.Attestation
 	if att == nil {
 		gt.Render()
+		renderRunTimeline(os.Stdout, run.Events, nil, nil, time.Now())
 		logger.Warn().Msg("there was an issue retrieving the attestation")
 		return nil
 	}
@@ -175,8 +183,30 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 	gt.Render()
 
 	predicateV1Table(att)
+	// The timeline is history: the signed attestation above is the source of truth
+	renderRunTimeline(os.Stdout, run.Events, nil, att.PolicyEvaluationStatus, time.Now())
 	logger.Info().Msg("you can use the flag \"--output statement\" to see the full in-toto statement")
 	return nil
+}
+
+// runPolicyCountSummary returns for example "2 passed, 1 violated", or an empty string with no evaluations
+func runPolicyCountSummary(c *action.RunEventPolicyCount) string {
+	if c == nil || c.Evaluated == 0 {
+		return ""
+	}
+
+	parts := make([]string, 0, 3)
+	if c.Passed > 0 {
+		parts = append(parts, fmt.Sprintf("%d passed", c.Passed))
+	}
+	if c.Violated > 0 {
+		parts = append(parts, fmt.Sprintf("%d violated", c.Violated))
+	}
+	if c.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d skipped", c.Skipped))
+	}
+
+	return strings.Join(parts, ", ")
 }
 
 // appendPolicyStrategyRows adds the policy enforcement rows of a run.

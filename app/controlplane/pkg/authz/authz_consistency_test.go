@@ -61,6 +61,7 @@ var authzExemptProcedures = map[string]struct{}{
 	"/controlplane.v1.AttestationService/GetPolicyGroup":       {},
 	"/controlplane.v1.AttestationService/GetUploadCreds":       {},
 	"/controlplane.v1.AttestationService/Init":                 {},
+	"/controlplane.v1.AttestationService/RecordEvent":          {},
 	"/controlplane.v1.AttestationService/Store":                {},
 	"/controlplane.v1.AttestationStateService/Initialized":     {},
 	"/controlplane.v1.AttestationStateService/Read":            {},

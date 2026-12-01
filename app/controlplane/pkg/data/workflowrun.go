@@ -420,16 +420,31 @@ func (r *WorkflowRunRepo) MarkAsFinished(ctx context.Context, id uuid.UUID, stat
 	ctx, span := otelx.Start(ctx, workflowRunRepoTracer, "WorkflowRunRepo.MarkAsFinished")
 	defer span.End()
 
-	run, err := r.data.DB.WorkflowRun.Query().Where(workflowrun.ID(id)).WithWorkflow().First(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to find workflow run: %w", err)
+	// The status update and the closing event of the timeline are one change
+	return WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
+		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(id)).Select(workflowrun.FieldState, workflowrun.FieldAttestationDigest).ForUpdate().Only(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to find workflow run: %w", err)
+		}
+
+		if err = tx.WorkflowRun.UpdateOne(run).SetFinishedAt(time.Now()).SetState(status).SetReason(reason).ClearAttestationState().Exec(ctx); err != nil {
+			return fmt.Errorf("failed to mark workflow run as finished: %w", err)
+		}
+
+		// The store path saves the attestation digest before it finishes the run
+		return closeWorkflowRunTimeline(ctx, tx.Client(), id, status, reason, run.AttestationDigest)
+	})
+}
+
+// closeWorkflowRunTimeline records the event that closes the timeline of a run
+func closeWorkflowRunTimeline(ctx context.Context, client *ent.Client, runID uuid.UUID, status biz.WorkflowRunStatus, reason, digest string) error {
+	ev := biz.ClosingWorkflowRunEvent(runID, status, reason, digest)
+	if ev == nil {
+		return nil
 	}
 
-	if err = run.Update().SetFinishedAt(time.Now()).SetState(status).SetReason(reason).ClearAttestationState().Exec(ctx); err != nil {
-		return fmt.Errorf("failed to mark workflow run as finished: %w", err)
-	}
-
-	return nil
+	_, err := createWorkflowRunEvent(ctx, client, ev)
+	return err
 }
 
 // List the runs in an organization, optionally filtered out by workflow
@@ -563,7 +578,23 @@ func (r *WorkflowRunRepo) Expire(ctx context.Context, id uuid.UUID) error {
 	ctx, span := otelx.Start(ctx, workflowRunRepoTracer, "WorkflowRunRepo.Expire")
 	defer span.End()
 
-	return r.data.DB.WorkflowRun.UpdateOneID(id).SetState(biz.WorkflowRunExpired).ClearAttestationState().Exec(ctx)
+	return WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
+		run, err := tx.WorkflowRun.Query().Where(workflowrun.ID(id)).Select(workflowrun.FieldState).ForUpdate().Only(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to find workflow run: %w", err)
+		}
+
+		// A run that finished during the sweep keeps its status and its closing event, and the sweep skips it
+		if run.State != biz.WorkflowRunInitialized {
+			return biz.NewErrFailedPreconditionStr("the workflow run is not in progress")
+		}
+
+		if err := tx.WorkflowRun.UpdateOne(run).SetState(biz.WorkflowRunExpired).ClearAttestationState().Exec(ctx); err != nil {
+			return fmt.Errorf("failed to expire workflow run: %w", err)
+		}
+
+		return closeWorkflowRunTimeline(ctx, tx.Client(), id, biz.WorkflowRunExpired, "", "")
+	})
 }
 
 func entWrToBizWr(ctx context.Context, wr *ent.WorkflowRun) (*biz.WorkflowRun, error) {

@@ -362,8 +362,13 @@ type Attestations struct {
 	// also accept attestations signed with other methods, for example cosign keys
 	// or KMS. When unset, it defaults to true.
 	ForceVerification *bool `protobuf:"varint,5,opt,name=force_verification,json=forceVerification,proto3,oneof" json:"force_verification,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Age after which the progress events of the workflow runs are deleted. The
+	// runs and their attestations stay. When unset, the control plane defaults
+	// to 90 days.
+	// In YAML configuration, use seconds with an "s" suffix, for example "7776000s".
+	WorkflowRunEventsRetention *durationpb.Duration `protobuf:"bytes,6,opt,name=workflow_run_events_retention,json=workflowRunEventsRetention,proto3" json:"workflow_run_events_retention,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *Attestations) Reset() {
@@ -429,6 +434,13 @@ func (x *Attestations) GetForceVerification() bool {
 		return *x.ForceVerification
 	}
 	return false
+}
+
+func (x *Attestations) GetWorkflowRunEventsRetention() *durationpb.Duration {
+	if x != nil {
+		return x.WorkflowRunEventsRetention
+	}
+	return nil
 }
 
 type OperationAuthorizationProvider struct {
@@ -1945,13 +1957,14 @@ const file_controlplane_config_v1_conf_proto_rawDesc = "" +
 	"\breplicas\x18\x03 \x01(\x05R\breplicasB\x10\n" +
 	"\x0eauthenticationJ\x04\b\b\x10\tR\x15referrer_shared_index\"J\n" +
 	"\x14PluginsNetworkPolicy\x122\n" +
-	"\x15block_private_targets\x18\x01 \x01(\bR\x13blockPrivateTargets\"\xb2\x03\n" +
+	"\x15block_private_targets\x18\x01 \x01(\bR\x13blockPrivateTargets\"\x9a\x04\n" +
 	"\fAttestations\x12&\n" +
 	"\x0fskip_db_storage\x18\x01 \x01(\bR\rskipDbStorage\x12L\n" +
 	"#policy_evaluations_max_inline_bytes\x18\x02 \x01(\x03R\x1fpolicyEvaluationsMaxInlineBytes\x12h\n" +
 	"\x1eworkflow_run_expiration_window\x18\x03 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\x1bworkflowRunExpirationWindow\x12w\n" +
 	"&workflow_run_expiration_check_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\"workflowRunExpirationCheckInterval\x122\n" +
-	"\x12force_verification\x18\x05 \x01(\bH\x00R\x11forceVerification\x88\x01\x01B\x15\n" +
+	"\x12force_verification\x18\x05 \x01(\bH\x00R\x11forceVerification\x88\x01\x01\x12f\n" +
+	"\x1dworkflow_run_events_retention\x18\x06 \x01(\v2\x19.google.protobuf.DurationB\b\xbaH\x05\xaa\x01\x02*\x00R\x1aworkflowRunEventsRetentionB\x15\n" +
 	"\x13_force_verification\"v\n" +
 	"\x1eOperationAuthorizationProvider\x12\x1a\n" +
 	"\x03url\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x88\x01\x01R\x03url\x12\x18\n" +
@@ -2103,27 +2116,28 @@ var file_controlplane_config_v1_conf_proto_depIdxs = []int32{
 	1,  // 16: controlplane.config.v1.Bootstrap.plugins_network_policy:type_name -> controlplane.config.v1.PluginsNetworkPolicy
 	26, // 17: controlplane.config.v1.Attestations.workflow_run_expiration_window:type_name -> google.protobuf.Duration
 	26, // 18: controlplane.config.v1.Attestations.workflow_run_expiration_check_interval:type_name -> google.protobuf.Duration
-	17, // 19: controlplane.config.v1.Server.http:type_name -> controlplane.config.v1.Server.HTTP
-	19, // 20: controlplane.config.v1.Server.grpc:type_name -> controlplane.config.v1.Server.GRPC
-	17, // 21: controlplane.config.v1.Server.http_metrics:type_name -> controlplane.config.v1.Server.HTTP
-	20, // 22: controlplane.config.v1.Data.database:type_name -> controlplane.config.v1.Data.Database
-	27, // 23: controlplane.config.v1.Auth.allow_list:type_name -> controlplane.config.v1.AllowList
-	21, // 24: controlplane.config.v1.Auth.oidc:type_name -> controlplane.config.v1.Auth.OIDC
-	22, // 25: controlplane.config.v1.CA.file_ca:type_name -> controlplane.config.v1.CA.FileCA
-	23, // 26: controlplane.config.v1.CA.ejbca_ca:type_name -> controlplane.config.v1.CA.EJBCA
-	15, // 27: controlplane.config.v1.Bootstrap.Observability.sentry:type_name -> controlplane.config.v1.Bootstrap.Observability.Sentry
-	16, // 28: controlplane.config.v1.Bootstrap.Observability.tracing:type_name -> controlplane.config.v1.Bootstrap.Observability.Tracing
-	19, // 29: controlplane.config.v1.Bootstrap.CASServer.grpc:type_name -> controlplane.config.v1.Server.GRPC
-	26, // 30: controlplane.config.v1.Server.HTTP.timeout:type_name -> google.protobuf.Duration
-	18, // 31: controlplane.config.v1.Server.HTTP.tls_config:type_name -> controlplane.config.v1.Server.TLS
-	26, // 32: controlplane.config.v1.Server.GRPC.timeout:type_name -> google.protobuf.Duration
-	18, // 33: controlplane.config.v1.Server.GRPC.tls_config:type_name -> controlplane.config.v1.Server.TLS
-	26, // 34: controlplane.config.v1.Data.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
-	35, // [35:35] is the sub-list for method output_type
-	35, // [35:35] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	26, // 19: controlplane.config.v1.Attestations.workflow_run_events_retention:type_name -> google.protobuf.Duration
+	17, // 20: controlplane.config.v1.Server.http:type_name -> controlplane.config.v1.Server.HTTP
+	19, // 21: controlplane.config.v1.Server.grpc:type_name -> controlplane.config.v1.Server.GRPC
+	17, // 22: controlplane.config.v1.Server.http_metrics:type_name -> controlplane.config.v1.Server.HTTP
+	20, // 23: controlplane.config.v1.Data.database:type_name -> controlplane.config.v1.Data.Database
+	27, // 24: controlplane.config.v1.Auth.allow_list:type_name -> controlplane.config.v1.AllowList
+	21, // 25: controlplane.config.v1.Auth.oidc:type_name -> controlplane.config.v1.Auth.OIDC
+	22, // 26: controlplane.config.v1.CA.file_ca:type_name -> controlplane.config.v1.CA.FileCA
+	23, // 27: controlplane.config.v1.CA.ejbca_ca:type_name -> controlplane.config.v1.CA.EJBCA
+	15, // 28: controlplane.config.v1.Bootstrap.Observability.sentry:type_name -> controlplane.config.v1.Bootstrap.Observability.Sentry
+	16, // 29: controlplane.config.v1.Bootstrap.Observability.tracing:type_name -> controlplane.config.v1.Bootstrap.Observability.Tracing
+	19, // 30: controlplane.config.v1.Bootstrap.CASServer.grpc:type_name -> controlplane.config.v1.Server.GRPC
+	26, // 31: controlplane.config.v1.Server.HTTP.timeout:type_name -> google.protobuf.Duration
+	18, // 32: controlplane.config.v1.Server.HTTP.tls_config:type_name -> controlplane.config.v1.Server.TLS
+	26, // 33: controlplane.config.v1.Server.GRPC.timeout:type_name -> google.protobuf.Duration
+	18, // 34: controlplane.config.v1.Server.GRPC.tls_config:type_name -> controlplane.config.v1.Server.TLS
+	26, // 35: controlplane.config.v1.Data.Database.max_conn_idle_time:type_name -> google.protobuf.Duration
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_controlplane_config_v1_conf_proto_init() }
