@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -132,6 +133,12 @@ func workflowRunDescribeTableOutput(run *action.WorkflowRunItemFull) error {
 		gt.AppendRow(table.Row{"Failure Reason", wr.Reason})
 	}
 	gt.AppendRow(table.Row{"Policy Status", wr.PolicyStatus})
+	if cv := wr.ContractVersion; cv != nil && cv.ContractName != "" {
+		gt.AppendRow(contractRow(cv.ContractName, strconv.Itoa(cv.Revision)))
+	}
+	if wr.RunnerType != "" {
+		gt.AppendRow(table.Row{"Runner Type", wr.RunnerType})
+	}
 	gt.AppendRow(table.Row{"Runner Link", wr.RunURL})
 
 	if run.Progress != nil {

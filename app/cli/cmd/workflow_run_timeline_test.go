@@ -35,7 +35,7 @@ func TestRenderRunTimeline(t *testing.T) {
 		return &v
 	}
 	started := &action.RunEvent{CreatedAt: at(0), Source: timelineSourceCLI, Key: timelineKeyAttestation, Status: "started", Attestation: &action.RunEventAttestation{
-		ContractName: "build", ContractRevision: 3, RunnerType: "GITHUB_ACTION", Policies: &action.RunEventPolicyCount{Evaluated: 2, Passed: 2}}}
+		Policies: &action.RunEventPolicyCount{Evaluated: 2, Passed: 2}}}
 	material := func(d time.Duration, name, status, msg string, policies *action.RunEventPolicyCount) *action.RunEvent {
 		return &action.RunEvent{CreatedAt: at(d), Source: timelineSourceCLI, Key: "chainloop.material." + name, Status: status, Message: msg,
 			Material: &action.RunEventMaterial{Name: name, Policies: policies}}
@@ -71,7 +71,7 @@ func TestRenderRunTimeline(t *testing.T) {
 				},
 			},
 			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 2 required provided · attestation policies: 2 passed\n" +
-				"├─ 10:00:02  ✓ initialized                   contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized                   policies: 2 passed\n" +
 				"├─ 10:02:21  ✓ added evidence `sast-report`  optional · policies: 1 passed, 1 violated\n" +
 				"├─ 10:03:10  ✓ added evidence `sbom`         required · policies: 2 passed · 1 failed attempt\n" +
 				"│  ├─ 10:03:10  ✗ invalid CycloneDX document: missing bomFormat\n" +
@@ -94,7 +94,7 @@ func TestRenderRunTimeline(t *testing.T) {
 				},
 			},
 			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 1 required provided\n" +
-				"├─ 10:00:02  ✓ initialized            contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized            policies: 2 passed\n" +
 				"├─ 10:01:02  ✓ added evidence `sbom`  required · 1 failed attempt\n" +
 				"│  ├─ 10:01:02  ✓ succeeded\n" +
 				"│  └─ 10:02:02  ✗ material already exists in the attestation\n" +
@@ -117,7 +117,7 @@ func TestRenderRunTimeline(t *testing.T) {
 				},
 			},
 			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 1 required provided\n" +
-				"├─ 10:00:02  ✓ initialized            contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized            policies: 2 passed\n" +
 				"├─ 10:01:02  ✓ step `sast-scan`       took 2m3s\n" +
 				"│  ├─ 10:01:02  ● Semgrep, ruleset p/ci\n" +
 				"│  └─ 10:03:05  ✓ succeeded\n" +
@@ -135,7 +135,7 @@ func TestRenderRunTimeline(t *testing.T) {
 			},
 			stored: &action.PolicyEvaluationStatus{},
 			want: "Timeline · started 10:00:02 · finished 10:02:02 (2m0s) · stored\n" +
-				"├─ 10:00:02  ✓ initialized        contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized        policies: 2 passed\n" +
 				"├─ 10:01:02  ● step `approval`    waiting for approval\n" +
 				"└─ 10:02:02  ✓ pushed and stored\n",
 		},
@@ -149,7 +149,7 @@ func TestRenderRunTimeline(t *testing.T) {
 			},
 			stored: &action.PolicyEvaluationStatus{Total: 3, Passed: 3},
 			want: "Timeline · started 10:00:02 · finished 10:08:23 (8m21s) · stored\n" +
-				"├─ 10:00:02  ✓ initialized                            contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized                            policies: 2 passed\n" +
 				"├─ 10:07:33  ✓ added evidence `vulnerability-report`\n" +
 				"└─ 10:08:23  ✓ pushed and stored                      policies: 3 passed · sha256:4de7a1b2c3d4…\n",
 		},
@@ -162,7 +162,7 @@ func TestRenderRunTimeline(t *testing.T) {
 			},
 			stored: &action.PolicyEvaluationStatus{Total: 3, Passed: 2, Violated: 1, Blocked: true, HasGatedViolations: true},
 			want: "Timeline · started 10:00:02 · finished 10:01:02 (1m0s) · stored\n" +
-				"├─ 10:00:02  ✓ initialized        contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized        policies: 2 passed\n" +
 				"└─ 10:01:02  ✓ pushed and stored  policies: 2 passed, 1 violated · blocked by policy gates · sha256:4de7\n",
 		},
 		{
@@ -172,7 +172,7 @@ func TestRenderRunTimeline(t *testing.T) {
 				{CreatedAt: at(3600 * time.Second), Key: timelineKeyAttestation, Status: "failed", Message: "expired"},
 			},
 			want: "Timeline · started 10:00:02 · finished 11:00:02 (1h0m0s) · failed\n" +
-				"├─ 10:00:02  ✓ initialized  contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:00:02  ✓ initialized  policies: 2 passed\n" +
 				"└─ 11:00:02  ✗ failed       expired\n",
 		},
 	}
