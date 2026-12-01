@@ -101,35 +101,11 @@ func createWorkflowRunEvent(ctx context.Context, client *ent.Client, event *biz.
 	return ev, nil
 }
 
-func (r *WorkflowRunEventRepo) List(ctx context.Context, runID uuid.UUID, afterID *uuid.UUID) ([]*biz.WorkflowRunEvent, error) {
+func (r *WorkflowRunEventRepo) List(ctx context.Context, runID uuid.UUID) ([]*biz.WorkflowRunEvent, error) {
 	ctx, span := otelx.Start(ctx, workflowRunEventRepoTracer, "WorkflowRunEventRepo.List")
 	defer span.End()
 
 	q := r.data.DB.WorkflowRunEvent.Query().Where(workflowrunevent.WorkflowRunID(runID))
-
-	if afterID != nil {
-		// The reference event must belong to the same run
-		after, err := r.data.DB.WorkflowRunEvent.Query().
-			Where(workflowrunevent.ID(*afterID), workflowrunevent.WorkflowRunID(runID)).
-			Only(ctx)
-		if err != nil {
-			if ent.IsNotFound(err) {
-				return []*biz.WorkflowRunEvent{}, nil
-			}
-			return nil, fmt.Errorf("failed to find workflow run event: %w", err)
-		}
-
-		// Newer than the reference event, with the ID as a tie breaker of the same time
-		q = q.Where(func(s *sql.Selector) {
-			s.Where(sql.Or(
-				sql.GT(s.C(workflowrunevent.FieldCreatedAt), after.CreatedAt),
-				sql.And(
-					sql.EQ(s.C(workflowrunevent.FieldCreatedAt), after.CreatedAt),
-					sql.GT(s.C(workflowrunevent.FieldID), after.ID),
-				),
-			))
-		})
-	}
 
 	events, err := q.Order(ent.Asc(workflowrunevent.FieldCreatedAt), ent.Asc(workflowrunevent.FieldID)).All(ctx)
 	if err != nil {

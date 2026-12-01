@@ -1,0 +1,49 @@
+{
+  "$id": "controlplane.v1.WorkflowRunProgress.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The progress of a run in progress, ready to show",
+  "patternProperties": {
+    "^(attestationPolicies)$": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.schema.json",
+      "description": "Results of the attestation policies evaluated at init"
+    },
+    "^(requiredProvided)$": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "^(requiredTotal)$": {
+      "description": "Required materials, where a group of materials counts once",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    }
+  },
+  "properties": {
+    "attestation_policies": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.schema.json",
+      "description": "Results of the attestation policies evaluated at init"
+    },
+    "materials": {
+      "description": "One row for each expected material, in contract order, then the materials not in the contract",
+      "items": {
+        "$ref": "controlplane.v1.WorkflowRunProgress.Material.schema.json"
+      },
+      "type": "array"
+    },
+    "required_provided": {
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    },
+    "required_total": {
+      "description": "Required materials, where a group of materials counts once",
+      "maximum": 2147483647,
+      "minimum": -2147483648,
+      "type": "integer"
+    }
+  },
+  "title": "Workflow Run Progress",
+  "type": "object"
+}

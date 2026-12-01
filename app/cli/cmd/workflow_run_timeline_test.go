@@ -61,10 +61,10 @@ func TestRenderRunTimeline(t *testing.T) {
 				RequiredTotal: 2, RequiredProvided: 1,
 				AttestationPolicies: &action.RunEventPolicyCount{Evaluated: 2, Passed: 2},
 				Materials: []*action.RunProgressMaterial{
-					{Name: "sbom", InContract: true, Required: true, Provided: true},
-					{Name: "image", InContract: true, Required: true},
-					{Name: "sast-report", InContract: true, Provided: true},
-					{Name: "build-log", Provided: true},
+					{Name: "sbom", Requirement: action.RunMaterialRequired, Status: action.RunMaterialProvided},
+					{Name: "image", Requirement: action.RunMaterialRequired, Status: action.RunMaterialMissing},
+					{Name: "sast-report", Requirement: action.RunMaterialOptional, Status: action.RunMaterialProvided},
+					{Name: "build-log", Requirement: action.RunMaterialNotInContract, Status: action.RunMaterialProvided},
 				},
 			},
 			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 2 required provided · attestation policies: 2 passed\n" +
@@ -75,6 +75,26 @@ func TestRenderRunTimeline(t *testing.T) {
 				"│  └─ 10:04:05  ✓ succeeded\n" +
 				"├─ 10:05:30  ✓ added evidence `build-log`    not in contract\n" +
 				"├─           ○ missing evidence `image`      required\n" +
+				"└─           ● waiting for push\n",
+		},
+		{
+			name: "provided, then a rejected duplicate add",
+			events: []*action.RunEvent{
+				started,
+				material(60*time.Second, "sbom", "succeeded", "", nil),
+				material(120*time.Second, "sbom", "failed", "material already exists in the attestation", nil),
+			},
+			progress: &action.RunProgress{
+				RequiredTotal: 1, RequiredProvided: 1,
+				Materials: []*action.RunProgressMaterial{
+					{Name: "sbom", Requirement: action.RunMaterialRequired, Status: action.RunMaterialProvided, LastError: "material already exists in the attestation", FailedAttempts: 1},
+				},
+			},
+			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 1 required provided\n" +
+				"├─ 10:00:02  ✓ initialized            contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:01:02  ✓ added evidence `sbom`  required · 1 failed attempt\n" +
+				"│  ├─ 10:01:02  ✓ succeeded\n" +
+				"│  └─ 10:02:02  ✗ material already exists in the attestation\n" +
 				"└─           ● waiting for push\n",
 		},
 		{

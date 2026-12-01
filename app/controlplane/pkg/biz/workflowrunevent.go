@@ -116,6 +116,17 @@ type WorkflowRunEventAttestationAttributes struct {
 	AttestationDigest string `json:"attestation_digest,omitempty"`
 	// Results of the attestation policies evaluated at init
 	Policies *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
+	// Materials that the attestation expects, from the contract and its policy groups, as
+	// init resolves them. Set on the start event.
+	ExpectedMaterials []*WorkflowRunEventExpectedMaterial `json:"expected_materials,omitempty"`
+}
+
+type WorkflowRunEventExpectedMaterial struct {
+	Name         string `json:"name"`
+	MaterialType string `json:"material_type,omitempty"`
+	Optional     bool   `json:"optional,omitempty"`
+	// Set when the material is one of a group, of which one is required
+	Group string `json:"group,omitempty"`
 }
 
 type WorkflowRunEventMaterialAttributes struct {
@@ -140,9 +151,8 @@ type WorkflowRunEventRepo interface {
 	// Create stores the event. It locks the run and rejects the event when the run is not
 	// in progress or it already holds maxEvents events.
 	Create(ctx context.Context, event *WorkflowRunEvent, maxEvents int) (*WorkflowRunEvent, error)
-	// List returns the events of a run, oldest first. When afterID is set, it returns only
-	// the events recorded after that one. An afterID of another run returns no events.
-	List(ctx context.Context, runID uuid.UUID, afterID *uuid.UUID) ([]*WorkflowRunEvent, error)
+	// List returns the events of a run, oldest first
+	List(ctx context.Context, runID uuid.UUID) ([]*WorkflowRunEvent, error)
 	// DeleteOlderThan deletes up to limit events created before t, and returns how many it deleted.
 	DeleteOlderThan(ctx context.Context, t time.Time, limit int) (int, error)
 }
@@ -213,7 +223,7 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 }
 
 // List returns the events of a run, oldest first.
-func (uc *WorkflowRunEventUseCase) List(ctx context.Context, runID string, afterID string) ([]*WorkflowRunEvent, error) {
+func (uc *WorkflowRunEventUseCase) List(ctx context.Context, runID string) ([]*WorkflowRunEvent, error) {
 	ctx, span := otelx.Start(ctx, workflowRunEventTracer, "WorkflowRunEventUseCase.List")
 	defer span.End()
 
@@ -222,16 +232,7 @@ func (uc *WorkflowRunEventUseCase) List(ctx context.Context, runID string, after
 		return nil, NewErrInvalidUUID(err)
 	}
 
-	var afterUUID *uuid.UUID
-	if afterID != "" {
-		id, err := uuid.Parse(afterID)
-		if err != nil {
-			return nil, NewErrInvalidUUID(err)
-		}
-		afterUUID = &id
-	}
-
-	return uc.repo.List(ctx, runUUID, afterUUID)
+	return uc.repo.List(ctx, runUUID)
 }
 
 // DeleteOlderThan deletes the events created before t, in batches of batchSize.

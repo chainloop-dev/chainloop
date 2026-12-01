@@ -18,6 +18,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -100,7 +101,7 @@ func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.
 
 	if progress != nil {
 		for _, m := range progress.Materials {
-			if m.InContract && !reported[m.Name] {
+			if m.Requirement != action.RunMaterialNotInContract && !reported[m.Name] {
 				nodes = append(nodes, &timelineNode{
 					symbol: text.Faint.Sprint("○"), name: "missing evidence " + timelineQuote(m.Name),
 					details: []string{timelineRequirement(m)},
@@ -246,11 +247,23 @@ func timelineDigest(e *action.RunEvent) string {
 // its events below it.
 func timelineStep(key string, evs []*action.RunEvent, materials map[string]*action.RunProgressMaterial) *timelineNode {
 	last := evs[len(evs)-1]
+	// A failed add after a successful one leaves the material in the attestation, so the
+	// step shows the last successful add, and the failed attempts below it. The control
+	// plane applies the same rule to the progress (biz.BuildWorkflowRunProgress). The
+	// timeline needs its own copy because a finished run has no progress.
+	shown := last
+	for _, e := range slices.Backward(evs) {
+		if e.Status == timelineSucceeded {
+			shown = e
+			break
+		}
+	}
+
 	name := action.RunStepName(key)
-	node := &timelineNode{at: timelineTime(evs[0].CreatedAt), symbol: timelineSymbol(last.Status), name: timelineEvidenceAction(last, name)}
+	node := &timelineNode{at: timelineTime(evs[0].CreatedAt), symbol: timelineSymbol(shown.Status), name: timelineEvidenceAction(shown, name)}
 
 	// details in order: type, value, requirement, policies
-	m := last.Material
+	m := shown.Material
 	if m != nil && m.MaterialType != "" {
 		node.details = append(node.details, m.MaterialType)
 	}
@@ -338,12 +351,12 @@ func timelineNameWidth(nodes []*timelineNode) int {
 
 // timelineRequirement shows how the contract asks for a material
 func timelineRequirement(m *action.RunProgressMaterial) string {
-	switch {
-	case !m.InContract:
+	switch m.Requirement {
+	case action.RunMaterialNotInContract:
 		return "not in contract"
-	case m.Group != "":
+	case action.RunMaterialOneOfGroup:
 		return "one of " + m.Group
-	case m.Required:
+	case action.RunMaterialRequired:
 		return "required"
 	default:
 		return "optional"

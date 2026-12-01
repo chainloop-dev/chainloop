@@ -34,8 +34,8 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-// RecordEvent copies the checks of Store, and ListEvents copies the checks of View. No new
-// policy is involved, so every caller keeps the access it has to the run itself.
+// RecordEvent copies the checks of Store, and View returns the events with its own checks. No
+// new policy is involved, so every caller keeps the access it has to the run itself.
 type workflowRunEventRBACIntegrationSuite struct {
 	testhelpers.UseCasesEachTestSuite
 	org, otherOrg        *biz.Organization
@@ -190,7 +190,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 		apiCtx     func() context.Context
 		runID      func() string
 		wantRecord runEventOutcome
-		wantList   runEventOutcome
+		wantView   runEventOutcome
 	}{
 		{
 			name:       "org API token, accepted by Store",
@@ -198,7 +198,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			apiCtx:     func() context.Context { return s.apiCtxForToken(s.org, s.orgToken) },
 			runID:      func() string { return s.runA.ID.String() },
 			wantRecord: allowed,
-			wantList:   allowed,
+			wantView:   allowed,
 		},
 		{
 			name:       "project admin user, accepted by Store",
@@ -206,7 +206,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			apiCtx:     func() context.Context { return s.apiCtxForUser(s.org, authz.RoleProjectAdmin) },
 			runID:      func() string { return s.runA.ID.String() },
 			wantRecord: allowed,
-			wantList:   allowed,
+			wantView:   allowed,
 		},
 		{
 			name:       "token pinned to another workflow of the same project",
@@ -215,7 +215,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			runID:      func() string { return s.runA.ID.String() },
 			wantRecord: forbidden,
 			// as for View, which allows the project of the token
-			wantList: allowed,
+			wantView: allowed,
 		},
 		{
 			name:       "API token scoped to another project",
@@ -223,7 +223,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			apiCtx:     func() context.Context { return s.apiCtxForToken(s.org, s.projectBToken) },
 			runID:      func() string { return s.runA.ID.String() },
 			wantRecord: forbidden,
-			wantList:   forbidden,
+			wantView:   forbidden,
 		},
 		{
 			name:       "user who can only view the project",
@@ -231,7 +231,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			apiCtx:     func() context.Context { return s.apiCtxForUser(s.org, authz.RoleProjectViewer) },
 			runID:      func() string { return s.runA.ID.String() },
 			wantRecord: forbidden,
-			wantList:   allowed,
+			wantView:   allowed,
 		},
 		{
 			name:       "user with no access to the project",
@@ -239,7 +239,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			apiCtx:     func() context.Context { return s.apiCtxForUser(s.org, "") },
 			runID:      func() string { return s.runA.ID.String() },
 			wantRecord: forbidden,
-			wantList:   forbidden,
+			wantView:   forbidden,
 		},
 		{
 			name:       "org API token, run in another organization",
@@ -247,7 +247,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			apiCtx:     func() context.Context { return s.apiCtxForToken(s.org, s.orgToken) },
 			runID:      func() string { return s.runOtherOrg.ID.String() },
 			wantRecord: notFound,
-			wantList:   notFound,
+			wantView:   notFound,
 		},
 		{
 			name:       "project admin user, run in another organization",
@@ -255,7 +255,7 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 			apiCtx:     func() context.Context { return s.apiCtxForUser(s.org, authz.RoleProjectAdmin) },
 			runID:      func() string { return s.runOtherOrg.ID.String() },
 			wantRecord: notFound,
-			wantList:   notFound,
+			wantView:   notFound,
 		},
 	}
 
@@ -273,32 +273,44 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 				s.assertOutcome(tc.wantRecord, storeErr)
 			}
 
-			_, err = s.runSvc.ListEvents(tc.apiCtx(), &pb.WorkflowRunServiceListEventsRequest{WorkflowRunId: tc.runID()})
-			s.assertOutcome(tc.wantList, err)
-
 			_, viewErr := s.runSvc.View(tc.apiCtx(), &pb.WorkflowRunServiceViewRequest{Ref: &pb.WorkflowRunServiceViewRequest_Id{Id: tc.runID()}})
-			s.assertOutcome(tc.wantList, viewErr)
+			s.assertOutcome(tc.wantView, viewErr)
 		})
 	}
 }
 
-func (s *workflowRunEventRBACIntegrationSuite) TestRecordAndList() {
+func (s *workflowRunEventRBACIntegrationSuite) TestRecordAndView() {
 	ctx := s.attCtxForToken(s.org, s.orgToken)
 	runID := s.runA.ID.String()
 
 	_, err := s.attSvc.RecordEvent(ctx, materialEventRequest(runID))
 	s.Require().NoError(err)
 
-	resp, err := s.runSvc.ListEvents(s.apiCtxForToken(s.org, s.orgToken), &pb.WorkflowRunServiceListEventsRequest{WorkflowRunId: runID})
-	s.Require().NoError(err)
-	s.Require().Len(resp.GetEvents(), 1)
+	view := func() *pb.WorkflowRunServiceViewResponse_Result {
+		resp, err := s.runSvc.View(s.apiCtxForToken(s.org, s.orgToken), &pb.WorkflowRunServiceViewRequest{Ref: &pb.WorkflowRunServiceViewRequest_Id{Id: runID}})
+		s.Require().NoError(err)
+		return resp.GetResult()
+	}
 
-	got := resp.GetEvents()[0]
+	res := view()
+	s.Require().Len(res.GetEvents(), 1)
+
+	got := res.GetEvents()[0]
 	s.Equal(pb.WorkflowRunEvent_SOURCE_CLI, got.GetSource(), "the server sets the source")
 	s.NotEmpty(got.GetId())
 	s.NotNil(got.GetCreatedAt())
 	s.Equal(sbomMaterial, got.GetMaterial().GetName())
 	s.Equal("sbom.json", got.GetMaterial().GetValue())
+
+	// a run in progress has its progress, built from the events
+	s.Require().NotNil(res.GetProgress())
+	var provided bool
+	for _, m := range res.GetProgress().GetMaterials() {
+		if m.GetName() == sbomMaterial {
+			provided = m.GetStatus() == pb.WorkflowRunProgress_STATUS_PROVIDED
+		}
+	}
+	s.True(provided, "the added material shows as provided")
 
 	// a store closes the timeline, and the run accepts no more events
 	s.Require().NoError(s.WorkflowRun.MarkAsFinished(context.Background(), runID, biz.WorkflowRunSuccess, ""))
@@ -306,13 +318,13 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordAndList() {
 	s.Require().Error(err)
 	s.Contains(err.Error(), "not in progress")
 
-	resp, err = s.runSvc.ListEvents(s.apiCtxForToken(s.org, s.orgToken), &pb.WorkflowRunServiceListEventsRequest{
-		WorkflowRunId: runID, AfterEventId: got.GetId(),
-	})
-	s.Require().NoError(err)
-	s.Require().Len(resp.GetEvents(), 1)
-	s.Equal(pb.WorkflowRunEvent_SOURCE_CONTROL_PLANE, resp.GetEvents()[0].GetSource())
-	s.Equal(pb.WorkflowRunEvent_STATUS_SUCCEEDED, resp.GetEvents()[0].GetStatus())
+	// a finished run keeps its timeline, and has no progress
+	res = view()
+	s.Nil(res.GetProgress())
+	s.Require().Len(res.GetEvents(), 2)
+	closing := res.GetEvents()[1]
+	s.Equal(pb.WorkflowRunEvent_SOURCE_CONTROL_PLANE, closing.GetSource())
+	s.Equal(pb.WorkflowRunEvent_STATUS_SUCCEEDED, closing.GetStatus())
 }
 
 func (s *workflowRunEventRBACIntegrationSuite) TestRecordEventValidation() {

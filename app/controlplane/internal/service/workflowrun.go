@@ -429,6 +429,22 @@ func (s *WorkflowRunService) View(ctx context.Context, req *pb.WorkflowRunServic
 		Verification: verificationResult,
 	}
 
+	// The timeline is reported data. A failure to read it does not fail the view.
+	events, err := s.runEventUseCase.List(ctx, run.ID.String())
+	if err != nil {
+		s.log.Warnw("msg", "failed to list the events of the run", "run", run.ID.String(), "error", err)
+	} else {
+		res.Events = make([]*pb.WorkflowRunEvent, 0, len(events))
+		for _, e := range events {
+			res.Events = append(res.Events, bizWorkflowRunEventToPb(e))
+		}
+
+		// A finished run shows its signed attestation instead
+		if run.State == string(biz.WorkflowRunInitialized) {
+			res.Progress = bizWorkflowRunProgressToPb(biz.BuildWorkflowRunProgress(contractAndVersion.Version.Schema, events))
+		}
+	}
+
 	return &pb.WorkflowRunServiceViewResponse{Result: res}, nil
 }
 
@@ -604,36 +620,6 @@ func (s *WorkflowRunService) validateAndGetProjectID(ctx context.Context, orgID,
 	return project.ID, nil
 }
 
-// ListEvents returns the progress events of a run, oldest first. It applies the same checks as View.
-func (s *WorkflowRunService) ListEvents(ctx context.Context, req *pb.WorkflowRunServiceListEventsRequest) (*pb.WorkflowRunServiceListEventsResponse, error) {
-	currentOrg, err := requireCurrentOrg(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	run, err := s.wrUseCase.GetByIDInOrg(ctx, currentOrg.ID, req.GetWorkflowRunId())
-	if err != nil {
-		return nil, handleUseCaseErr(ctx, err, s.log)
-	}
-
-	// Enforce project-scoped RBAC on the workflow run
-	if err = s.authorizeResource(ctx, authz.PolicyWorkflowRunRead, authz.ResourceTypeProject, run.Workflow.ProjectID); err != nil {
-		return nil, err
-	}
-
-	events, err := s.runEventUseCase.List(ctx, run.ID.String(), req.GetAfterEventId())
-	if err != nil {
-		return nil, handleUseCaseErr(ctx, err, s.log)
-	}
-
-	result := make([]*pb.WorkflowRunEvent, 0, len(events))
-	for _, e := range events {
-		result = append(result, bizWorkflowRunEventToPb(e))
-	}
-
-	return &pb.WorkflowRunServiceListEventsResponse{Events: result}, nil
-}
-
 var (
 	pbToBizRunEventType = map[pb.WorkflowRunEvent_Type]biz.WorkflowRunEventType{
 		pb.WorkflowRunEvent_TYPE_ATTESTATION: biz.WorkflowRunEventTypeAttestation,
@@ -693,6 +679,7 @@ func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, er
 			CLIVersion:        a.GetCliVersion(),
 			AttestationDigest: a.GetAttestationDigest(),
 			Policies:          pbPolicyCountsToBiz(a.GetPolicies()),
+			ExpectedMaterials: pbExpectedMaterialsToBiz(a.GetExpectedMaterials()),
 		}}
 	case *pb.WorkflowRunEvent_Material:
 		m := attrs.Material
@@ -765,6 +752,7 @@ func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
 			CliVersion:        a.CLIVersion,
 			AttestationDigest: a.AttestationDigest,
 			Policies:          bizPolicyCountsToPb(a.Policies),
+			ExpectedMaterials: bizExpectedMaterialsToPb(a.ExpectedMaterials),
 		}}
 	case attrs.Material != nil:
 		m := attrs.Material
@@ -777,6 +765,73 @@ func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
 			AddedByCollector: m.AddedByCollector,
 			Policies:         bizPolicyCountsToPb(m.Policies),
 		}}
+	}
+
+	return out
+}
+
+func pbExpectedMaterialsToBiz(in []*pb.WorkflowRunEvent_ExpectedMaterial) []*biz.WorkflowRunEventExpectedMaterial {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make([]*biz.WorkflowRunEventExpectedMaterial, 0, len(in))
+	for _, m := range in {
+		out = append(out, &biz.WorkflowRunEventExpectedMaterial{
+			Name: m.GetName(), MaterialType: m.GetMaterialType(), Optional: m.GetOptional(), Group: m.GetGroup(),
+		})
+	}
+
+	return out
+}
+
+func bizExpectedMaterialsToPb(in []*biz.WorkflowRunEventExpectedMaterial) []*pb.WorkflowRunEvent_ExpectedMaterial {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make([]*pb.WorkflowRunEvent_ExpectedMaterial, 0, len(in))
+	for _, m := range in {
+		out = append(out, &pb.WorkflowRunEvent_ExpectedMaterial{
+			Name: m.Name, MaterialType: m.MaterialType, Optional: m.Optional, Group: m.Group,
+		})
+	}
+
+	return out
+}
+
+var (
+	bizToPbRunMaterialRequirement = map[biz.WorkflowRunMaterialRequirement]pb.WorkflowRunProgress_Requirement{
+		biz.WorkflowRunMaterialRequired:      pb.WorkflowRunProgress_REQUIREMENT_REQUIRED,
+		biz.WorkflowRunMaterialOptional:      pb.WorkflowRunProgress_REQUIREMENT_OPTIONAL,
+		biz.WorkflowRunMaterialOneOfGroup:    pb.WorkflowRunProgress_REQUIREMENT_ONE_OF_GROUP,
+		biz.WorkflowRunMaterialNotInContract: pb.WorkflowRunProgress_REQUIREMENT_NOT_IN_CONTRACT,
+	}
+	bizToPbRunMaterialStatus = map[biz.WorkflowRunMaterialStatus]pb.WorkflowRunProgress_Status{
+		biz.WorkflowRunMaterialMissing:  pb.WorkflowRunProgress_STATUS_MISSING,
+		biz.WorkflowRunMaterialProvided: pb.WorkflowRunProgress_STATUS_PROVIDED,
+		biz.WorkflowRunMaterialFailed:   pb.WorkflowRunProgress_STATUS_FAILED,
+	}
+)
+
+func bizWorkflowRunProgressToPb(in *biz.WorkflowRunProgress) *pb.WorkflowRunProgress {
+	if in == nil {
+		return nil
+	}
+
+	out := &pb.WorkflowRunProgress{
+		RequiredTotal:       in.RequiredTotal,
+		RequiredProvided:    in.RequiredProvided,
+		AttestationPolicies: bizPolicyCountsToPb(in.AttestationPolicies),
+		Materials:           make([]*pb.WorkflowRunProgress_Material, 0, len(in.Materials)),
+	}
+	for _, m := range in.Materials {
+		out.Materials = append(out.Materials, &pb.WorkflowRunProgress_Material{
+			Name: m.Name, MaterialType: m.MaterialType,
+			Requirement: bizToPbRunMaterialRequirement[m.Requirement], Group: m.Group,
+			Status: bizToPbRunMaterialStatus[m.Status], Value: m.Value, Policies: bizPolicyCountsToPb(m.Policies),
+			LastError: m.LastError, FailedAttempts: m.FailedAttempts,
+		})
 	}
 
 	return out

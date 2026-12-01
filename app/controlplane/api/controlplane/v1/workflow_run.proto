@@ -46,9 +46,9 @@ service AttestationService {
 // Administrative service for the operator
 service WorkflowRunService {
   rpc List(WorkflowRunServiceListRequest) returns (WorkflowRunServiceListResponse);
+  // View returns the run, its attestation, its timeline of events, and, while the run
+  // is in progress, its progress
   rpc View(WorkflowRunServiceViewRequest) returns (WorkflowRunServiceViewResponse);
-  // Events of a run, oldest first. Optional after_event_id returns only newer events.
-  rpc ListEvents(WorkflowRunServiceListEventsRequest) returns (WorkflowRunServiceListEventsResponse);
 }
 
 message FindOrCreateWorkflowRequest {
@@ -217,19 +217,6 @@ message AttestationServiceRecordEventRequest {
 
 message AttestationServiceRecordEventResponse {}
 
-message WorkflowRunServiceListEventsRequest {
-  string workflow_run_id = 1 [(buf.validate.field).string.uuid = true];
-  // Optional. Return only the events recorded after this one.
-  string after_event_id = 2 [(buf.validate.field) = {
-    ignore: IGNORE_IF_ZERO_VALUE
-    string: {uuid: true}
-  }];
-}
-
-message WorkflowRunServiceListEventsResponse {
-  repeated WorkflowRunEvent events = 1;
-}
-
 // A progress event of a workflow run. Unsigned and informational only.
 // It is never part of the attestation.
 message WorkflowRunEvent {
@@ -290,6 +277,17 @@ message WorkflowRunEvent {
     string attestation_digest = 6 [(buf.validate.field).string.max_len = 256];
     // results of the attestation policies evaluated at init
     PolicyCounts policies = 7;
+    // the materials that the attestation expects, from the contract and its policy groups,
+    // as init resolves them. Set on the start event.
+    repeated ExpectedMaterial expected_materials = 8 [(buf.validate.field).repeated.max_items = 1000];
+  }
+
+  message ExpectedMaterial {
+    string name = 1 [(buf.validate.field).string.max_len = 256];
+    string material_type = 2 [(buf.validate.field).string.max_len = 256];
+    bool optional = 3;
+    // set when the material is one of a group, of which one is required
+    string group = 4 [(buf.validate.field).string.max_len = 256];
   }
 
   message MaterialAttributes {
@@ -392,6 +390,50 @@ message WorkflowRunServiceViewRequest {
   bool verify = 3;
 }
 
+// The progress of a run in progress, ready to show
+message WorkflowRunProgress {
+  // One row for each expected material, in contract order, then the materials not in the contract
+  repeated Material materials = 1;
+  // Required materials, where a group of materials counts once
+  int32 required_total = 2;
+  int32 required_provided = 3;
+  // Results of the attestation policies evaluated at init
+  WorkflowRunEvent.PolicyCounts attestation_policies = 4;
+
+  message Material {
+    string name = 1;
+    string material_type = 2;
+    Requirement requirement = 3;
+    // Set when the requirement is ONE_OF_GROUP
+    string group = 4;
+    Status status = 5;
+    // Value and policy results of the last successful add
+    string value = 6;
+    WorkflowRunEvent.PolicyCounts policies = 7;
+    // Error of the last failed add, also after a successful one
+    string last_error = 8;
+    int32 failed_attempts = 9;
+  }
+
+  enum Requirement {
+    REQUIREMENT_UNSPECIFIED = 0;
+    REQUIREMENT_REQUIRED = 1;
+    REQUIREMENT_OPTIONAL = 2;
+    REQUIREMENT_ONE_OF_GROUP = 3;
+    REQUIREMENT_NOT_IN_CONTRACT = 4;
+  }
+
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    // No add of the material yet
+    STATUS_MISSING = 1;
+    // An add of the material succeeded
+    STATUS_PROVIDED = 2;
+    // Never provided, and the last add failed
+    STATUS_FAILED = 3;
+  }
+}
+
 message WorkflowRunServiceViewResponse {
   Result result = 1;
 
@@ -401,6 +443,11 @@ message WorkflowRunServiceViewResponse {
     AttestationItem attestation = 2;
     // It will be nil if the verification is not possible (old or non-keyless attestations)
     VerificationResult verification = 3;
+    // Progress of a run in progress, built by the control plane from its events.
+    // Not set for a finished run: the signed attestation is the source then.
+    WorkflowRunProgress progress = 6;
+    // Timeline of the run, oldest first. Reported data, never part of the attestation.
+    repeated WorkflowRunEvent events = 7;
   }
 
   message VerificationResult {

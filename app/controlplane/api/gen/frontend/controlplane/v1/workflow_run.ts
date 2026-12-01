@@ -233,16 +233,6 @@ export interface AttestationServiceRecordEventRequest {
 export interface AttestationServiceRecordEventResponse {
 }
 
-export interface WorkflowRunServiceListEventsRequest {
-  workflowRunId: string;
-  /** Optional. Return only the events recorded after this one. */
-  afterEventId: string;
-}
-
-export interface WorkflowRunServiceListEventsResponse {
-  events: WorkflowRunEvent[];
-}
-
 /**
  * A progress event of a workflow run. Unsigned and informational only.
  * It is never part of the attestation.
@@ -399,6 +389,19 @@ export interface WorkflowRunEvent_AttestationAttributes {
   attestationDigest: string;
   /** results of the attestation policies evaluated at init */
   policies?: WorkflowRunEvent_PolicyCounts;
+  /**
+   * the materials that the attestation expects, from the contract and its policy groups,
+   * as init resolves them. Set on the start event.
+   */
+  expectedMaterials: WorkflowRunEvent_ExpectedMaterial[];
+}
+
+export interface WorkflowRunEvent_ExpectedMaterial {
+  name: string;
+  materialType: string;
+  optional: boolean;
+  /** set when the material is one of a group, of which one is required */
+  group: string;
 }
 
 export interface WorkflowRunEvent_MaterialAttributes {
@@ -477,6 +480,131 @@ export interface WorkflowRunServiceViewRequest {
   verify: boolean;
 }
 
+/** The progress of a run in progress, ready to show */
+export interface WorkflowRunProgress {
+  /** One row for each expected material, in contract order, then the materials not in the contract */
+  materials: WorkflowRunProgress_Material[];
+  /** Required materials, where a group of materials counts once */
+  requiredTotal: number;
+  requiredProvided: number;
+  /** Results of the attestation policies evaluated at init */
+  attestationPolicies?: WorkflowRunEvent_PolicyCounts;
+}
+
+export enum WorkflowRunProgress_Requirement {
+  REQUIREMENT_UNSPECIFIED = 0,
+  REQUIREMENT_REQUIRED = 1,
+  REQUIREMENT_OPTIONAL = 2,
+  REQUIREMENT_ONE_OF_GROUP = 3,
+  REQUIREMENT_NOT_IN_CONTRACT = 4,
+  UNRECOGNIZED = -1,
+}
+
+export function workflowRunProgress_RequirementFromJSON(object: any): WorkflowRunProgress_Requirement {
+  switch (object) {
+    case 0:
+    case "REQUIREMENT_UNSPECIFIED":
+      return WorkflowRunProgress_Requirement.REQUIREMENT_UNSPECIFIED;
+    case 1:
+    case "REQUIREMENT_REQUIRED":
+      return WorkflowRunProgress_Requirement.REQUIREMENT_REQUIRED;
+    case 2:
+    case "REQUIREMENT_OPTIONAL":
+      return WorkflowRunProgress_Requirement.REQUIREMENT_OPTIONAL;
+    case 3:
+    case "REQUIREMENT_ONE_OF_GROUP":
+      return WorkflowRunProgress_Requirement.REQUIREMENT_ONE_OF_GROUP;
+    case 4:
+    case "REQUIREMENT_NOT_IN_CONTRACT":
+      return WorkflowRunProgress_Requirement.REQUIREMENT_NOT_IN_CONTRACT;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return WorkflowRunProgress_Requirement.UNRECOGNIZED;
+  }
+}
+
+export function workflowRunProgress_RequirementToJSON(object: WorkflowRunProgress_Requirement): string {
+  switch (object) {
+    case WorkflowRunProgress_Requirement.REQUIREMENT_UNSPECIFIED:
+      return "REQUIREMENT_UNSPECIFIED";
+    case WorkflowRunProgress_Requirement.REQUIREMENT_REQUIRED:
+      return "REQUIREMENT_REQUIRED";
+    case WorkflowRunProgress_Requirement.REQUIREMENT_OPTIONAL:
+      return "REQUIREMENT_OPTIONAL";
+    case WorkflowRunProgress_Requirement.REQUIREMENT_ONE_OF_GROUP:
+      return "REQUIREMENT_ONE_OF_GROUP";
+    case WorkflowRunProgress_Requirement.REQUIREMENT_NOT_IN_CONTRACT:
+      return "REQUIREMENT_NOT_IN_CONTRACT";
+    case WorkflowRunProgress_Requirement.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
+export enum WorkflowRunProgress_Status {
+  STATUS_UNSPECIFIED = 0,
+  /** STATUS_MISSING - No add of the material yet */
+  STATUS_MISSING = 1,
+  /** STATUS_PROVIDED - An add of the material succeeded */
+  STATUS_PROVIDED = 2,
+  /** STATUS_FAILED - Never provided, and the last add failed */
+  STATUS_FAILED = 3,
+  UNRECOGNIZED = -1,
+}
+
+export function workflowRunProgress_StatusFromJSON(object: any): WorkflowRunProgress_Status {
+  switch (object) {
+    case 0:
+    case "STATUS_UNSPECIFIED":
+      return WorkflowRunProgress_Status.STATUS_UNSPECIFIED;
+    case 1:
+    case "STATUS_MISSING":
+      return WorkflowRunProgress_Status.STATUS_MISSING;
+    case 2:
+    case "STATUS_PROVIDED":
+      return WorkflowRunProgress_Status.STATUS_PROVIDED;
+    case 3:
+    case "STATUS_FAILED":
+      return WorkflowRunProgress_Status.STATUS_FAILED;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return WorkflowRunProgress_Status.UNRECOGNIZED;
+  }
+}
+
+export function workflowRunProgress_StatusToJSON(object: WorkflowRunProgress_Status): string {
+  switch (object) {
+    case WorkflowRunProgress_Status.STATUS_UNSPECIFIED:
+      return "STATUS_UNSPECIFIED";
+    case WorkflowRunProgress_Status.STATUS_MISSING:
+      return "STATUS_MISSING";
+    case WorkflowRunProgress_Status.STATUS_PROVIDED:
+      return "STATUS_PROVIDED";
+    case WorkflowRunProgress_Status.STATUS_FAILED:
+      return "STATUS_FAILED";
+    case WorkflowRunProgress_Status.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
+export interface WorkflowRunProgress_Material {
+  name: string;
+  materialType: string;
+  requirement: WorkflowRunProgress_Requirement;
+  /** Set when the requirement is ONE_OF_GROUP */
+  group: string;
+  status: WorkflowRunProgress_Status;
+  /** Value and policy results of the last successful add */
+  value: string;
+  policies?: WorkflowRunEvent_PolicyCounts;
+  /** Error of the last failed add, also after a successful one */
+  lastError: string;
+  failedAttempts: number;
+}
+
 export interface WorkflowRunServiceViewResponse {
   result?: WorkflowRunServiceViewResponse_Result;
 }
@@ -487,6 +615,13 @@ export interface WorkflowRunServiceViewResponse_Result {
   attestation?: AttestationItem;
   /** It will be nil if the verification is not possible (old or non-keyless attestations) */
   verification?: WorkflowRunServiceViewResponse_VerificationResult;
+  /**
+   * Progress of a run in progress, built by the control plane from its events.
+   * Not set for a finished run: the signed attestation is the source then.
+   */
+  progress?: WorkflowRunProgress;
+  /** Timeline of the run, oldest first. Reported data, never part of the attestation. */
+  events: WorkflowRunEvent[];
 }
 
 export interface WorkflowRunServiceViewResponse_VerificationResult {
@@ -2286,145 +2421,6 @@ export const AttestationServiceRecordEventResponse = {
   },
 };
 
-function createBaseWorkflowRunServiceListEventsRequest(): WorkflowRunServiceListEventsRequest {
-  return { workflowRunId: "", afterEventId: "" };
-}
-
-export const WorkflowRunServiceListEventsRequest = {
-  encode(message: WorkflowRunServiceListEventsRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
-    if (message.workflowRunId !== "") {
-      writer.uint32(10).string(message.workflowRunId);
-    }
-    if (message.afterEventId !== "") {
-      writer.uint32(18).string(message.afterEventId);
-    }
-    return writer;
-  },
-
-  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunServiceListEventsRequest {
-    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
-    let end = length === undefined ? reader.len : reader.pos + length;
-    const message = createBaseWorkflowRunServiceListEventsRequest();
-    while (reader.pos < end) {
-      const tag = reader.uint32();
-      switch (tag >>> 3) {
-        case 1:
-          if (tag !== 10) {
-            break;
-          }
-
-          message.workflowRunId = reader.string();
-          continue;
-        case 2:
-          if (tag !== 18) {
-            break;
-          }
-
-          message.afterEventId = reader.string();
-          continue;
-      }
-      if ((tag & 7) === 4 || tag === 0) {
-        break;
-      }
-      reader.skipType(tag & 7);
-    }
-    return message;
-  },
-
-  fromJSON(object: any): WorkflowRunServiceListEventsRequest {
-    return {
-      workflowRunId: isSet(object.workflowRunId) ? String(object.workflowRunId) : "",
-      afterEventId: isSet(object.afterEventId) ? String(object.afterEventId) : "",
-    };
-  },
-
-  toJSON(message: WorkflowRunServiceListEventsRequest): unknown {
-    const obj: any = {};
-    message.workflowRunId !== undefined && (obj.workflowRunId = message.workflowRunId);
-    message.afterEventId !== undefined && (obj.afterEventId = message.afterEventId);
-    return obj;
-  },
-
-  create<I extends Exact<DeepPartial<WorkflowRunServiceListEventsRequest>, I>>(
-    base?: I,
-  ): WorkflowRunServiceListEventsRequest {
-    return WorkflowRunServiceListEventsRequest.fromPartial(base ?? {});
-  },
-
-  fromPartial<I extends Exact<DeepPartial<WorkflowRunServiceListEventsRequest>, I>>(
-    object: I,
-  ): WorkflowRunServiceListEventsRequest {
-    const message = createBaseWorkflowRunServiceListEventsRequest();
-    message.workflowRunId = object.workflowRunId ?? "";
-    message.afterEventId = object.afterEventId ?? "";
-    return message;
-  },
-};
-
-function createBaseWorkflowRunServiceListEventsResponse(): WorkflowRunServiceListEventsResponse {
-  return { events: [] };
-}
-
-export const WorkflowRunServiceListEventsResponse = {
-  encode(message: WorkflowRunServiceListEventsResponse, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
-    for (const v of message.events) {
-      WorkflowRunEvent.encode(v!, writer.uint32(10).fork()).ldelim();
-    }
-    return writer;
-  },
-
-  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunServiceListEventsResponse {
-    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
-    let end = length === undefined ? reader.len : reader.pos + length;
-    const message = createBaseWorkflowRunServiceListEventsResponse();
-    while (reader.pos < end) {
-      const tag = reader.uint32();
-      switch (tag >>> 3) {
-        case 1:
-          if (tag !== 10) {
-            break;
-          }
-
-          message.events.push(WorkflowRunEvent.decode(reader, reader.uint32()));
-          continue;
-      }
-      if ((tag & 7) === 4 || tag === 0) {
-        break;
-      }
-      reader.skipType(tag & 7);
-    }
-    return message;
-  },
-
-  fromJSON(object: any): WorkflowRunServiceListEventsResponse {
-    return { events: Array.isArray(object?.events) ? object.events.map((e: any) => WorkflowRunEvent.fromJSON(e)) : [] };
-  },
-
-  toJSON(message: WorkflowRunServiceListEventsResponse): unknown {
-    const obj: any = {};
-    if (message.events) {
-      obj.events = message.events.map((e) => e ? WorkflowRunEvent.toJSON(e) : undefined);
-    } else {
-      obj.events = [];
-    }
-    return obj;
-  },
-
-  create<I extends Exact<DeepPartial<WorkflowRunServiceListEventsResponse>, I>>(
-    base?: I,
-  ): WorkflowRunServiceListEventsResponse {
-    return WorkflowRunServiceListEventsResponse.fromPartial(base ?? {});
-  },
-
-  fromPartial<I extends Exact<DeepPartial<WorkflowRunServiceListEventsResponse>, I>>(
-    object: I,
-  ): WorkflowRunServiceListEventsResponse {
-    const message = createBaseWorkflowRunServiceListEventsResponse();
-    message.events = object.events?.map((e) => WorkflowRunEvent.fromPartial(e)) || [];
-    return message;
-  },
-};
-
 function createBaseWorkflowRunEvent(): WorkflowRunEvent {
   return {
     id: "",
@@ -2615,6 +2611,7 @@ function createBaseWorkflowRunEvent_AttestationAttributes(): WorkflowRunEvent_At
     cliVersion: "",
     attestationDigest: "",
     policies: undefined,
+    expectedMaterials: [],
   };
 }
 
@@ -2640,6 +2637,9 @@ export const WorkflowRunEvent_AttestationAttributes = {
     }
     if (message.policies !== undefined) {
       WorkflowRunEvent_PolicyCounts.encode(message.policies, writer.uint32(58).fork()).ldelim();
+    }
+    for (const v of message.expectedMaterials) {
+      WorkflowRunEvent_ExpectedMaterial.encode(v!, writer.uint32(66).fork()).ldelim();
     }
     return writer;
   },
@@ -2700,6 +2700,13 @@ export const WorkflowRunEvent_AttestationAttributes = {
 
           message.policies = WorkflowRunEvent_PolicyCounts.decode(reader, reader.uint32());
           continue;
+        case 8:
+          if (tag !== 66) {
+            break;
+          }
+
+          message.expectedMaterials.push(WorkflowRunEvent_ExpectedMaterial.decode(reader, reader.uint32()));
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -2718,6 +2725,9 @@ export const WorkflowRunEvent_AttestationAttributes = {
       cliVersion: isSet(object.cliVersion) ? String(object.cliVersion) : "",
       attestationDigest: isSet(object.attestationDigest) ? String(object.attestationDigest) : "",
       policies: isSet(object.policies) ? WorkflowRunEvent_PolicyCounts.fromJSON(object.policies) : undefined,
+      expectedMaterials: Array.isArray(object?.expectedMaterials)
+        ? object.expectedMaterials.map((e: any) => WorkflowRunEvent_ExpectedMaterial.fromJSON(e))
+        : [],
     };
   },
 
@@ -2731,6 +2741,13 @@ export const WorkflowRunEvent_AttestationAttributes = {
     message.attestationDigest !== undefined && (obj.attestationDigest = message.attestationDigest);
     message.policies !== undefined &&
       (obj.policies = message.policies ? WorkflowRunEvent_PolicyCounts.toJSON(message.policies) : undefined);
+    if (message.expectedMaterials) {
+      obj.expectedMaterials = message.expectedMaterials.map((e) =>
+        e ? WorkflowRunEvent_ExpectedMaterial.toJSON(e) : undefined
+      );
+    } else {
+      obj.expectedMaterials = [];
+    }
     return obj;
   },
 
@@ -2753,6 +2770,109 @@ export const WorkflowRunEvent_AttestationAttributes = {
     message.policies = (object.policies !== undefined && object.policies !== null)
       ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
       : undefined;
+    message.expectedMaterials =
+      object.expectedMaterials?.map((e) => WorkflowRunEvent_ExpectedMaterial.fromPartial(e)) || [];
+    return message;
+  },
+};
+
+function createBaseWorkflowRunEvent_ExpectedMaterial(): WorkflowRunEvent_ExpectedMaterial {
+  return { name: "", materialType: "", optional: false, group: "" };
+}
+
+export const WorkflowRunEvent_ExpectedMaterial = {
+  encode(message: WorkflowRunEvent_ExpectedMaterial, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.name !== "") {
+      writer.uint32(10).string(message.name);
+    }
+    if (message.materialType !== "") {
+      writer.uint32(18).string(message.materialType);
+    }
+    if (message.optional === true) {
+      writer.uint32(24).bool(message.optional);
+    }
+    if (message.group !== "") {
+      writer.uint32(34).string(message.group);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunEvent_ExpectedMaterial {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseWorkflowRunEvent_ExpectedMaterial();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        case 2:
+          if (tag !== 18) {
+            break;
+          }
+
+          message.materialType = reader.string();
+          continue;
+        case 3:
+          if (tag !== 24) {
+            break;
+          }
+
+          message.optional = reader.bool();
+          continue;
+        case 4:
+          if (tag !== 34) {
+            break;
+          }
+
+          message.group = reader.string();
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): WorkflowRunEvent_ExpectedMaterial {
+    return {
+      name: isSet(object.name) ? String(object.name) : "",
+      materialType: isSet(object.materialType) ? String(object.materialType) : "",
+      optional: isSet(object.optional) ? Boolean(object.optional) : false,
+      group: isSet(object.group) ? String(object.group) : "",
+    };
+  },
+
+  toJSON(message: WorkflowRunEvent_ExpectedMaterial): unknown {
+    const obj: any = {};
+    message.name !== undefined && (obj.name = message.name);
+    message.materialType !== undefined && (obj.materialType = message.materialType);
+    message.optional !== undefined && (obj.optional = message.optional);
+    message.group !== undefined && (obj.group = message.group);
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<WorkflowRunEvent_ExpectedMaterial>, I>>(
+    base?: I,
+  ): WorkflowRunEvent_ExpectedMaterial {
+    return WorkflowRunEvent_ExpectedMaterial.fromPartial(base ?? {});
+  },
+
+  fromPartial<I extends Exact<DeepPartial<WorkflowRunEvent_ExpectedMaterial>, I>>(
+    object: I,
+  ): WorkflowRunEvent_ExpectedMaterial {
+    const message = createBaseWorkflowRunEvent_ExpectedMaterial();
+    message.name = object.name ?? "";
+    message.materialType = object.materialType ?? "";
+    message.optional = object.optional ?? false;
+    message.group = object.group ?? "";
     return message;
   },
 };
@@ -3370,6 +3490,290 @@ export const WorkflowRunServiceViewRequest = {
   },
 };
 
+function createBaseWorkflowRunProgress(): WorkflowRunProgress {
+  return { materials: [], requiredTotal: 0, requiredProvided: 0, attestationPolicies: undefined };
+}
+
+export const WorkflowRunProgress = {
+  encode(message: WorkflowRunProgress, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    for (const v of message.materials) {
+      WorkflowRunProgress_Material.encode(v!, writer.uint32(10).fork()).ldelim();
+    }
+    if (message.requiredTotal !== 0) {
+      writer.uint32(16).int32(message.requiredTotal);
+    }
+    if (message.requiredProvided !== 0) {
+      writer.uint32(24).int32(message.requiredProvided);
+    }
+    if (message.attestationPolicies !== undefined) {
+      WorkflowRunEvent_PolicyCounts.encode(message.attestationPolicies, writer.uint32(34).fork()).ldelim();
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunProgress {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseWorkflowRunProgress();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.materials.push(WorkflowRunProgress_Material.decode(reader, reader.uint32()));
+          continue;
+        case 2:
+          if (tag !== 16) {
+            break;
+          }
+
+          message.requiredTotal = reader.int32();
+          continue;
+        case 3:
+          if (tag !== 24) {
+            break;
+          }
+
+          message.requiredProvided = reader.int32();
+          continue;
+        case 4:
+          if (tag !== 34) {
+            break;
+          }
+
+          message.attestationPolicies = WorkflowRunEvent_PolicyCounts.decode(reader, reader.uint32());
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): WorkflowRunProgress {
+    return {
+      materials: Array.isArray(object?.materials)
+        ? object.materials.map((e: any) => WorkflowRunProgress_Material.fromJSON(e))
+        : [],
+      requiredTotal: isSet(object.requiredTotal) ? Number(object.requiredTotal) : 0,
+      requiredProvided: isSet(object.requiredProvided) ? Number(object.requiredProvided) : 0,
+      attestationPolicies: isSet(object.attestationPolicies)
+        ? WorkflowRunEvent_PolicyCounts.fromJSON(object.attestationPolicies)
+        : undefined,
+    };
+  },
+
+  toJSON(message: WorkflowRunProgress): unknown {
+    const obj: any = {};
+    if (message.materials) {
+      obj.materials = message.materials.map((e) => e ? WorkflowRunProgress_Material.toJSON(e) : undefined);
+    } else {
+      obj.materials = [];
+    }
+    message.requiredTotal !== undefined && (obj.requiredTotal = Math.round(message.requiredTotal));
+    message.requiredProvided !== undefined && (obj.requiredProvided = Math.round(message.requiredProvided));
+    message.attestationPolicies !== undefined && (obj.attestationPolicies = message.attestationPolicies
+      ? WorkflowRunEvent_PolicyCounts.toJSON(message.attestationPolicies)
+      : undefined);
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<WorkflowRunProgress>, I>>(base?: I): WorkflowRunProgress {
+    return WorkflowRunProgress.fromPartial(base ?? {});
+  },
+
+  fromPartial<I extends Exact<DeepPartial<WorkflowRunProgress>, I>>(object: I): WorkflowRunProgress {
+    const message = createBaseWorkflowRunProgress();
+    message.materials = object.materials?.map((e) => WorkflowRunProgress_Material.fromPartial(e)) || [];
+    message.requiredTotal = object.requiredTotal ?? 0;
+    message.requiredProvided = object.requiredProvided ?? 0;
+    message.attestationPolicies = (object.attestationPolicies !== undefined && object.attestationPolicies !== null)
+      ? WorkflowRunEvent_PolicyCounts.fromPartial(object.attestationPolicies)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseWorkflowRunProgress_Material(): WorkflowRunProgress_Material {
+  return {
+    name: "",
+    materialType: "",
+    requirement: 0,
+    group: "",
+    status: 0,
+    value: "",
+    policies: undefined,
+    lastError: "",
+    failedAttempts: 0,
+  };
+}
+
+export const WorkflowRunProgress_Material = {
+  encode(message: WorkflowRunProgress_Material, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.name !== "") {
+      writer.uint32(10).string(message.name);
+    }
+    if (message.materialType !== "") {
+      writer.uint32(18).string(message.materialType);
+    }
+    if (message.requirement !== 0) {
+      writer.uint32(24).int32(message.requirement);
+    }
+    if (message.group !== "") {
+      writer.uint32(34).string(message.group);
+    }
+    if (message.status !== 0) {
+      writer.uint32(40).int32(message.status);
+    }
+    if (message.value !== "") {
+      writer.uint32(50).string(message.value);
+    }
+    if (message.policies !== undefined) {
+      WorkflowRunEvent_PolicyCounts.encode(message.policies, writer.uint32(58).fork()).ldelim();
+    }
+    if (message.lastError !== "") {
+      writer.uint32(66).string(message.lastError);
+    }
+    if (message.failedAttempts !== 0) {
+      writer.uint32(72).int32(message.failedAttempts);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunProgress_Material {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseWorkflowRunProgress_Material();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        case 2:
+          if (tag !== 18) {
+            break;
+          }
+
+          message.materialType = reader.string();
+          continue;
+        case 3:
+          if (tag !== 24) {
+            break;
+          }
+
+          message.requirement = reader.int32() as any;
+          continue;
+        case 4:
+          if (tag !== 34) {
+            break;
+          }
+
+          message.group = reader.string();
+          continue;
+        case 5:
+          if (tag !== 40) {
+            break;
+          }
+
+          message.status = reader.int32() as any;
+          continue;
+        case 6:
+          if (tag !== 50) {
+            break;
+          }
+
+          message.value = reader.string();
+          continue;
+        case 7:
+          if (tag !== 58) {
+            break;
+          }
+
+          message.policies = WorkflowRunEvent_PolicyCounts.decode(reader, reader.uint32());
+          continue;
+        case 8:
+          if (tag !== 66) {
+            break;
+          }
+
+          message.lastError = reader.string();
+          continue;
+        case 9:
+          if (tag !== 72) {
+            break;
+          }
+
+          message.failedAttempts = reader.int32();
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): WorkflowRunProgress_Material {
+    return {
+      name: isSet(object.name) ? String(object.name) : "",
+      materialType: isSet(object.materialType) ? String(object.materialType) : "",
+      requirement: isSet(object.requirement) ? workflowRunProgress_RequirementFromJSON(object.requirement) : 0,
+      group: isSet(object.group) ? String(object.group) : "",
+      status: isSet(object.status) ? workflowRunProgress_StatusFromJSON(object.status) : 0,
+      value: isSet(object.value) ? String(object.value) : "",
+      policies: isSet(object.policies) ? WorkflowRunEvent_PolicyCounts.fromJSON(object.policies) : undefined,
+      lastError: isSet(object.lastError) ? String(object.lastError) : "",
+      failedAttempts: isSet(object.failedAttempts) ? Number(object.failedAttempts) : 0,
+    };
+  },
+
+  toJSON(message: WorkflowRunProgress_Material): unknown {
+    const obj: any = {};
+    message.name !== undefined && (obj.name = message.name);
+    message.materialType !== undefined && (obj.materialType = message.materialType);
+    message.requirement !== undefined && (obj.requirement = workflowRunProgress_RequirementToJSON(message.requirement));
+    message.group !== undefined && (obj.group = message.group);
+    message.status !== undefined && (obj.status = workflowRunProgress_StatusToJSON(message.status));
+    message.value !== undefined && (obj.value = message.value);
+    message.policies !== undefined &&
+      (obj.policies = message.policies ? WorkflowRunEvent_PolicyCounts.toJSON(message.policies) : undefined);
+    message.lastError !== undefined && (obj.lastError = message.lastError);
+    message.failedAttempts !== undefined && (obj.failedAttempts = Math.round(message.failedAttempts));
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<WorkflowRunProgress_Material>, I>>(base?: I): WorkflowRunProgress_Material {
+    return WorkflowRunProgress_Material.fromPartial(base ?? {});
+  },
+
+  fromPartial<I extends Exact<DeepPartial<WorkflowRunProgress_Material>, I>>(object: I): WorkflowRunProgress_Material {
+    const message = createBaseWorkflowRunProgress_Material();
+    message.name = object.name ?? "";
+    message.materialType = object.materialType ?? "";
+    message.requirement = object.requirement ?? 0;
+    message.group = object.group ?? "";
+    message.status = object.status ?? 0;
+    message.value = object.value ?? "";
+    message.policies = (object.policies !== undefined && object.policies !== null)
+      ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
+      : undefined;
+    message.lastError = object.lastError ?? "";
+    message.failedAttempts = object.failedAttempts ?? 0;
+    return message;
+  },
+};
+
 function createBaseWorkflowRunServiceViewResponse(): WorkflowRunServiceViewResponse {
   return { result: undefined };
 }
@@ -3432,7 +3836,14 @@ export const WorkflowRunServiceViewResponse = {
 };
 
 function createBaseWorkflowRunServiceViewResponse_Result(): WorkflowRunServiceViewResponse_Result {
-  return { orgName: "", workflowRun: undefined, attestation: undefined, verification: undefined };
+  return {
+    orgName: "",
+    workflowRun: undefined,
+    attestation: undefined,
+    verification: undefined,
+    progress: undefined,
+    events: [],
+  };
 }
 
 export const WorkflowRunServiceViewResponse_Result = {
@@ -3448,6 +3859,12 @@ export const WorkflowRunServiceViewResponse_Result = {
     }
     if (message.verification !== undefined) {
       WorkflowRunServiceViewResponse_VerificationResult.encode(message.verification, writer.uint32(26).fork()).ldelim();
+    }
+    if (message.progress !== undefined) {
+      WorkflowRunProgress.encode(message.progress, writer.uint32(50).fork()).ldelim();
+    }
+    for (const v of message.events) {
+      WorkflowRunEvent.encode(v!, writer.uint32(58).fork()).ldelim();
     }
     return writer;
   },
@@ -3487,6 +3904,20 @@ export const WorkflowRunServiceViewResponse_Result = {
 
           message.verification = WorkflowRunServiceViewResponse_VerificationResult.decode(reader, reader.uint32());
           continue;
+        case 6:
+          if (tag !== 50) {
+            break;
+          }
+
+          message.progress = WorkflowRunProgress.decode(reader, reader.uint32());
+          continue;
+        case 7:
+          if (tag !== 58) {
+            break;
+          }
+
+          message.events.push(WorkflowRunEvent.decode(reader, reader.uint32()));
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -3504,6 +3935,8 @@ export const WorkflowRunServiceViewResponse_Result = {
       verification: isSet(object.verification)
         ? WorkflowRunServiceViewResponse_VerificationResult.fromJSON(object.verification)
         : undefined,
+      progress: isSet(object.progress) ? WorkflowRunProgress.fromJSON(object.progress) : undefined,
+      events: Array.isArray(object?.events) ? object.events.map((e: any) => WorkflowRunEvent.fromJSON(e)) : [],
     };
   },
 
@@ -3517,6 +3950,13 @@ export const WorkflowRunServiceViewResponse_Result = {
     message.verification !== undefined && (obj.verification = message.verification
       ? WorkflowRunServiceViewResponse_VerificationResult.toJSON(message.verification)
       : undefined);
+    message.progress !== undefined &&
+      (obj.progress = message.progress ? WorkflowRunProgress.toJSON(message.progress) : undefined);
+    if (message.events) {
+      obj.events = message.events.map((e) => e ? WorkflowRunEvent.toJSON(e) : undefined);
+    } else {
+      obj.events = [];
+    }
     return obj;
   },
 
@@ -3540,6 +3980,10 @@ export const WorkflowRunServiceViewResponse_Result = {
     message.verification = (object.verification !== undefined && object.verification !== null)
       ? WorkflowRunServiceViewResponse_VerificationResult.fromPartial(object.verification)
       : undefined;
+    message.progress = (object.progress !== undefined && object.progress !== null)
+      ? WorkflowRunProgress.fromPartial(object.progress)
+      : undefined;
+    message.events = object.events?.map((e) => WorkflowRunEvent.fromPartial(e)) || [];
     return message;
   },
 };
@@ -4197,15 +4641,14 @@ export interface WorkflowRunService {
     request: DeepPartial<WorkflowRunServiceListRequest>,
     metadata?: grpc.Metadata,
   ): Promise<WorkflowRunServiceListResponse>;
+  /**
+   * View returns the run, its attestation, its timeline of events, and, while the run
+   * is in progress, its progress
+   */
   View(
     request: DeepPartial<WorkflowRunServiceViewRequest>,
     metadata?: grpc.Metadata,
   ): Promise<WorkflowRunServiceViewResponse>;
-  /** Events of a run, oldest first. Optional after_event_id returns only newer events. */
-  ListEvents(
-    request: DeepPartial<WorkflowRunServiceListEventsRequest>,
-    metadata?: grpc.Metadata,
-  ): Promise<WorkflowRunServiceListEventsResponse>;
 }
 
 export class WorkflowRunServiceClientImpl implements WorkflowRunService {
@@ -4215,7 +4658,6 @@ export class WorkflowRunServiceClientImpl implements WorkflowRunService {
     this.rpc = rpc;
     this.List = this.List.bind(this);
     this.View = this.View.bind(this);
-    this.ListEvents = this.ListEvents.bind(this);
   }
 
   List(
@@ -4230,17 +4672,6 @@ export class WorkflowRunServiceClientImpl implements WorkflowRunService {
     metadata?: grpc.Metadata,
   ): Promise<WorkflowRunServiceViewResponse> {
     return this.rpc.unary(WorkflowRunServiceViewDesc, WorkflowRunServiceViewRequest.fromPartial(request), metadata);
-  }
-
-  ListEvents(
-    request: DeepPartial<WorkflowRunServiceListEventsRequest>,
-    metadata?: grpc.Metadata,
-  ): Promise<WorkflowRunServiceListEventsResponse> {
-    return this.rpc.unary(
-      WorkflowRunServiceListEventsDesc,
-      WorkflowRunServiceListEventsRequest.fromPartial(request),
-      metadata,
-    );
   }
 }
 
@@ -4282,29 +4713,6 @@ export const WorkflowRunServiceViewDesc: UnaryMethodDefinitionish = {
   responseType: {
     deserializeBinary(data: Uint8Array) {
       const value = WorkflowRunServiceViewResponse.decode(data);
-      return {
-        ...value,
-        toObject() {
-          return value;
-        },
-      };
-    },
-  } as any,
-};
-
-export const WorkflowRunServiceListEventsDesc: UnaryMethodDefinitionish = {
-  methodName: "ListEvents",
-  service: WorkflowRunServiceDesc,
-  requestStream: false,
-  responseStream: false,
-  requestType: {
-    serializeBinary() {
-      return WorkflowRunServiceListEventsRequest.encode(this).finish();
-    },
-  } as any,
-  responseType: {
-    deserializeBinary(data: Uint8Array) {
-      const value = WorkflowRunServiceListEventsResponse.decode(data);
       return {
         ...value,
         toObject() {

@@ -49,7 +49,7 @@ flowchart LR
   end
   subgraph CP["Control plane"]
     svcA["attestation API: RecordEvent"]:::new
-    svcR["workflow run API: ListEvents"]:::new
+    svcR["workflow run API: View with events and progress"]:::changed
     biz["run events use case"]:::new
     fin["store, cancel, expire"]:::changed
     exp["run expiry job"]:::changed
@@ -96,7 +96,7 @@ One new table. A deleted run deletes its events. An index on the run and the tim
 | Impact on | What changes | Where |
 |-----------|--------------|-------|
 | Users | CI users see progress in `describe` (see User-facing changes). Operators get one new retention value. | `app/cli/cmd/`, `deployment/chainloop/` |
-| Other parts of the product | The platform UI can poll the new read call. No change to it in this plan. The run store, cancel, and expiry paths write one more row, and the expiry job also deletes old events. | `app/controlplane/pkg/data/`, `app/controlplane/pkg/biz/` |
+| Other parts of the product | The platform UI can poll the run view for the events and the progress. No change to it in this plan. The run store, cancel, and expiry paths write one more row, and the expiry job also deletes old events. | `app/controlplane/pkg/data/`, `app/controlplane/pkg/biz/` |
 | Data and migrations | New table `workflow_run_events`, with a foreign key to `workflow_runs` (cascade delete). The same migration creates its two indexes. The table is new and empty, so the migration locks no existing rows. | `app/controlplane/pkg/data/ent/schema/`, `app/controlplane/pkg/data/ent/migrate/migrations/` |
 | Rollout | Deploy the control plane before the CLI release. A CLI that comes first gets "not supported" and stops sending for the rest of each command. | none outside this repository |
 | Compatibility | An older CLI sends no events, and `describe` shows its runs as today. A new CLI against an older control plane stops sending for the rest of each command, with no warning. `describe` against an older control plane shows the run as today. | `app/cli/pkg/action/` |
@@ -106,7 +106,7 @@ One new table. A deleted run deletes its events. An index on the run and the tim
 
 ### API
 
-R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/workflow_run.proto`:
+R-005, R-008, R-011 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/workflow_run.proto`:
 
 ```diff
  service AttestationService {
@@ -117,8 +117,6 @@ R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 
  service WorkflowRunService {
    rpc View(WorkflowRunServiceViewRequest) returns (WorkflowRunServiceViewResponse);
-+  // Events of a run, oldest first. Optional after_event_id returns only newer events.
-+  rpc ListEvents(WorkflowRunServiceListEventsRequest) returns (WorkflowRunServiceListEventsResponse);
  }
 +
 +message AttestationServiceRecordEventRequest {
@@ -128,12 +126,25 @@ R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 +}
 +message AttestationServiceRecordEventResponse {}
 +
-+message WorkflowRunServiceListEventsRequest {
-+  string workflow_run_id = 1 [(buf.validate.field).string.uuid = true];
-+  string after_event_id = 2 [(buf.validate.field) = {ignore: IGNORE_IF_ZERO_VALUE, string: {uuid: true}}];
++message WorkflowRunServiceViewResponse {
++  message Result {
++    // ... existing fields
++    // Progress of a run in progress, built by the control plane. Not set for a finished run.
++    WorkflowRunProgress progress = 6;
++    // Timeline of the run, oldest first
++    repeated WorkflowRunEvent events = 7;
++  }
 +}
-+message WorkflowRunServiceListEventsResponse {
-+  repeated WorkflowRunEvent events = 1;
++
++// One row for each expected material, then the materials not in the contract (spec D-012)
++message WorkflowRunProgress {
++  repeated Material materials = 1;
++  int32 required_total = 2;     // a group of materials counts once
++  int32 required_provided = 3;
++  WorkflowRunEvent.PolicyCounts attestation_policies = 4;
++  message Material { string name = 1; string material_type = 2; Requirement requirement = 3; string group = 4; Status status = 5; string value = 6; WorkflowRunEvent.PolicyCounts policies = 7; string last_error = 8; int32 failed_attempts = 9; }
++  enum Requirement { REQUIREMENT_UNSPECIFIED = 0; REQUIREMENT_REQUIRED = 1; REQUIREMENT_OPTIONAL = 2; REQUIREMENT_ONE_OF_GROUP = 3; REQUIREMENT_NOT_IN_CONTRACT = 4; }
++  enum Status { STATUS_UNSPECIFIED = 0; STATUS_MISSING = 1; STATUS_PROVIDED = 2; STATUS_FAILED = 3; }
 +}
 +
 +message WorkflowRunEvent {
@@ -152,7 +163,9 @@ R-003, R-005, R-008 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 +  enum Status { STATUS_UNSPECIFIED = 0; STATUS_STARTED = 1; STATUS_SUCCEEDED = 2; STATUS_FAILED = 3; STATUS_CANCELED = 4; }
 +  // Every string attribute below has [(buf.validate.field).string.max_len = 256] (D-010).
 +  // Every policy name list has [(buf.validate.field).repeated = {max_items: 100, items: {string: {max_len: 256}}}].
-+  message AttestationAttributes { string contract_name = 1; int32 contract_revision = 2; string runner_type = 3; bool remote_state = 4; string cli_version = 5; string attestation_digest = 6; PolicyCounts policies = 7; }
++  message AttestationAttributes { string contract_name = 1; int32 contract_revision = 2; string runner_type = 3; bool remote_state = 4; string cli_version = 5; string attestation_digest = 6; PolicyCounts policies = 7; repeated ExpectedMaterial expected_materials = 8; }
++  // materials that init resolves, from the contract and its policy groups. Up to 1,000.
++  message ExpectedMaterial { string name = 1; string material_type = 2; bool optional = 3; string group = 4; }
 +  message MaterialAttributes { string name = 1; string material_type = 2; string value = 3; string digest = 4; bool in_contract = 5; bool added_by_collector = 6; PolicyCounts policies = 7; }
 +  message PolicyCounts { int32 evaluated = 1; int32 passed = 2; int32 violated = 3; int32 skipped = 4; repeated string violated_policies = 5; }
 +}
@@ -211,32 +224,31 @@ R-007. `deployment/chainloop/values.yaml`, rendered into the control plane confi
 
 | # | Milestone | You get | Requirements | Depends on |
 |---|-----------|---------|--------------|------------|
-| M1 | Automatic progress | `describe` shows a run in progress: elapsed time, provided and missing materials, policy counts, and the timeline | R-001 to R-008, R-010 | none |
+| M1 | Automatic progress | `describe` shows a run in progress: elapsed time, provided and missing materials, policy counts, and the timeline | R-001 to R-008, R-010, R-011 | none |
 | M2 | Custom events | A pipeline adds its own steps to the timeline with `chainloop attestation event` | R-009 | M1 |
 
 ### M1: Automatic progress
 
-The control plane gets the event table, the write and read calls, the closing events, and the deletion of old events. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the read call copies the run view, and the run expiry job also deletes old events.
+The control plane gets the event table, the write and read calls, the closing events, and the deletion of old events. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the run view returns the events and the progress, and the run expiry job also deletes old events.
 
 **Done when:** a CI attestation with a failed and a repeated `add` shows in `describe` as in User-facing changes. The closing event matches the run status after store, reset, and expiry. Tested by the CLI action tests and the control plane integration tests.
 
 **Steps**, in build order. Open a step to see what changes and the files it touches.
 
 <details>
-<summary><strong>01 / 07 · Add the event calls and messages to the API, with the access rules of the run (R-003, R-005, R-008)</strong></summary>
+<summary><strong>01 / 07 · Add the event calls and messages to the API, with the access rules of the run (R-005, R-008, R-011)</strong></summary>
 
 Add the calls and messages of the API snippet, without the custom type, and with the bounds of each field (spec D-010). Classify each call as shown, so each role and API token has the same access to events as to the run. No new policy is added, so no token policy migration is needed.
 
 | New call | Classified as | Copies |
 |----------|---------------|--------|
 | `RecordEvent` | exempt from the authz middleware. The existing `AttestationService` rules apply the attestation auth, with no change to the gRPC server. | the classification of `Store` and `Cancel` |
-| `ListEvents` | operations map entry with `PolicyWorkflowRunRead` | `View` |
+| `View` (events and progress) | no change: its operations map entry with `PolicyWorkflowRunRead` | `View` |
 
 | File | Change |
 |------|--------|
 | `app/controlplane/api/controlplane/v1/workflow_run.proto` | Add the calls and messages. Run `buf format -w` and `make api`. |
 | `app/controlplane/api/gen/` | Generated code. Keep `frontend/google/protobuf/descriptor.ts` as on main. |
-| `app/controlplane/pkg/authz/authz.go` | Map `/controlplane.v1.WorkflowRunService/ListEvents` to `PolicyWorkflowRunRead`. |
 | `app/controlplane/pkg/authz/authz_consistency_test.go` | Add `RecordEvent` to the exempt list next to `Store` and `Cancel`. |
 
 </details>
@@ -244,7 +256,7 @@ Add the calls and messages of the API snippet, without the custom type, and with
 <details>
 <summary><strong>02 / 07 · Store events with the run, only while the run is in progress (R-006, R-008)</strong></summary>
 
-Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete. Follow the repository rule for indexes: `CREATE INDEX CONCURRENTLY` and `atlas:txmode none`. Add a use case with `Record(ctx, runID, event) (*WorkflowRunEvent, error)`, `List(ctx, runID, afterID)`, and `DeleteOlderThan(ctx, t, limit)`. `Record` locks the run row in a transaction. It rejects a run that is not initialized or that has 1,000 events, then inserts. Both rejections return a new biz `ErrFailedPrecondition`. Add it to the shared error handler of the service layer, so that it maps to the gRPC code `FailedPrecondition`. So no event lands after the closing event. `List` finds the `afterID` event only inside the same run, and returns the oldest first. Run `make generate`, `make migration_sync`, and `wire ./...`.
+Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete. Follow the repository rule for indexes: `CREATE INDEX CONCURRENTLY` and `atlas:txmode none`. Add a use case with `Record(ctx, runID, event) (*WorkflowRunEvent, error)`, `List(ctx, runID)`, and `DeleteOlderThan(ctx, t, limit)`. `Record` locks the run row in a transaction. It rejects a run that is not initialized or that has 1,000 events, then inserts. Both rejections return a new biz `ErrFailedPrecondition`. Add it to the shared error handler of the service layer, so that it maps to the gRPC code `FailedPrecondition`. So no event lands after the closing event. `List` returns the events of the run, oldest first. Run `make generate`, `make migration_sync`, and `wire ./...`.
 
 | File | Change |
 |------|--------|
@@ -255,7 +267,7 @@ Add the `WorkflowRunEvent` Ent schema with an edge to the run and cascade delete
 | `app/controlplane/pkg/biz/errors.go` | Add `ErrFailedPrecondition` and `IsErrFailedPrecondition`. |
 | `app/controlplane/internal/service/service.go` | Map `IsErrFailedPrecondition` to `codes.FailedPrecondition` in the shared error handler. |
 | `app/controlplane/pkg/biz/biz.go`, `app/controlplane/pkg/data/data.go`, `app/controlplane/cmd/wire_gen.go` | Add the providers, run `wire ./...`. |
-| `app/controlplane/pkg/data/workflowrunevent_integration_test.go` | Add tests: finished run rejected, limit reached, order, `afterID` of another run returns nothing, cascade delete. |
+| `app/controlplane/pkg/data/workflowrunevent_integration_test.go` | Add tests: finished run rejected, limit reached, order, the events of another run never show, cascade delete. |
 
 </details>
 
@@ -280,11 +292,11 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 </details>
 
 <details>
-<summary><strong>04 / 07 · Serve the write and read calls with the checks of Store and View (R-003)</strong></summary>
+<summary><strong>04 / 07 · Serve the write call with the checks of Store, and the events and progress in View (R-011)</strong></summary>
 
-`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `ListEvents` copies the checks of `View`.
+`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `View` returns the events of the run, and, for a run in progress, the progress that `BuildWorkflowRunProgress` builds. The expected materials come from the start event, or else from the contract version. A failure to read the events does not fail `View`.
 
-| Caller | `RecordEvent` | `ListEvents` |
+| Caller | `RecordEvent` | `View` |
 |--------|---------------|--------------|
 | Any caller that `Store` accepts for the run | allowed | allowed |
 | Token pinned to another workflow | denied | as for `View` |
@@ -296,8 +308,9 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 | File | Change |
 |------|--------|
 | `app/controlplane/internal/service/attestation.go` | Add `RecordEvent`. |
-| `app/controlplane/internal/service/workflowrun.go` | Add `ListEvents`. |
-| `app/controlplane/internal/service/workflowrunevent_integration_test.go` | Add an integration table test for each row, and for a type that does not match its attributes. For each row, check that `RecordEvent` gives the same result as `Store`, and `ListEvents` the same result as `View`. |
+| `app/controlplane/internal/service/workflowrun.go` | Add the events and the progress to `View`. |
+| `app/controlplane/pkg/biz/workflowrunprogress.go` | `BuildWorkflowRunProgress`: one row for each expected material, the last successful add for the provided state, failed attempts, groups counted once. |
+| `app/controlplane/internal/service/workflowrunevent_integration_test.go` | Add an integration table test for each row, and for a type that does not match its attributes. For each row, check that `RecordEvent` gives the same result as `Store`, and that `View` returns the events and the progress of a run in progress. |
 
 </details>
 
@@ -322,7 +335,7 @@ Add a retention duration to the attestations section of the config, with a defau
 <details>
 <summary><strong>06 / 07 · Record events from init and add, so the run shows its progress (R-010, R-002, R-005)</strong></summary>
 
-Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout. It cuts the message to 1 KB, the value to 256 characters, and each list of policy names to 100 names. The callers in M1 do not stop on its error. At the end of `init`, after the collectors and the init policies, `init` records the start with the init policy counts. Then it records the materials that collectors added. `add` records success or the error. An `add` that expands an archive into more than 20 materials records one summary event, as the spec describes. A smaller archive records one event for each material. Both also record an event for the evidence material of the archive file (`<prefix>-archive`). `push` records no event: the closing event of the store shows it (spec D-011). The policy counts come from the evaluations in the crafting state.
+Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-second timeout. It cuts the message to 1 KB, the value to 256 characters, and each list of policy names to 100 names. The callers in M1 do not stop on its error. At the end of `init`, after the collectors and the init policies, `init` records the start with the init policy counts and the expected materials. These are the materials of the contract and its policy groups, as `init` resolves them, up to 1,000. Then it records the materials that collectors added. `add` records success or the error. An `add` that expands an archive into more than 20 materials records one summary event, as the spec describes. A smaller archive records one event for each material. Both also record an event for the evidence material of the archive file (`<prefix>-archive`). `push` records no event: the closing event of the store shows it (spec D-011). The policy counts come from the evaluations in the crafting state.
 
 | Answer of the control plane | Recorder |
 |-----------------------------|----------|
@@ -339,16 +352,16 @@ Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-sec
 </details>
 
 <details>
-<summary><strong>07 / 07 · Show the progress in workflow run describe (R-004)</strong></summary>
+<summary><strong>07 / 07 · Show the progress in workflow run describe (R-004, R-011)</strong></summary>
 
-`describe` calls `ListEvents` for each run. When the run state is initialized, it joins the contract materials of the run view with the latest material event for each `MaterialAttributes.name`. It adds the other materials as not in the contract. It takes the attestation policy counts of a run in progress from the start event. It shows the timeline as a tree: one line for each step, with the events of a repeated step below it. The last line is "pushed and stored" from the closing event (spec D-011). It shows the policy status of the signed attestation and the short digest. A run in progress ends with "waiting for push", and a reset or expired run ends with its status and message. For a finished run, it prints the timeline after the attestation. Any error from `ListEvents` keeps the current output, and `describe` does not fail. `Unimplemented` gives a debug log, and other errors give a warning.
+`describe` shows the events and the progress that `View` returns, with no logic of its own for the checklist (spec D-012). A step of the timeline shows its last successful add, with the failed attempts below it. It shows the timeline as a tree: one line for each step, with the events of a repeated step below it. The last line is "pushed and stored" from the closing event (spec D-011). It shows the policy status of the signed attestation and the short digest. A run in progress ends with "waiting for push", and a reset or expired run ends with its status and message. For a finished run, it prints the timeline after the attestation. An older control plane returns no events and no progress, and `describe` shows the run as before.
 
 | File | Change |
 |------|--------|
-| `app/cli/pkg/action/workflow_run_describe.go` | Call `ListEvents`, build the checklist and the steps. |
+| `app/cli/pkg/action/workflow_run_describe.go` | Map the events and the progress of the `View` response. |
 | `app/cli/cmd/workflow_workflow_run_describe.go` | Print the materials, policies, and timeline. |
-| `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: failed then repeated add, material not in the contract, required material missing, expired run, `Unimplemented`, other error. |
-| `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` returns `Unimplemented`, and the `add` and `describe` callers succeed. |
+| `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: a run in progress with its progress, an expired run, an older control plane with no events. |
+| `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` returns `Unimplemented`, `View` returns no events, and the `add` and `describe` callers succeed. |
 
 </details>
 

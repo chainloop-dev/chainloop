@@ -50,6 +50,9 @@ const (
 	// runEventMaxPolicyNames is the limit of the control plane for a list of policy names,
 	// see the max_items rules of PolicyCounts in workflow_run.proto
 	runEventMaxPolicyNames = 100
+	// runEventMaxExpectedMaterials is the limit of the control plane for the list of expected
+	// materials, see the max_items rule of AttestationAttributes.expected_materials
+	runEventMaxExpectedMaterials = 1000
 	// runEventMaxArchiveMaterials is the number of materials of an archive add above which
 	// the add records one summary event instead of one event for each material
 	runEventMaxArchiveMaterials = 20
@@ -58,9 +61,6 @@ const (
 	runEventKeyAttestation    = runEventKeyPrefix + "attestation"
 	runEventKeyMaterial       = runEventKeyPrefix + "material"
 	runEventKeyMaterialPrefix = runEventKeyMaterial + "."
-
-	runEventStatusStarted = "started"
-	runEventStatusFailed  = "failed"
 )
 
 // runEventRecorder sends progress events of an attestation to the control plane.
@@ -147,14 +147,34 @@ func attestationStartedEvent(state *api.CraftingState, remoteState bool, cliVers
 		Key:    runEventKeyAttestation,
 		Status: pb.WorkflowRunEvent_STATUS_STARTED,
 		Attributes: &pb.WorkflowRunEvent_Attestation{Attestation: &pb.WorkflowRunEvent_AttestationAttributes{
-			ContractName:     att.GetWorkflow().GetContractName(),
-			ContractRevision: revision,
-			RunnerType:       att.GetRunnerType().String(),
-			RemoteState:      remoteState,
-			CliVersion:       cliVersion,
-			Policies:         policyCounts(state, ""),
+			ContractName:      att.GetWorkflow().GetContractName(),
+			ContractRevision:  revision,
+			RunnerType:        att.GetRunnerType().String(),
+			RemoteState:       remoteState,
+			CliVersion:        cliVersion,
+			Policies:          policyCounts(state, ""),
+			ExpectedMaterials: expectedMaterials(state),
 		}},
 	}
+}
+
+// expectedMaterials returns the materials that the attestation expects, as init resolved
+// them: the contract and its policy groups, with interpolated names. The control plane
+// builds the progress of the run from them.
+func expectedMaterials(state *api.CraftingState) []*pb.WorkflowRunEvent_ExpectedMaterial {
+	materials := state.GetMaterials()
+	if len(materials) > runEventMaxExpectedMaterials {
+		materials = materials[:runEventMaxExpectedMaterials]
+	}
+
+	out := make([]*pb.WorkflowRunEvent_ExpectedMaterial, 0, len(materials))
+	for _, m := range materials {
+		out = append(out, &pb.WorkflowRunEvent_ExpectedMaterial{
+			Name: m.GetName(), MaterialType: m.GetType().String(), Optional: m.GetOptional(), Group: m.GetGroup(),
+		})
+	}
+
+	return out
 }
 
 // materialAddedEvent describes a material in the crafting state. It holds only the

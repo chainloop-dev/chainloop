@@ -163,28 +163,22 @@ func (s *workflowRunEventIntegrationTestSuite) TestList() {
 		ids = append(ids, ev.ID)
 	}
 
-	otherRunID := s.newRun()
-	otherEv, err := repo.Create(ctx, materialEvent(otherRunID, "x", biz.WorkflowRunEventStatusSucceeded), 10)
+	// the events of another run never show
+	_, err := repo.Create(ctx, materialEvent(s.newRun(), "x", biz.WorkflowRunEventStatusSucceeded), 10)
 	s.Require().NoError(err)
 
-	unknown := uuid.New()
 	testCases := []struct {
-		name    string
-		runID   uuid.UUID
-		afterID *uuid.UUID
-		want    []uuid.UUID
+		name  string
+		runID uuid.UUID
+		want  []uuid.UUID
 	}{
-		{name: "all events, oldest first", runID: runID, want: ids},
-		{name: "after the first event", runID: runID, afterID: &ids[0], want: ids[1:]},
-		{name: "after the last event", runID: runID, afterID: &ids[2], want: nil},
-		{name: "after an event of another run", runID: runID, afterID: &otherEv.ID, want: nil},
-		{name: "after an unknown event", runID: runID, afterID: &unknown, want: nil},
+		{name: "all events of the run, oldest first", runID: runID, want: ids},
 		{name: "run with no events", runID: s.newRun(), want: nil},
 	}
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
-			got, err := repo.List(ctx, tc.runID, tc.afterID)
+			got, err := repo.List(ctx, tc.runID)
 			s.Require().NoError(err)
 
 			gotIDs := make([]uuid.UUID, 0, len(got))
@@ -307,7 +301,7 @@ func (s *workflowRunEventIntegrationTestSuite) TestClosingEvent() {
 
 			s.Require().NoError(tc.finish(runID))
 
-			events, err := s.Repos.WorkflowRunEvent.List(ctx, runID, nil)
+			events, err := s.Repos.WorkflowRunEvent.List(ctx, runID)
 			s.Require().NoError(err)
 			s.Require().Len(events, 2)
 
@@ -340,7 +334,7 @@ func (s *workflowRunEventIntegrationTestSuite) TestExpireSkipsFinishedRun() {
 	s.Require().NoError(err)
 	s.Equal(biz.WorkflowRunSuccess, run.State)
 
-	events, err := s.Repos.WorkflowRunEvent.List(ctx, runID, nil)
+	events, err := s.Repos.WorkflowRunEvent.List(ctx, runID)
 	s.Require().NoError(err)
 	s.Require().Len(events, 1)
 	s.Equal(biz.WorkflowRunEventStatusSucceeded, events[0].Status)

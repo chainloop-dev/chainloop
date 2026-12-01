@@ -196,8 +196,8 @@ func (_c *WorkflowRunEventRepo_DeleteOlderThan_Call) RunAndReturn(run func(ctx c
 }
 
 // List provides a mock function for the type WorkflowRunEventRepo
-func (_mock *WorkflowRunEventRepo) List(ctx context.Context, runID uuid.UUID, afterID *uuid.UUID) ([]*biz.WorkflowRunEvent, error) {
-	ret := _mock.Called(ctx, runID, afterID)
+func (_mock *WorkflowRunEventRepo) List(ctx context.Context, runID uuid.UUID) ([]*biz.WorkflowRunEvent, error) {
+	ret := _mock.Called(ctx, runID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for List")
@@ -205,18 +205,18 @@ func (_mock *WorkflowRunEventRepo) List(ctx context.Context, runID uuid.UUID, af
 
 	var r0 []*biz.WorkflowRunEvent
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, *uuid.UUID) ([]*biz.WorkflowRunEvent, error)); ok {
-		return returnFunc(ctx, runID, afterID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) ([]*biz.WorkflowRunEvent, error)); ok {
+		return returnFunc(ctx, runID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, *uuid.UUID) []*biz.WorkflowRunEvent); ok {
-		r0 = returnFunc(ctx, runID, afterID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID) []*biz.WorkflowRunEvent); ok {
+		r0 = returnFunc(ctx, runID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*biz.WorkflowRunEvent)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, *uuid.UUID) error); ok {
-		r1 = returnFunc(ctx, runID, afterID)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID) error); ok {
+		r1 = returnFunc(ctx, runID)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -231,12 +231,11 @@ type WorkflowRunEventRepo_List_Call struct {
 // List is a helper method to define mock.On call
 //   - ctx context.Context
 //   - runID uuid.UUID
-//   - afterID *uuid.UUID
-func (_e *WorkflowRunEventRepo_Expecter) List(ctx any, runID any, afterID any) *WorkflowRunEventRepo_List_Call {
-	return &WorkflowRunEventRepo_List_Call{Call: _e.mock.On("List", ctx, runID, afterID)}
+func (_e *WorkflowRunEventRepo_Expecter) List(ctx any, runID any) *WorkflowRunEventRepo_List_Call {
+	return &WorkflowRunEventRepo_List_Call{Call: _e.mock.On("List", ctx, runID)}
 }
 
-func (_c *WorkflowRunEventRepo_List_Call) Run(run func(ctx context.Context, runID uuid.UUID, afterID *uuid.UUID)) *WorkflowRunEventRepo_List_Call {
+func (_c *WorkflowRunEventRepo_List_Call) Run(run func(ctx context.Context, runID uuid.UUID)) *WorkflowRunEventRepo_List_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -246,14 +245,9 @@ func (_c *WorkflowRunEventRepo_List_Call) Run(run func(ctx context.Context, runI
 		if args[1] != nil {
 			arg1 = args[1].(uuid.UUID)
 		}
-		var arg2 *uuid.UUID
-		if args[2] != nil {
-			arg2 = args[2].(*uuid.UUID)
-		}
 		run(
 			arg0,
 			arg1,
-			arg2,
 		)
 	})
 	return _c
@@ -264,7 +258,7 @@ func (_c *WorkflowRunEventRepo_List_Call) Return(workflowRunEvents []*biz.Workfl
 	return _c
 }
 
-func (_c *WorkflowRunEventRepo_List_Call) RunAndReturn(run func(ctx context.Context, runID uuid.UUID, afterID *uuid.UUID) ([]*biz.WorkflowRunEvent, error)) *WorkflowRunEventRepo_List_Call {
+func (_c *WorkflowRunEventRepo_List_Call) RunAndReturn(run func(ctx context.Context, runID uuid.UUID) ([]*biz.WorkflowRunEvent, error)) *WorkflowRunEventRepo_List_Call {
 	_c.Call.Return(run)
 	return _c
 }

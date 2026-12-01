@@ -510,3 +510,25 @@ func TestAttestationAddRecordsEvents(t *testing.T) {
 		})
 	}
 }
+
+// The start event lists the materials of the resolved contract, policy groups included,
+// so that the control plane can build the progress of the run
+//
+//nolint:staticcheck // the V1 schema holds the materials of this crafting state
+func TestAttestationStartedEventExpectedMaterials(t *testing.T) {
+	state := &api.CraftingState{
+		Schema: &api.CraftingState_InputSchema{InputSchema: &schemaapi.CraftingSchema{Materials: []*schemaapi.CraftingSchema_Material{
+			{Name: testSBOM, Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
+			{Name: "notes", Type: schemaapi.CraftingSchema_Material_STRING, Optional: true},
+			{Name: "cdx", Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON, Group: "sboms"},
+		}}},
+		Attestation: &api.Attestation{},
+	}
+
+	got := attestationStartedEvent(state, false, "v1.2.3").GetAttestation().GetExpectedMaterials()
+	require.Len(t, got, 3)
+	assert.Equal(t, testSBOM, got[0].GetName())
+	assert.Equal(t, "SBOM_CYCLONEDX_JSON", got[0].GetMaterialType())
+	assert.True(t, got[1].GetOptional())
+	assert.Equal(t, "sboms", got[2].GetGroup())
+}

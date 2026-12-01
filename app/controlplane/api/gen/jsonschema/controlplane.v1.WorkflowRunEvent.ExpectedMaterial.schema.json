@@ -1,0 +1,31 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.ExpectedMaterial.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(materialType)$": {
+      "maxLength": 256,
+      "type": "string"
+    }
+  },
+  "properties": {
+    "group": {
+      "description": "set when the material is one of a group, of which one is required",
+      "maxLength": 256,
+      "type": "string"
+    },
+    "material_type": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 256,
+      "type": "string"
+    },
+    "optional": {
+      "type": "boolean"
+    }
+  },
+  "title": "Expected Material",
+  "type": "object"
+}
