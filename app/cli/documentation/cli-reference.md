@@ -333,7 +333,7 @@ Options
 --attestation-id string   Unique identifier of the in-progress attestation
 -h, --help[=true|false]       help for event
 --message string          message of the event, up to 1 KB
---status string           status of the step, valid options are started, succeeded, failed, canceled
+--status string           status of the step (required), valid options are started, succeeded, failed, canceled
 ```
 
 Options inherited from parent commands

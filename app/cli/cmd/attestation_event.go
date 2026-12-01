@@ -20,13 +20,11 @@ import (
 	"strings"
 
 	"github.com/chainloop-dev/chainloop/app/cli/pkg/action"
-	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
 	"github.com/spf13/cobra"
 )
 
 func newAttestationEventCmd() *cobra.Command {
 	var status, message string
-	var st pb.WorkflowRunEvent_Status
 
 	cmd := &cobra.Command{
 		Use:   "event <key>",
@@ -40,20 +38,27 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 		Example: `  # Record the start and the end of a step
   chainloop attestation event sast-scan --status started --message "Semgrep, ruleset p/ci"
   chainloop attestation event sast-scan --status succeeded`,
-		Args: cobra.ExactArgs(1),
+		// the arguments are checked in RunE, so that a wrong call is a warning too
+		Args: cobra.ArbitraryArgs,
 		Annotations: map[string]string{
 			useAPIToken:                     trueString,
 			supportsFederatedAuthAnnotation: trueString,
 		},
-		PreRunE: func(_ *cobra.Command, _ []string) error {
-			var err error
-			st, err = action.ParseRunEventStatus(status)
-			return err
-		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			a := action.NewAttestationEvent(&action.AttestationEventOpts{ActionsOpts: ActionOpts, LocalStatePath: attestationLocalStatePath})
+			// a progress signal never breaks the pipeline (spec R-009), so every
+			// failure, also a wrong call, is a warning and the command exits with success
+			if len(args) != 1 {
+				logger.Warn().Msgf("the event was not recorded: expected one event key, got %d arguments", len(args))
+				return nil
+			}
 
-			// a progress signal never breaks the pipeline (spec R-009)
+			st, err := action.ParseRunEventStatus(status)
+			if err != nil {
+				logger.Warn().Err(err).Msg("the event was not recorded")
+				return nil
+			}
+
+			a := action.NewAttestationEvent(&action.AttestationEventOpts{ActionsOpts: ActionOpts, LocalStatePath: attestationLocalStatePath})
 			recorded, err := a.Run(cmd.Context(), attestationID, args[0], st, message)
 			switch {
 			case err != nil:
@@ -68,8 +73,7 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 		},
 	}
 
-	cmd.Flags().StringVar(&status, "status", "", fmt.Sprintf("status of the step, valid options are %s", strings.Join(action.RunEventStatuses, ", ")))
-	cobra.CheckErr(cmd.MarkFlagRequired("status"))
+	cmd.Flags().StringVar(&status, "status", "", fmt.Sprintf("status of the step (required), valid options are %s", strings.Join(action.RunEventStatuses, ", ")))
 	cmd.Flags().StringVar(&message, "message", "", "message of the event, up to 1 KB")
 	flagAttestationID(cmd)
 
