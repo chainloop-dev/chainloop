@@ -66,7 +66,10 @@ func TestAttestationEventCmd(t *testing.T) {
 	const (
 		runID         = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
 		invalidStatus = "invalid status"
-		oneKey        = "one event key"
+		nameFlag      = "--name"
+		statusFlag    = "--status"
+		started       = "started"
+		sastScan      = "sast-scan"
 	)
 	// remote selects remote state, so no local state is needed
 	remote := func(args ...string) []string { return append(args, "--attestation-id", runID) }
@@ -76,26 +79,27 @@ func TestAttestationEventCmd(t *testing.T) {
 		args     []string
 		cpErr    error
 		wantSent bool
+		wantKey  string
 		wantWarn string
 		wantInfo string
 	}{
 		{
-			name: "recorded", args: remote("sast-scan", "--status", "started", "--message", "Semgrep"),
-			wantSent: true, wantInfo: "event recorded",
+			name: "recorded", args: remote(nameFlag, sastScan, statusFlag, started, "--message", "Semgrep"),
+			wantSent: true, wantKey: sastScan, wantInfo: "event recorded",
 		},
 		{
-			name: "rejected by the control plane", args: remote("sast.scan", "--status", "started"),
-			cpErr: status.Error(codes.InvalidArgument, "custom event key"), wantSent: true, wantWarn: "custom event key",
+			name: "rejected by the control plane", args: remote(nameFlag, "sast.scan", statusFlag, started),
+			cpErr: status.Error(codes.InvalidArgument, "custom event key"), wantSent: true, wantKey: "sast.scan", wantWarn: "custom event key",
 		},
 		{
-			name: "control plane without custom events", args: remote("sast-scan", "--status", "started"),
-			cpErr: status.Error(codes.Unimplemented, "unknown method"), wantSent: true, wantWarn: "unknown method",
+			name: "control plane without custom events", args: remote(nameFlag, sastScan, statusFlag, started),
+			cpErr: status.Error(codes.Unimplemented, "unknown method"), wantSent: true, wantKey: sastScan, wantWarn: "unknown method",
 		},
-		{name: "no attestation in progress", args: []string{"sast-scan", "--status", "started"}, wantWarn: "not yet initialized"},
-		{name: "invalid status", args: remote("sast-scan", "--status", "done"), wantWarn: invalidStatus},
-		{name: "missing status", args: remote("sast-scan"), wantWarn: invalidStatus},
-		{name: "missing key", args: remote("--status", "started"), wantWarn: oneKey},
-		{name: "two keys", args: remote("a", "b", "--status", "started"), wantWarn: oneKey},
+		{name: "no attestation in progress", args: []string{nameFlag, sastScan, statusFlag, started}, wantWarn: "not yet initialized"},
+		{name: "invalid status", args: remote(nameFlag, sastScan, statusFlag, "done"), wantWarn: invalidStatus},
+		{name: "missing status", args: remote(nameFlag, sastScan), wantWarn: invalidStatus},
+		{name: "missing name", args: remote(statusFlag, started), wantWarn: "--name is required"},
+		{name: "positional argument", args: remote(sastScan, statusFlag, started), wantWarn: "unexpected arguments"},
 	}
 
 	for _, tc := range testCases {
@@ -117,6 +121,7 @@ func TestAttestationEventCmd(t *testing.T) {
 				require.Len(t, got, 1)
 				assert.Equal(t, runID, got[0].GetWorkflowRunId())
 				assert.Equal(t, pb.WorkflowRunEvent_TYPE_CUSTOM, got[0].GetEvent().GetType())
+				assert.Equal(t, tc.wantKey, got[0].GetEvent().GetKey())
 			}
 
 			if tc.wantWarn != "" {

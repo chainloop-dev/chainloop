@@ -312,19 +312,19 @@ Record a custom step of the pipeline, for example a security scan, in the timeli
 The step shows in "chainloop workflow run describe" while the attestation is in progress, and as history after the push.
 
 Events are progress information only. They are not part of the signed attestation.
-The key uses letters, digits, "_" and "-", up to 64 characters. Events with the same key are one step of the timeline.
+The name uses letters, digits, "_" and "-", up to 64 characters. Events with the same name are one step of the timeline.
 If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.
 
 ```
-chainloop attestation event <key> [flags]
+chainloop attestation event [flags]
 ```
 
 Examples
 
 ```
 Record the start and the end of a step
-chainloop attestation event sast-scan --status started --message "Semgrep, ruleset p/ci"
-chainloop attestation event sast-scan --status succeeded
+chainloop attestation event --name sast-scan --status started --message "Semgrep, ruleset p/ci"
+chainloop attestation event --name sast-scan --status succeeded
 ```
 
 Options
@@ -333,6 +333,7 @@ Options
 --attestation-id string   Unique identifier of the in-progress attestation
 -h, --help[=true|false]       help for event
 --message string          message of the event, up to 1 KB
+--name string             name of the step (required), with letters, digits, _ and -, up to 64 characters
 --status string           status of the step (required), valid options are started, succeeded, failed, canceled
 ```
 
