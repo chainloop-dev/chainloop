@@ -804,12 +804,9 @@ func (c *Crafter) stageMaterial(ctx context.Context, m *schemaapi.CraftingSchema
 	}
 
 	// Check before crafting so that nothing is uploaded for a rejected material.
-	if _, found := c.CraftingState.GetAttestation().GetMaterials()[m.Name]; found {
-		if !addOptions.replace {
-			return nil, fmt.Errorf("%w: %q", ErrMaterialAlreadyExists, m.Name)
-		}
-
-		c.Logger.Info().Str("name", m.Name).Msg("material already set, replacing it")
+	_, exists := c.CraftingState.GetAttestation().GetMaterials()[m.Name]
+	if exists && !addOptions.replace {
+		return nil, fmt.Errorf("%w: %q", ErrMaterialAlreadyExists, m.Name)
 	}
 
 	// 3- Craft resulting material
@@ -911,6 +908,11 @@ func (c *Crafter) stageMaterial(ctx context.Context, m *schemaapi.CraftingSchema
 	policies.LogPolicyEvaluations(policyResults, c.Logger)
 
 	// 5 - Attach it to state
+	// Log only here, once the material is replaced: the kind auto-detection
+	// calls this once per probed kind, and the failed probes must not log.
+	if exists {
+		c.Logger.Info().Str("name", m.Name).Msg("material already set, replacing it")
+	}
 	if c.CraftingState.Attestation.Materials == nil {
 		c.CraftingState.Attestation.Materials = map[string]*api.Attestation_Material{m.Name: mt}
 	}
