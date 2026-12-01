@@ -77,6 +77,12 @@ func TestBuildWorkflowRunProgress(t *testing.T) {
 				Status: WorkflowRunMaterialFailed, LastError: "bad bomFormat", FailedAttempts: 1},
 		},
 		{
+			name: "failed add with no error text", contract: contract, events: []*WorkflowRunEvent{failed(progressSBOM, "")},
+			material: progressSBOM, wantTotal: 1,
+			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired,
+				Status: WorkflowRunMaterialFailed, FailedAttempts: 1},
+		},
+		{
 			name: "failed add, then a successful one", contract: contract,
 			events:   []*WorkflowRunEvent{failed(progressSBOM, "bad bomFormat"), added(progressSBOM, progressSBOMFile)},
 			material: progressSBOM, wantTotal: 1, wantProvided: 1,

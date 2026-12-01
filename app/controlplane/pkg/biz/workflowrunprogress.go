@@ -97,9 +97,10 @@ func BuildWorkflowRunProgress(contract *Contract, events []*WorkflowRunEvent) *W
 	// the attempts of each material, in the order they were first reported
 	type attempts struct {
 		lastSuccess *WorkflowRunEvent
-		// error of the last add, when it failed
-		lastError string
-		failed    int32
+		// whether the last add failed, and its error
+		lastFailed bool
+		lastError  string
+		failed     int32
 	}
 	byName := make(map[string]*attempts)
 	var order []string
@@ -117,9 +118,9 @@ func BuildWorkflowRunProgress(contract *Contract, events []*WorkflowRunEvent) *W
 			}
 			switch e.Status {
 			case WorkflowRunEventStatusSucceeded:
-				a.lastSuccess, a.lastError = e, ""
+				a.lastSuccess, a.lastFailed, a.lastError = e, false, ""
 			case WorkflowRunEventStatusFailed:
-				a.lastError = e.Message
+				a.lastFailed, a.lastError = true, e.Message
 				a.failed++
 			}
 		case attrs.Attestation != nil && e.Status == WorkflowRunEventStatusStarted:
@@ -143,7 +144,7 @@ func BuildWorkflowRunProgress(contract *Contract, events []*WorkflowRunEvent) *W
 		}
 
 		m.FailedAttempts, m.LastError = a.failed, a.lastError
-		if a.lastError != "" {
+		if a.lastFailed {
 			m.Status = WorkflowRunMaterialFailed
 		}
 

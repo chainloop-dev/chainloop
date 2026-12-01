@@ -296,7 +296,7 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 <details>
 <summary><strong>04 / 07 · Serve the write call with the checks of Store, and the events and progress in View (R-011)</strong></summary>
 
-`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `View` returns the events of the run, and, for a run in progress, the progress that `BuildWorkflowRunProgress` builds. The expected materials come from the start event, or else from the contract version. A failure to read the events does not fail `View`.
+`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `View` returns the events of the run, and, for a run in progress, the progress that `BuildWorkflowRunProgress` builds. The expected materials come from the start event, or else from the contract version. A failure to read the events does not fail `View`. `View` then returns no events and no progress, because a progress with no events would show all the materials as missing.
 
 | Caller | `RecordEvent` | `View` |
 |--------|---------------|--------|
