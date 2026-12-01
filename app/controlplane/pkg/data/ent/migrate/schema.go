@@ -1001,7 +1001,7 @@ var (
 		{Name: "id", Type: field.TypeUUID, Unique: true},
 		{Name: "created_at", Type: field.TypeTime, Default: "CURRENT_TIMESTAMP"},
 		{Name: "source", Type: field.TypeEnum, Enums: []string{"cli", "control_plane"}},
-		{Name: "type", Type: field.TypeEnum, Enums: []string{"attestation", "material"}},
+		{Name: "type", Type: field.TypeEnum, Enums: []string{"attestation", "material", "custom"}},
 		{Name: "key", Type: field.TypeString},
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"started", "succeeded", "failed", "canceled"}},
 		{Name: "message", Type: field.TypeString, Nullable: true, Size: 2147483647},

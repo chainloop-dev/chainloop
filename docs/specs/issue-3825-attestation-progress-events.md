@@ -97,8 +97,10 @@ The control plane MUST delete run events that are older than a retention period.
 ### R-008: Limits
 The control plane MUST reject an event that goes past a limit. The limits are 1,000 events for each run, 64 characters for a custom key, and 1 KB for a message. The CLI builds automatic keys from material names that the contract already accepts, so the custom key limit does not apply to them. Each field of an event also has a bound (D-010). Any key has at most 128 characters, and each attribute text at most 256 characters. Each list of policy names has at most 100 names of 256 characters. The CLI cuts a list of policy names to 100 before it sends it, and the policy counts stay complete. The CLI cuts a message to 1 KB before it sends it, so the error text of a failed action is not lost. When the control plane rejects an event, the CLI shows a warning and continues (R-002).
 
-### R-009: Custom events
-`chainloop attestation event <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, for example against an older control plane, it shows a warning and exits with success. A progress signal never breaks a pipeline.
+### ~~R-009: Custom events~~
+Superseded by R-012.
+
+~~`chainloop attestation event <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, for example against an older control plane, it shows a warning and exits with success. A progress signal never breaks a pipeline.~~
 
 ### R-010: Automatic events for every attestation
 Supersedes R-001. The CLI MUST record a run event at each action of the attestation, with no new flags, in local and remote state modes. The CLI records no event for the `push`. The closing event of the store shows it, and the signed attestation holds its policy results (D-011). The actions are:
@@ -110,6 +112,10 @@ Supersedes R-001. The CLI MUST record a run event at each action of the attestat
 ### R-011: Read the progress and the events of a run
 Supersedes R-003. A read call next to the run view MUST return the events of a run, oldest first. It has the permissions of the run view. For a run in progress, the call MUST also return the progress of the run. The progress has one row for each expected material, with its requirement and its status: missing, provided, or failed. It also has the required counts and the attestation policy results of `init`. The control plane builds the progress, so that the CLI, the UI, and other tools show it with no logic of their own (D-012). The expected materials are the ones that `init` resolves, from the contract and its policy groups. The start event lists them. A run whose start event has no list uses the materials of its contract.
 - Done when: a material that a policy group requires shows as missing until it is added. A failed `add` after a successful one keeps the material as provided, with the error.
+
+### R-012: Custom events
+Supersedes R-009. `chainloop attestation event --name <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The command takes the key with the `--name` flag, not as a positional argument, as `chainloop attestation add --name` does. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, it shows a warning and exits with success. This also applies to a wrong call, for example a missing `--name`, and to an older control plane. A progress signal never breaks a pipeline.
+- Done when: `chainloop attestation event --name sast-scan --status started` between `init` and `push` shows the step in `describe`. Each failure shows a warning, and the command exits with 0.
 
 ## Constraints
 
@@ -259,7 +265,7 @@ None.
 ## Milestones
 
 1. **Automatic progress.** Automatic events (R-001, R-002, R-005, R-006), the read call (R-003), `describe` for runs in progress (R-004), retention (R-007), and limits (R-008). R-010 supersedes R-001, and R-011 supersedes R-003.
-2. **Custom events.** `chainloop attestation event` (R-009).
+2. **Custom events.** `chainloop attestation event` (R-009). R-012 supersedes R-009.
 
 ## Risks
 

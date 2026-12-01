@@ -38,6 +38,7 @@ const (
 
 var repositoryOrganizationCommands = map[string]bool{
 	"init": true, "add": true, "push": true, "status": true, "reset": true,
+	"event": true,
 }
 
 var (
@@ -93,7 +94,7 @@ func newAttestationCmd() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&attestationLocalStatePath, "local-state-path", "", "path to store the attestation state locally, default: [tmpDir]/chainloop_attestation.tmp.json")
 
 	cmd.AddCommand(newAttestationInitCmd(), newAttestationAddCmd(), newAttestationStatusCmd(), newAttestationPushCmd(),
-		newAttestationResetCmd(), newAttestationVerifyCmd())
+		newAttestationResetCmd(), newAttestationVerifyCmd(), newAttestationEventCmd())
 
 	return cmd
 }

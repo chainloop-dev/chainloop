@@ -32,10 +32,11 @@ const (
 	// timelineMaxDetail keeps each line of the tree readable. JSON output has the full text.
 	timelineMaxDetail = 120
 
-	timelineFailed    = "failed"
-	timelineSourceCLI = "cli"
-	timelineStarted   = "started"
-	timelineSucceeded = "succeeded"
+	timelineFailed     = action.RunEventStatusFailed
+	timelineSourceCLI  = "cli"
+	timelineStarted    = action.RunEventStatusStarted
+	timelineSucceeded  = action.RunEventStatusSucceeded
+	timelineTypeCustom = action.RunEventTypeCustom
 )
 
 // timelineNode is one line of the timeline tree
@@ -81,8 +82,8 @@ func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.
 	reported := make(map[string]bool)
 	for _, key := range keys {
 		evs := groups[key]
-		switch key {
-		case timelineKeyAttestation:
+		switch {
+		case key == timelineKeyAttestation:
 			for _, e := range evs {
 				if e.Status == timelineStarted {
 					started = e
@@ -94,6 +95,9 @@ func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.
 			if last := evs[len(evs)-1]; last.Status != timelineStarted {
 				closing = last
 			}
+		case evs[len(evs)-1].Type == timelineTypeCustom:
+			// only a run in progress has progress, so only its open steps still run
+			nodes = append(nodes, timelineCustomStep(key, evs, progress != nil, now))
 		default:
 			if m := evs[len(evs)-1].Material; m != nil {
 				reported[m.Name] = true
@@ -145,11 +149,11 @@ func timelineHeader(started *action.RunEvent, events []*action.RunEvent, closing
 	case closing != nil:
 		end := "finished " + timelineTime(closing.CreatedAt)
 		if start != nil && closing.CreatedAt != nil {
-			end += fmt.Sprintf(" (%s)", closing.CreatedAt.Sub(*start).Round(time.Second))
+			end += fmt.Sprintf(" (%s)", timelineDuration(*start, *closing.CreatedAt))
 		}
 		parts = append(parts, end, timelineStatus(closing.Status))
 	case start != nil:
-		parts = append(parts, "running for "+now.Sub(*start).Round(time.Second).String())
+		parts = append(parts, "running for "+timelineDuration(*start, now))
 	}
 
 	if progress != nil {
@@ -282,10 +286,8 @@ func timelineStep(key string, evs []*action.RunEvent, materials map[string]*acti
 		}
 	}
 
+	timelineFoldEvents(node, evs)
 	if len(evs) == 1 {
-		if last.Message != "" {
-			node.details = append(node.details, timelineMessage(last))
-		}
 		return node
 	}
 
@@ -294,7 +296,6 @@ func timelineStep(key string, evs []*action.RunEvent, materials map[string]*acti
 		if e.Status == timelineFailed {
 			failed++
 		}
-		node.children = append(node.children, &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(e.Status), name: timelineMessage(e)})
 	}
 	switch {
 	case failed == 1:
@@ -304,6 +305,44 @@ func timelineStep(key string, evs []*action.RunEvent, materials map[string]*acti
 	}
 
 	return node
+}
+
+// timelineCustomStep is the line of a step that the pipeline recorded with
+// chainloop attestation event. It shows the status of its last event and its duration.
+// A step with more than one event folds its events below it.
+func timelineCustomStep(key string, evs []*action.RunEvent, inProgress bool, now time.Time) *timelineNode {
+	first, last := evs[0], evs[len(evs)-1]
+	node := &timelineNode{at: timelineTime(first.CreatedAt), symbol: timelineSymbol(last.Status), name: "step " + timelineQuote(key)}
+
+	switch {
+	case first.CreatedAt == nil:
+	case last.Status == timelineStarted && inProgress:
+		node.details = append(node.details, "running for "+timelineDuration(*first.CreatedAt, now))
+	case last.Status != timelineStarted && len(evs) > 1 && last.CreatedAt != nil:
+		node.details = append(node.details, "took "+timelineDuration(*first.CreatedAt, *last.CreatedAt))
+	}
+
+	timelineFoldEvents(node, evs)
+	return node
+}
+
+// timelineFoldEvents adds the message of a single event to the line of its step, or
+// folds the events of a repeated step below it
+func timelineFoldEvents(node *timelineNode, evs []*action.RunEvent) {
+	if len(evs) == 1 {
+		if evs[0].Message != "" {
+			node.details = append(node.details, timelineMessage(evs[0]))
+		}
+		return
+	}
+
+	for _, e := range evs {
+		node.children = append(node.children, &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(e.Status), name: timelineMessage(e)})
+	}
+}
+
+func timelineDuration(from, to time.Time) string {
+	return to.Sub(from).Round(time.Second).String()
 }
 
 // timelineEvidenceAction names what happened to a piece of evidence
@@ -372,7 +411,7 @@ func timelineSymbol(status string) string {
 		return text.FgHiGreen.Sprint("✓")
 	case timelineFailed:
 		return text.FgHiRed.Sprint("✗")
-	case "canceled":
+	case action.RunEventStatusCanceled:
 		return text.FgYellow.Sprint("⊘")
 	default:
 		return text.FgYellow.Sprint("●")

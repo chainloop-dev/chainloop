@@ -241,6 +241,7 @@ Workflow Contracts define the structure and requirements for CI/CD attestations.
 
 ### CLI Development
 - **Commands**: Add new commands in `cmd/` following Cobra patterns
+- **Flags, not positional arguments**: identify what a command acts on with a flag (for example `--name`, as in `chainloop attestation add --name sbom`), not with a positional argument
 - **Actions**: Implement business logic in `internal/action/`
 - **Policy Development**: Use `internal/policydevel/` for local policy testing
 - **Default Endpoints**: Override with `-ldflags` at build time using `defaultCASAPI` and `defaultCPAPI` variables

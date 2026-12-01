@@ -650,10 +650,12 @@ var (
 	pbToBizRunEventType = map[pb.WorkflowRunEvent_Type]biz.WorkflowRunEventType{
 		pb.WorkflowRunEvent_TYPE_ATTESTATION: biz.WorkflowRunEventTypeAttestation,
 		pb.WorkflowRunEvent_TYPE_MATERIAL:    biz.WorkflowRunEventTypeMaterial,
+		pb.WorkflowRunEvent_TYPE_CUSTOM:      biz.WorkflowRunEventTypeCustom,
 	}
 	bizToPbRunEventType = map[biz.WorkflowRunEventType]pb.WorkflowRunEvent_Type{
 		biz.WorkflowRunEventTypeAttestation: pb.WorkflowRunEvent_TYPE_ATTESTATION,
 		biz.WorkflowRunEventTypeMaterial:    pb.WorkflowRunEvent_TYPE_MATERIAL,
+		biz.WorkflowRunEventTypeCustom:      pb.WorkflowRunEvent_TYPE_CUSTOM,
 	}
 	pbToBizRunEventStatus = map[pb.WorkflowRunEvent_Status]biz.WorkflowRunEventStatus{
 		pb.WorkflowRunEvent_STATUS_STARTED:   biz.WorkflowRunEventStatusStarted,

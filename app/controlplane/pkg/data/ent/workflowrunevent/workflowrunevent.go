@@ -89,7 +89,7 @@ func SourceValidator(s biz.WorkflowRunEventSource) error {
 // TypeValidator is a validator for the "type" field enum values. It is called by the builders before save.
 func TypeValidator(_type biz.WorkflowRunEventType) error {
 	switch _type {
-	case "attestation", "material":
+	case "attestation", "material", "custom":
 		return nil
 	default:
 		return fmt.Errorf("workflowrunevent: invalid enum value for type field: %q", _type)

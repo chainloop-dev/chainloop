@@ -1,0 +1,86 @@
+//
+// Copyright 2026 The Chainloop Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cmd
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/chainloop-dev/chainloop/app/cli/pkg/action"
+	"github.com/spf13/cobra"
+)
+
+func newAttestationEventCmd() *cobra.Command {
+	var name, status, message string
+
+	cmd := &cobra.Command{
+		Use:   "event",
+		Short: "record a custom step of the pipeline in the progress of the attestation",
+		Long: `Record a custom step of the pipeline, for example a security scan, in the timeline of the attestation in progress.
+The step shows in "chainloop workflow run describe" while the attestation is in progress, and as history after the push.
+
+Events are progress information only. They are not part of the signed attestation.
+The name uses letters, digits, "_" and "-", up to 64 characters. Events with the same name are one step of the timeline.
+If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.`,
+		Example: `  # Record the start and the end of a step
+  chainloop attestation event --name sast-scan --status started --message "Semgrep, ruleset p/ci"
+  chainloop attestation event --name sast-scan --status succeeded`,
+		// the arguments are checked in RunE, so that a wrong call is a warning too
+		Args: cobra.ArbitraryArgs,
+		Annotations: map[string]string{
+			useAPIToken:                     trueString,
+			supportsFederatedAuthAnnotation: trueString,
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// a progress signal never breaks the pipeline (spec R-009), so every
+			// failure, also a wrong call, is a warning and the command exits with success
+			if len(args) > 0 {
+				logger.Warn().Msgf("the event was not recorded: unexpected arguments %q, set the step with --name", args)
+				return nil
+			}
+			if name == "" {
+				logger.Warn().Msg("the event was not recorded: --name is required")
+				return nil
+			}
+
+			st, err := action.ParseRunEventStatus(status)
+			if err != nil {
+				logger.Warn().Err(err).Msg("the event was not recorded")
+				return nil
+			}
+
+			a := action.NewAttestationEvent(&action.AttestationEventOpts{ActionsOpts: ActionOpts, LocalStatePath: attestationLocalStatePath})
+			recorded, err := a.Run(cmd.Context(), attestationID, name, st, message)
+			switch {
+			case err != nil:
+				logger.Warn().Err(err).Msg("the event was not recorded")
+			case !recorded:
+				logger.Info().Msg("dry run, the event was not recorded")
+			default:
+				logger.Info().Msg("event recorded")
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "name of the step (required), with letters, digits, _ and -, up to 64 characters")
+	cmd.Flags().StringVar(&status, "status", "", fmt.Sprintf("status of the step (required), valid options are %s", strings.Join(action.RunEventStatuses, ", ")))
+	cmd.Flags().StringVar(&message, "message", "", "message of the event, up to 1 KB")
+	flagAttestationID(cmd)
+
+	return cmd
+}

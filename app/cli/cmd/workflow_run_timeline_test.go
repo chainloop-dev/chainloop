@@ -40,6 +40,9 @@ func TestRenderRunTimeline(t *testing.T) {
 		return &action.RunEvent{CreatedAt: at(d), Source: timelineSourceCLI, Key: "chainloop.material." + name, Status: status, Message: msg,
 			Material: &action.RunEventMaterial{Name: name, Policies: policies}}
 	}
+	custom := func(d time.Duration, key, status, msg string) *action.RunEvent {
+		return &action.RunEvent{CreatedAt: at(d), Source: timelineSourceCLI, Type: timelineTypeCustom, Key: key, Status: status, Message: msg}
+	}
 
 	testCases := []struct {
 		name     string
@@ -96,6 +99,45 @@ func TestRenderRunTimeline(t *testing.T) {
 				"│  ├─ 10:01:02  ✓ succeeded\n" +
 				"│  └─ 10:02:02  ✗ material already exists in the attestation\n" +
 				"└─           ● waiting for push\n",
+		},
+		{
+			name: "run in progress, with custom steps",
+			events: []*action.RunEvent{
+				started,
+				custom(60*time.Second, "sast-scan", "started", "Semgrep, ruleset p/ci"),
+				material(90*time.Second, "sbom", "succeeded", "", nil),
+				custom(183*time.Second, "sast-scan", "succeeded", ""),
+				custom(200*time.Second, "unit-tests", "failed", "3 tests failed"),
+				custom(300*time.Second, "approval", "started", ""),
+			},
+			progress: &action.RunProgress{
+				RequiredTotal: 1, RequiredProvided: 1,
+				Materials: []*action.RunProgressMaterial{
+					{Name: "sbom", Requirement: action.RunMaterialRequired, Status: action.RunMaterialProvided},
+				},
+			},
+			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 1 required provided\n" +
+				"├─ 10:00:02  ✓ initialized            contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:01:02  ✓ step `sast-scan`       took 2m3s\n" +
+				"│  ├─ 10:01:02  ● Semgrep, ruleset p/ci\n" +
+				"│  └─ 10:03:05  ✓ succeeded\n" +
+				"├─ 10:01:32  ✓ added evidence `sbom`  required\n" +
+				"├─ 10:03:22  ✗ step `unit-tests`      3 tests failed\n" +
+				"├─ 10:05:02  ● step `approval`        running for 43s\n" +
+				"└─           ● waiting for push\n",
+		},
+		{
+			name: "stored run, with a custom step that never ended",
+			events: []*action.RunEvent{
+				started,
+				custom(60*time.Second, "approval", "started", "waiting for approval"),
+				{CreatedAt: at(120 * time.Second), Key: timelineKeyAttestation, Status: timelineSucceeded},
+			},
+			stored: &action.PolicyEvaluationStatus{},
+			want: "Timeline · started 10:00:02 · finished 10:02:02 (2m0s) · stored\n" +
+				"├─ 10:00:02  ✓ initialized        contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed\n" +
+				"├─ 10:01:02  ● step `approval`    waiting for approval\n" +
+				"└─ 10:02:02  ✓ pushed and stored\n",
 		},
 		{
 			name: "stored run",
