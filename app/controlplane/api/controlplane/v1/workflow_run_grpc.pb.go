@@ -428,8 +428,9 @@ var AttestationService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	WorkflowRunService_List_FullMethodName = "/controlplane.v1.WorkflowRunService/List"
-	WorkflowRunService_View_FullMethodName = "/controlplane.v1.WorkflowRunService/View"
+	WorkflowRunService_List_FullMethodName        = "/controlplane.v1.WorkflowRunService/List"
+	WorkflowRunService_View_FullMethodName        = "/controlplane.v1.WorkflowRunService/View"
+	WorkflowRunService_GetProgress_FullMethodName = "/controlplane.v1.WorkflowRunService/GetProgress"
 )
 
 // WorkflowRunServiceClient is the client API for WorkflowRunService service.
@@ -437,9 +438,9 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type WorkflowRunServiceClient interface {
 	List(ctx context.Context, in *WorkflowRunServiceListRequest, opts ...grpc.CallOption) (*WorkflowRunServiceListResponse, error)
-	// View returns the run, its attestation, its timeline of events, and, while the run
-	// is in progress, its progress
 	View(ctx context.Context, in *WorkflowRunServiceViewRequest, opts ...grpc.CallOption) (*WorkflowRunServiceViewResponse, error)
+	// Progress and timeline of a run. Clients poll it while the run is in progress.
+	GetProgress(ctx context.Context, in *WorkflowRunServiceGetProgressRequest, opts ...grpc.CallOption) (*WorkflowRunServiceGetProgressResponse, error)
 }
 
 type workflowRunServiceClient struct {
@@ -468,14 +469,23 @@ func (c *workflowRunServiceClient) View(ctx context.Context, in *WorkflowRunServ
 	return out, nil
 }
 
+func (c *workflowRunServiceClient) GetProgress(ctx context.Context, in *WorkflowRunServiceGetProgressRequest, opts ...grpc.CallOption) (*WorkflowRunServiceGetProgressResponse, error) {
+	out := new(WorkflowRunServiceGetProgressResponse)
+	err := c.cc.Invoke(ctx, WorkflowRunService_GetProgress_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WorkflowRunServiceServer is the server API for WorkflowRunService service.
 // All implementations must embed UnimplementedWorkflowRunServiceServer
 // for forward compatibility
 type WorkflowRunServiceServer interface {
 	List(context.Context, *WorkflowRunServiceListRequest) (*WorkflowRunServiceListResponse, error)
-	// View returns the run, its attestation, its timeline of events, and, while the run
-	// is in progress, its progress
 	View(context.Context, *WorkflowRunServiceViewRequest) (*WorkflowRunServiceViewResponse, error)
+	// Progress and timeline of a run. Clients poll it while the run is in progress.
+	GetProgress(context.Context, *WorkflowRunServiceGetProgressRequest) (*WorkflowRunServiceGetProgressResponse, error)
 	mustEmbedUnimplementedWorkflowRunServiceServer()
 }
 
@@ -488,6 +498,9 @@ func (UnimplementedWorkflowRunServiceServer) List(context.Context, *WorkflowRunS
 }
 func (UnimplementedWorkflowRunServiceServer) View(context.Context, *WorkflowRunServiceViewRequest) (*WorkflowRunServiceViewResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method View not implemented")
+}
+func (UnimplementedWorkflowRunServiceServer) GetProgress(context.Context, *WorkflowRunServiceGetProgressRequest) (*WorkflowRunServiceGetProgressResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetProgress not implemented")
 }
 func (UnimplementedWorkflowRunServiceServer) mustEmbedUnimplementedWorkflowRunServiceServer() {}
 
@@ -538,6 +551,24 @@ func _WorkflowRunService_View_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WorkflowRunService_GetProgress_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowRunServiceGetProgressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkflowRunServiceServer).GetProgress(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WorkflowRunService_GetProgress_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkflowRunServiceServer).GetProgress(ctx, req.(*WorkflowRunServiceGetProgressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WorkflowRunService_ServiceDesc is the grpc.ServiceDesc for WorkflowRunService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -552,6 +583,10 @@ var WorkflowRunService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "View",
 			Handler:    _WorkflowRunService_View_Handler,
+		},
+		{
+			MethodName: "GetProgress",
+			Handler:    _WorkflowRunService_GetProgress_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

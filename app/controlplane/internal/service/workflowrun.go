@@ -429,22 +429,6 @@ func (s *WorkflowRunService) View(ctx context.Context, req *pb.WorkflowRunServic
 		Verification: verificationResult,
 	}
 
-	// The timeline is reported data. A failure to read it does not fail the view.
-	events, err := s.runEventUseCase.List(ctx, run.ID.String())
-	if err != nil {
-		s.log.Warnw("msg", "failed to list the events of the run", "run", run.ID.String(), "error", err)
-	} else {
-		res.Events = make([]*pb.WorkflowRunEvent, 0, len(events))
-		for _, e := range events {
-			res.Events = append(res.Events, bizWorkflowRunEventToPb(e))
-		}
-
-		// A finished run shows its signed attestation instead
-		if run.State == string(biz.WorkflowRunInitialized) {
-			res.Progress = bizWorkflowRunProgressToPb(biz.BuildWorkflowRunProgress(contractAndVersion.Version.Schema, events))
-		}
-	}
-
 	return &pb.WorkflowRunServiceViewResponse{Result: res}, nil
 }
 
@@ -603,6 +587,48 @@ func pbPolicyStatusFilterToBiz(f pb.PolicyStatusFilter) chainloop.PolicyStatus {
 }
 
 // validateAndGetProjectID finds a project by name and verifies it's in the visible projects list
+// GetProgress returns the events of a run and, while the run is in progress, its progress.
+// It applies the same checks as View.
+func (s *WorkflowRunService) GetProgress(ctx context.Context, req *pb.WorkflowRunServiceGetProgressRequest) (*pb.WorkflowRunServiceGetProgressResponse, error) {
+	currentOrg, err := requireCurrentOrg(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	run, err := s.wrUseCase.GetByIDInOrg(ctx, currentOrg.ID, req.GetWorkflowRunId())
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+
+	// Enforce project-scoped RBAC on the workflow run
+	if err = s.authorizeResource(ctx, authz.PolicyWorkflowRunRead, authz.ResourceTypeProject, run.Workflow.ProjectID); err != nil {
+		return nil, err
+	}
+
+	events, err := s.runEventUseCase.List(ctx, run.ID.String())
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+
+	res := &pb.WorkflowRunServiceGetProgressResponse{Events: make([]*pb.WorkflowRunEvent, 0, len(events))}
+	for _, e := range events {
+		res.Events = append(res.Events, bizWorkflowRunEventToPb(e))
+	}
+
+	// A finished run shows its signed attestation instead
+	if run.State != string(biz.WorkflowRunInitialized) {
+		return res, nil
+	}
+
+	contractAndVersion, err := s.workflowContractUseCase.FindVersionByID(ctx, run.ContractVersionID.String())
+	if err != nil {
+		return nil, handleUseCaseErr(ctx, err, s.log)
+	}
+	res.Progress = bizWorkflowRunProgressToPb(biz.BuildWorkflowRunProgress(contractAndVersion.Version.Schema, events))
+
+	return res, nil
+}
+
 func (s *WorkflowRunService) validateAndGetProjectID(ctx context.Context, orgID, projectName string, visibleProjectIDs []uuid.UUID) (uuid.UUID, error) {
 	project, err := s.projectUseCase.FindProjectByReference(ctx, orgID, &biz.IdentityReference{Name: &projectName})
 	if err != nil {

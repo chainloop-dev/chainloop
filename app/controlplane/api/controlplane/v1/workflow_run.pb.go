@@ -293,7 +293,7 @@ func (x WorkflowRunProgress_Requirement) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkflowRunProgress_Requirement.Descriptor instead.
 func (WorkflowRunProgress_Requirement) EnumDescriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{21, 0}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{23, 0}
 }
 
 type WorkflowRunProgress_Status int32
@@ -348,7 +348,7 @@ func (x WorkflowRunProgress_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WorkflowRunProgress_Status.Descriptor instead.
 func (WorkflowRunProgress_Status) EnumDescriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{21, 1}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{23, 1}
 }
 
 type FindOrCreateWorkflowRequest struct {
@@ -1723,6 +1723,105 @@ func (*WorkflowRunServiceViewRequest_Id) isWorkflowRunServiceViewRequest_Ref() {
 
 func (*WorkflowRunServiceViewRequest_Digest) isWorkflowRunServiceViewRequest_Ref() {}
 
+type WorkflowRunServiceGetProgressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorkflowRunId string                 `protobuf:"bytes,1,opt,name=workflow_run_id,json=workflowRunId,proto3" json:"workflow_run_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkflowRunServiceGetProgressRequest) Reset() {
+	*x = WorkflowRunServiceGetProgressRequest{}
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkflowRunServiceGetProgressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkflowRunServiceGetProgressRequest) ProtoMessage() {}
+
+func (x *WorkflowRunServiceGetProgressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkflowRunServiceGetProgressRequest.ProtoReflect.Descriptor instead.
+func (*WorkflowRunServiceGetProgressRequest) Descriptor() ([]byte, []int) {
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *WorkflowRunServiceGetProgressRequest) GetWorkflowRunId() string {
+	if x != nil {
+		return x.WorkflowRunId
+	}
+	return ""
+}
+
+type WorkflowRunServiceGetProgressResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Progress of a run in progress, built by the control plane from its events.
+	// Not set for a finished run: the signed attestation is the source then.
+	Progress *WorkflowRunProgress `protobuf:"bytes,1,opt,name=progress,proto3" json:"progress,omitempty"`
+	// Timeline of the run, oldest first. Reported data, never part of the attestation.
+	Events        []*WorkflowRunEvent `protobuf:"bytes,2,rep,name=events,proto3" json:"events,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkflowRunServiceGetProgressResponse) Reset() {
+	*x = WorkflowRunServiceGetProgressResponse{}
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkflowRunServiceGetProgressResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkflowRunServiceGetProgressResponse) ProtoMessage() {}
+
+func (x *WorkflowRunServiceGetProgressResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkflowRunServiceGetProgressResponse.ProtoReflect.Descriptor instead.
+func (*WorkflowRunServiceGetProgressResponse) Descriptor() ([]byte, []int) {
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *WorkflowRunServiceGetProgressResponse) GetProgress() *WorkflowRunProgress {
+	if x != nil {
+		return x.Progress
+	}
+	return nil
+}
+
+func (x *WorkflowRunServiceGetProgressResponse) GetEvents() []*WorkflowRunEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
 // The progress of a run in progress, ready to show
 type WorkflowRunProgress struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1739,7 +1838,7 @@ type WorkflowRunProgress struct {
 
 func (x *WorkflowRunProgress) Reset() {
 	*x = WorkflowRunProgress{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[21]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1751,7 +1850,7 @@ func (x *WorkflowRunProgress) String() string {
 func (*WorkflowRunProgress) ProtoMessage() {}
 
 func (x *WorkflowRunProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[21]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1764,7 +1863,7 @@ func (x *WorkflowRunProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunProgress.ProtoReflect.Descriptor instead.
 func (*WorkflowRunProgress) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{21}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *WorkflowRunProgress) GetMaterials() []*WorkflowRunProgress_Material {
@@ -1804,7 +1903,7 @@ type WorkflowRunServiceViewResponse struct {
 
 func (x *WorkflowRunServiceViewResponse) Reset() {
 	*x = WorkflowRunServiceViewResponse{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[22]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1816,7 +1915,7 @@ func (x *WorkflowRunServiceViewResponse) String() string {
 func (*WorkflowRunServiceViewResponse) ProtoMessage() {}
 
 func (x *WorkflowRunServiceViewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[22]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1829,7 +1928,7 @@ func (x *WorkflowRunServiceViewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunServiceViewResponse.ProtoReflect.Descriptor instead.
 func (*WorkflowRunServiceViewResponse) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{22}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WorkflowRunServiceViewResponse) GetResult() *WorkflowRunServiceViewResponse_Result {
@@ -1848,7 +1947,7 @@ type AttestationServiceGetUploadCredsRequest struct {
 
 func (x *AttestationServiceGetUploadCredsRequest) Reset() {
 	*x = AttestationServiceGetUploadCredsRequest{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[23]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1860,7 +1959,7 @@ func (x *AttestationServiceGetUploadCredsRequest) String() string {
 func (*AttestationServiceGetUploadCredsRequest) ProtoMessage() {}
 
 func (x *AttestationServiceGetUploadCredsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[23]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1873,7 +1972,7 @@ func (x *AttestationServiceGetUploadCredsRequest) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use AttestationServiceGetUploadCredsRequest.ProtoReflect.Descriptor instead.
 func (*AttestationServiceGetUploadCredsRequest) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{23}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *AttestationServiceGetUploadCredsRequest) GetWorkflowRunId() string {
@@ -1892,7 +1991,7 @@ type AttestationServiceGetUploadCredsResponse struct {
 
 func (x *AttestationServiceGetUploadCredsResponse) Reset() {
 	*x = AttestationServiceGetUploadCredsResponse{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[24]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1904,7 +2003,7 @@ func (x *AttestationServiceGetUploadCredsResponse) String() string {
 func (*AttestationServiceGetUploadCredsResponse) ProtoMessage() {}
 
 func (x *AttestationServiceGetUploadCredsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[24]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1917,7 +2016,7 @@ func (x *AttestationServiceGetUploadCredsResponse) ProtoReflect() protoreflect.M
 
 // Deprecated: Use AttestationServiceGetUploadCredsResponse.ProtoReflect.Descriptor instead.
 func (*AttestationServiceGetUploadCredsResponse) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{24}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *AttestationServiceGetUploadCredsResponse) GetResult() *AttestationServiceGetUploadCredsResponse_Result {
@@ -1937,7 +2036,7 @@ type AttestationServiceGetContractResponse_Result struct {
 
 func (x *AttestationServiceGetContractResponse_Result) Reset() {
 	*x = AttestationServiceGetContractResponse_Result{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[25]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1949,7 +2048,7 @@ func (x *AttestationServiceGetContractResponse_Result) String() string {
 func (*AttestationServiceGetContractResponse_Result) ProtoMessage() {}
 
 func (x *AttestationServiceGetContractResponse_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[25]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2005,7 +2104,7 @@ type AttestationServiceInitResponse_Result struct {
 
 func (x *AttestationServiceInitResponse_Result) Reset() {
 	*x = AttestationServiceInitResponse_Result{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[26]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2017,7 +2116,7 @@ func (x *AttestationServiceInitResponse_Result) String() string {
 func (*AttestationServiceInitResponse_Result) ProtoMessage() {}
 
 func (x *AttestationServiceInitResponse_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[26]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2108,7 +2207,7 @@ type AttestationServiceInitResponse_SigningOptions struct {
 
 func (x *AttestationServiceInitResponse_SigningOptions) Reset() {
 	*x = AttestationServiceInitResponse_SigningOptions{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[27]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2120,7 +2219,7 @@ func (x *AttestationServiceInitResponse_SigningOptions) String() string {
 func (*AttestationServiceInitResponse_SigningOptions) ProtoMessage() {}
 
 func (x *AttestationServiceInitResponse_SigningOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[27]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2160,7 +2259,7 @@ type AttestationServiceStoreResponse_Result struct {
 
 func (x *AttestationServiceStoreResponse_Result) Reset() {
 	*x = AttestationServiceStoreResponse_Result{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[28]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2172,7 +2271,7 @@ func (x *AttestationServiceStoreResponse_Result) String() string {
 func (*AttestationServiceStoreResponse_Result) ProtoMessage() {}
 
 func (x *AttestationServiceStoreResponse_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[28]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2214,7 +2313,7 @@ type WorkflowRunEvent_AttestationAttributes struct {
 
 func (x *WorkflowRunEvent_AttestationAttributes) Reset() {
 	*x = WorkflowRunEvent_AttestationAttributes{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[29]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2226,7 +2325,7 @@ func (x *WorkflowRunEvent_AttestationAttributes) String() string {
 func (*WorkflowRunEvent_AttestationAttributes) ProtoMessage() {}
 
 func (x *WorkflowRunEvent_AttestationAttributes) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[29]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2311,7 +2410,7 @@ type WorkflowRunEvent_ExpectedMaterial struct {
 
 func (x *WorkflowRunEvent_ExpectedMaterial) Reset() {
 	*x = WorkflowRunEvent_ExpectedMaterial{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[30]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2323,7 +2422,7 @@ func (x *WorkflowRunEvent_ExpectedMaterial) String() string {
 func (*WorkflowRunEvent_ExpectedMaterial) ProtoMessage() {}
 
 func (x *WorkflowRunEvent_ExpectedMaterial) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[30]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2383,7 +2482,7 @@ type WorkflowRunEvent_MaterialAttributes struct {
 
 func (x *WorkflowRunEvent_MaterialAttributes) Reset() {
 	*x = WorkflowRunEvent_MaterialAttributes{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[31]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2395,7 +2494,7 @@ func (x *WorkflowRunEvent_MaterialAttributes) String() string {
 func (*WorkflowRunEvent_MaterialAttributes) ProtoMessage() {}
 
 func (x *WorkflowRunEvent_MaterialAttributes) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[31]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2473,7 +2572,7 @@ type WorkflowRunEvent_PolicyCounts struct {
 
 func (x *WorkflowRunEvent_PolicyCounts) Reset() {
 	*x = WorkflowRunEvent_PolicyCounts{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2485,7 +2584,7 @@ func (x *WorkflowRunEvent_PolicyCounts) String() string {
 func (*WorkflowRunEvent_PolicyCounts) ProtoMessage() {}
 
 func (x *WorkflowRunEvent_PolicyCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[32]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2556,7 +2655,7 @@ type WorkflowRunProgress_Material struct {
 
 func (x *WorkflowRunProgress_Material) Reset() {
 	*x = WorkflowRunProgress_Material{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2568,7 +2667,7 @@ func (x *WorkflowRunProgress_Material) String() string {
 func (*WorkflowRunProgress_Material) ProtoMessage() {}
 
 func (x *WorkflowRunProgress_Material) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[33]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2581,7 +2680,7 @@ func (x *WorkflowRunProgress_Material) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRunProgress_Material.ProtoReflect.Descriptor instead.
 func (*WorkflowRunProgress_Material) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{21, 0}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{23, 0}
 }
 
 func (x *WorkflowRunProgress_Material) GetName() string {
@@ -2653,19 +2752,14 @@ type WorkflowRunServiceViewResponse_Result struct {
 	WorkflowRun *WorkflowRunItem       `protobuf:"bytes,1,opt,name=workflow_run,json=workflowRun,proto3" json:"workflow_run,omitempty"`
 	Attestation *AttestationItem       `protobuf:"bytes,2,opt,name=attestation,proto3" json:"attestation,omitempty"`
 	// It will be nil if the verification is not possible (old or non-keyless attestations)
-	Verification *WorkflowRunServiceViewResponse_VerificationResult `protobuf:"bytes,3,opt,name=verification,proto3" json:"verification,omitempty"`
-	// Progress of a run in progress, built by the control plane from its events.
-	// Not set for a finished run: the signed attestation is the source then.
-	Progress *WorkflowRunProgress `protobuf:"bytes,6,opt,name=progress,proto3" json:"progress,omitempty"`
-	// Timeline of the run, oldest first. Reported data, never part of the attestation.
-	Events        []*WorkflowRunEvent `protobuf:"bytes,7,rep,name=events,proto3" json:"events,omitempty"`
+	Verification  *WorkflowRunServiceViewResponse_VerificationResult `protobuf:"bytes,3,opt,name=verification,proto3" json:"verification,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkflowRunServiceViewResponse_Result) Reset() {
 	*x = WorkflowRunServiceViewResponse_Result{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2677,7 +2771,7 @@ func (x *WorkflowRunServiceViewResponse_Result) String() string {
 func (*WorkflowRunServiceViewResponse_Result) ProtoMessage() {}
 
 func (x *WorkflowRunServiceViewResponse_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[34]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2690,7 +2784,7 @@ func (x *WorkflowRunServiceViewResponse_Result) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use WorkflowRunServiceViewResponse_Result.ProtoReflect.Descriptor instead.
 func (*WorkflowRunServiceViewResponse_Result) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{22, 0}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{24, 0}
 }
 
 func (x *WorkflowRunServiceViewResponse_Result) GetOrgName() string {
@@ -2721,20 +2815,6 @@ func (x *WorkflowRunServiceViewResponse_Result) GetVerification() *WorkflowRunSe
 	return nil
 }
 
-func (x *WorkflowRunServiceViewResponse_Result) GetProgress() *WorkflowRunProgress {
-	if x != nil {
-		return x.Progress
-	}
-	return nil
-}
-
-func (x *WorkflowRunServiceViewResponse_Result) GetEvents() []*WorkflowRunEvent {
-	if x != nil {
-		return x.Events
-	}
-	return nil
-}
-
 type WorkflowRunServiceViewResponse_VerificationResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// if it can be verified this will hold the result of the verification
@@ -2747,7 +2827,7 @@ type WorkflowRunServiceViewResponse_VerificationResult struct {
 
 func (x *WorkflowRunServiceViewResponse_VerificationResult) Reset() {
 	*x = WorkflowRunServiceViewResponse_VerificationResult{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2759,7 +2839,7 @@ func (x *WorkflowRunServiceViewResponse_VerificationResult) String() string {
 func (*WorkflowRunServiceViewResponse_VerificationResult) ProtoMessage() {}
 
 func (x *WorkflowRunServiceViewResponse_VerificationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[35]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2772,7 +2852,7 @@ func (x *WorkflowRunServiceViewResponse_VerificationResult) ProtoReflect() proto
 
 // Deprecated: Use WorkflowRunServiceViewResponse_VerificationResult.ProtoReflect.Descriptor instead.
 func (*WorkflowRunServiceViewResponse_VerificationResult) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{22, 1}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{24, 1}
 }
 
 func (x *WorkflowRunServiceViewResponse_VerificationResult) GetVerified() bool {
@@ -2799,7 +2879,7 @@ type AttestationServiceGetUploadCredsResponse_Result struct {
 
 func (x *AttestationServiceGetUploadCredsResponse_Result) Reset() {
 	*x = AttestationServiceGetUploadCredsResponse_Result{}
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[36]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2811,7 +2891,7 @@ func (x *AttestationServiceGetUploadCredsResponse_Result) String() string {
 func (*AttestationServiceGetUploadCredsResponse_Result) ProtoMessage() {}
 
 func (x *AttestationServiceGetUploadCredsResponse_Result) ProtoReflect() protoreflect.Message {
-	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[36]
+	mi := &file_controlplane_v1_workflow_run_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2824,7 +2904,7 @@ func (x *AttestationServiceGetUploadCredsResponse_Result) ProtoReflect() protore
 
 // Deprecated: Use AttestationServiceGetUploadCredsResponse_Result.ProtoReflect.Descriptor instead.
 func (*AttestationServiceGetUploadCredsResponse_Result) Descriptor() ([]byte, []int) {
-	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{24, 0}
+	return file_controlplane_v1_workflow_run_proto_rawDescGZIP(), []int{26, 0}
 }
 
 func (x *AttestationServiceGetUploadCredsResponse_Result) GetToken() string {
@@ -3018,7 +3098,12 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01H\x00R\x02id\x12!\n" +
 	"\x06digest\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01H\x00R\x06digest\x12\x16\n" +
 	"\x06verify\x18\x03 \x01(\bR\x06verifyB\f\n" +
-	"\x03ref\x12\x05\xbaH\x02\b\x01\"\xb6\a\n" +
+	"\x03ref\x12\x05\xbaH\x02\b\x01\"X\n" +
+	"$WorkflowRunServiceGetProgressRequest\x120\n" +
+	"\x0fworkflow_run_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\rworkflowRunId\"\xa4\x01\n" +
+	"%WorkflowRunServiceGetProgressResponse\x12@\n" +
+	"\bprogress\x18\x01 \x01(\v2$.controlplane.v1.WorkflowRunProgressR\bprogress\x129\n" +
+	"\x06events\x18\x02 \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\"\xb6\a\n" +
 	"\x13WorkflowRunProgress\x12K\n" +
 	"\tmaterials\x18\x01 \x03(\v2-.controlplane.v1.WorkflowRunProgress.MaterialR\tmaterials\x12%\n" +
 	"\x0erequired_total\x18\x02 \x01(\x05R\rrequiredTotal\x12+\n" +
@@ -3045,16 +3130,14 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_MISSING\x10\x01\x12\x13\n" +
 	"\x0fSTATUS_PROVIDED\x10\x02\x12\x11\n" +
-	"\rSTATUS_FAILED\x10\x03\"\xdd\x04\n" +
+	"\rSTATUS_FAILED\x10\x03\"\xe0\x03\n" +
 	"\x1eWorkflowRunServiceViewResponse\x12N\n" +
-	"\x06result\x18\x01 \x01(\v26.controlplane.v1.WorkflowRunServiceViewResponse.ResultR\x06result\x1a\x91\x03\n" +
+	"\x06result\x18\x01 \x01(\v26.controlplane.v1.WorkflowRunServiceViewResponse.ResultR\x06result\x1a\x94\x02\n" +
 	"\x06Result\x12\x19\n" +
 	"\borg_name\x18\x05 \x01(\tR\aorgName\x12C\n" +
 	"\fworkflow_run\x18\x01 \x01(\v2 .controlplane.v1.WorkflowRunItemR\vworkflowRun\x12B\n" +
 	"\vattestation\x18\x02 \x01(\v2 .controlplane.v1.AttestationItemR\vattestation\x12f\n" +
-	"\fverification\x18\x03 \x01(\v2B.controlplane.v1.WorkflowRunServiceViewResponse.VerificationResultR\fverification\x12@\n" +
-	"\bprogress\x18\x06 \x01(\v2$.controlplane.v1.WorkflowRunProgressR\bprogress\x129\n" +
-	"\x06events\x18\a \x03(\v2!.controlplane.v1.WorkflowRunEventR\x06events\x1aW\n" +
+	"\fverification\x18\x03 \x01(\v2B.controlplane.v1.WorkflowRunServiceViewResponse.VerificationResultR\fverification\x1aW\n" +
 	"\x12VerificationResult\x12\x1a\n" +
 	"\bverified\x18\x01 \x01(\bR\bverified\x12%\n" +
 	"\x0efailure_reason\x18\x02 \x01(\tR\rfailureReason\"Q\n" +
@@ -3074,10 +3157,11 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x06Cancel\x120.controlplane.v1.AttestationServiceCancelRequest\x1a1.controlplane.v1.AttestationServiceCancelResponse\x12|\n" +
 	"\vRecordEvent\x125.controlplane.v1.AttestationServiceRecordEventRequest\x1a6.controlplane.v1.AttestationServiceRecordEventResponse\x12v\n" +
 	"\tGetPolicy\x123.controlplane.v1.AttestationServiceGetPolicyRequest\x1a4.controlplane.v1.AttestationServiceGetPolicyResponse\x12\x85\x01\n" +
-	"\x0eGetPolicyGroup\x128.controlplane.v1.AttestationServiceGetPolicyGroupRequest\x1a9.controlplane.v1.AttestationServiceGetPolicyGroupResponse2\xe6\x01\n" +
+	"\x0eGetPolicyGroup\x128.controlplane.v1.AttestationServiceGetPolicyGroupRequest\x1a9.controlplane.v1.AttestationServiceGetPolicyGroupResponse2\xe4\x02\n" +
 	"\x12WorkflowRunService\x12g\n" +
 	"\x04List\x12..controlplane.v1.WorkflowRunServiceListRequest\x1a/.controlplane.v1.WorkflowRunServiceListResponse\x12g\n" +
-	"\x04View\x12..controlplane.v1.WorkflowRunServiceViewRequest\x1a/.controlplane.v1.WorkflowRunServiceViewResponseBLZJgithub.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1;v1b\x06proto3"
+	"\x04View\x12..controlplane.v1.WorkflowRunServiceViewRequest\x1a/.controlplane.v1.WorkflowRunServiceViewResponse\x12|\n" +
+	"\vGetProgress\x125.controlplane.v1.WorkflowRunServiceGetProgressRequest\x1a6.controlplane.v1.WorkflowRunServiceGetProgressResponseBLZJgithub.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1;v1b\x06proto3"
 
 var (
 	file_controlplane_v1_workflow_run_proto_rawDescOnce sync.Once
@@ -3092,7 +3176,7 @@ func file_controlplane_v1_workflow_run_proto_rawDescGZIP() []byte {
 }
 
 var file_controlplane_v1_workflow_run_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_controlplane_v1_workflow_run_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_controlplane_v1_workflow_run_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_controlplane_v1_workflow_run_proto_goTypes = []any{
 	(AttestationServiceCancelRequest_TriggerType)(0),          // 0: controlplane.v1.AttestationServiceCancelRequest.TriggerType
 	(WorkflowRunEvent_Source)(0),                              // 1: controlplane.v1.WorkflowRunEvent.Source
@@ -3121,107 +3205,111 @@ var file_controlplane_v1_workflow_run_proto_goTypes = []any{
 	(*WorkflowRunServiceListRequest)(nil),                     // 24: controlplane.v1.WorkflowRunServiceListRequest
 	(*WorkflowRunServiceListResponse)(nil),                    // 25: controlplane.v1.WorkflowRunServiceListResponse
 	(*WorkflowRunServiceViewRequest)(nil),                     // 26: controlplane.v1.WorkflowRunServiceViewRequest
-	(*WorkflowRunProgress)(nil),                               // 27: controlplane.v1.WorkflowRunProgress
-	(*WorkflowRunServiceViewResponse)(nil),                    // 28: controlplane.v1.WorkflowRunServiceViewResponse
-	(*AttestationServiceGetUploadCredsRequest)(nil),           // 29: controlplane.v1.AttestationServiceGetUploadCredsRequest
-	(*AttestationServiceGetUploadCredsResponse)(nil),          // 30: controlplane.v1.AttestationServiceGetUploadCredsResponse
-	(*AttestationServiceGetContractResponse_Result)(nil),      // 31: controlplane.v1.AttestationServiceGetContractResponse.Result
-	(*AttestationServiceInitResponse_Result)(nil),             // 32: controlplane.v1.AttestationServiceInitResponse.Result
-	(*AttestationServiceInitResponse_SigningOptions)(nil),     // 33: controlplane.v1.AttestationServiceInitResponse.SigningOptions
-	(*AttestationServiceStoreResponse_Result)(nil),            // 34: controlplane.v1.AttestationServiceStoreResponse.Result
-	(*WorkflowRunEvent_AttestationAttributes)(nil),            // 35: controlplane.v1.WorkflowRunEvent.AttestationAttributes
-	(*WorkflowRunEvent_ExpectedMaterial)(nil),                 // 36: controlplane.v1.WorkflowRunEvent.ExpectedMaterial
-	(*WorkflowRunEvent_MaterialAttributes)(nil),               // 37: controlplane.v1.WorkflowRunEvent.MaterialAttributes
-	(*WorkflowRunEvent_PolicyCounts)(nil),                     // 38: controlplane.v1.WorkflowRunEvent.PolicyCounts
-	(*WorkflowRunProgress_Material)(nil),                      // 39: controlplane.v1.WorkflowRunProgress.Material
-	(*WorkflowRunServiceViewResponse_Result)(nil),             // 40: controlplane.v1.WorkflowRunServiceViewResponse.Result
-	(*WorkflowRunServiceViewResponse_VerificationResult)(nil), // 41: controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
-	(*AttestationServiceGetUploadCredsResponse_Result)(nil),   // 42: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
-	(*WorkflowItem)(nil),                                      // 43: controlplane.v1.WorkflowItem
-	(*v1.Policy)(nil),                                         // 44: workflowcontract.v1.Policy
-	(*v1.PolicyGroup)(nil),                                    // 45: workflowcontract.v1.PolicyGroup
-	(v1.CraftingSchema_Runner_RunnerType)(0),                  // 46: workflowcontract.v1.CraftingSchema.Runner.RunnerType
-	(*timestamppb.Timestamp)(nil),                             // 47: google.protobuf.Timestamp
-	(RunStatus)(0),                                            // 48: controlplane.v1.RunStatus
-	(PolicyViolationsFilter)(0),                               // 49: controlplane.v1.PolicyViolationsFilter
-	(PolicyStatusFilter)(0),                                   // 50: controlplane.v1.PolicyStatusFilter
-	(PolicyGatesFilter)(0),                                    // 51: controlplane.v1.PolicyGatesFilter
-	(*CursorPaginationRequest)(nil),                           // 52: controlplane.v1.CursorPaginationRequest
-	(*WorkflowRunItem)(nil),                                   // 53: controlplane.v1.WorkflowRunItem
-	(*CursorPaginationResponse)(nil),                          // 54: controlplane.v1.CursorPaginationResponse
-	(*WorkflowContractVersionItem)(nil),                       // 55: controlplane.v1.WorkflowContractVersionItem
-	(*AttestationItem)(nil),                                   // 56: controlplane.v1.AttestationItem
-	(*CASBackendItem)(nil),                                    // 57: controlplane.v1.CASBackendItem
+	(*WorkflowRunServiceGetProgressRequest)(nil),              // 27: controlplane.v1.WorkflowRunServiceGetProgressRequest
+	(*WorkflowRunServiceGetProgressResponse)(nil),             // 28: controlplane.v1.WorkflowRunServiceGetProgressResponse
+	(*WorkflowRunProgress)(nil),                               // 29: controlplane.v1.WorkflowRunProgress
+	(*WorkflowRunServiceViewResponse)(nil),                    // 30: controlplane.v1.WorkflowRunServiceViewResponse
+	(*AttestationServiceGetUploadCredsRequest)(nil),           // 31: controlplane.v1.AttestationServiceGetUploadCredsRequest
+	(*AttestationServiceGetUploadCredsResponse)(nil),          // 32: controlplane.v1.AttestationServiceGetUploadCredsResponse
+	(*AttestationServiceGetContractResponse_Result)(nil),      // 33: controlplane.v1.AttestationServiceGetContractResponse.Result
+	(*AttestationServiceInitResponse_Result)(nil),             // 34: controlplane.v1.AttestationServiceInitResponse.Result
+	(*AttestationServiceInitResponse_SigningOptions)(nil),     // 35: controlplane.v1.AttestationServiceInitResponse.SigningOptions
+	(*AttestationServiceStoreResponse_Result)(nil),            // 36: controlplane.v1.AttestationServiceStoreResponse.Result
+	(*WorkflowRunEvent_AttestationAttributes)(nil),            // 37: controlplane.v1.WorkflowRunEvent.AttestationAttributes
+	(*WorkflowRunEvent_ExpectedMaterial)(nil),                 // 38: controlplane.v1.WorkflowRunEvent.ExpectedMaterial
+	(*WorkflowRunEvent_MaterialAttributes)(nil),               // 39: controlplane.v1.WorkflowRunEvent.MaterialAttributes
+	(*WorkflowRunEvent_PolicyCounts)(nil),                     // 40: controlplane.v1.WorkflowRunEvent.PolicyCounts
+	(*WorkflowRunProgress_Material)(nil),                      // 41: controlplane.v1.WorkflowRunProgress.Material
+	(*WorkflowRunServiceViewResponse_Result)(nil),             // 42: controlplane.v1.WorkflowRunServiceViewResponse.Result
+	(*WorkflowRunServiceViewResponse_VerificationResult)(nil), // 43: controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
+	(*AttestationServiceGetUploadCredsResponse_Result)(nil),   // 44: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
+	(*WorkflowItem)(nil),                                      // 45: controlplane.v1.WorkflowItem
+	(*v1.Policy)(nil),                                         // 46: workflowcontract.v1.Policy
+	(*v1.PolicyGroup)(nil),                                    // 47: workflowcontract.v1.PolicyGroup
+	(v1.CraftingSchema_Runner_RunnerType)(0),                  // 48: workflowcontract.v1.CraftingSchema.Runner.RunnerType
+	(*timestamppb.Timestamp)(nil),                             // 49: google.protobuf.Timestamp
+	(RunStatus)(0),                                            // 50: controlplane.v1.RunStatus
+	(PolicyViolationsFilter)(0),                               // 51: controlplane.v1.PolicyViolationsFilter
+	(PolicyStatusFilter)(0),                                   // 52: controlplane.v1.PolicyStatusFilter
+	(PolicyGatesFilter)(0),                                    // 53: controlplane.v1.PolicyGatesFilter
+	(*CursorPaginationRequest)(nil),                           // 54: controlplane.v1.CursorPaginationRequest
+	(*WorkflowRunItem)(nil),                                   // 55: controlplane.v1.WorkflowRunItem
+	(*CursorPaginationResponse)(nil),                          // 56: controlplane.v1.CursorPaginationResponse
+	(*WorkflowContractVersionItem)(nil),                       // 57: controlplane.v1.WorkflowContractVersionItem
+	(*AttestationItem)(nil),                                   // 58: controlplane.v1.AttestationItem
+	(*CASBackendItem)(nil),                                    // 59: controlplane.v1.CASBackendItem
 }
 var file_controlplane_v1_workflow_run_proto_depIdxs = []int32{
-	43, // 0: controlplane.v1.FindOrCreateWorkflowResponse.result:type_name -> controlplane.v1.WorkflowItem
-	44, // 1: controlplane.v1.AttestationServiceGetPolicyResponse.policy:type_name -> workflowcontract.v1.Policy
+	45, // 0: controlplane.v1.FindOrCreateWorkflowResponse.result:type_name -> controlplane.v1.WorkflowItem
+	46, // 1: controlplane.v1.AttestationServiceGetPolicyResponse.policy:type_name -> workflowcontract.v1.Policy
 	10, // 2: controlplane.v1.AttestationServiceGetPolicyResponse.reference:type_name -> controlplane.v1.RemotePolicyReference
-	45, // 3: controlplane.v1.AttestationServiceGetPolicyGroupResponse.group:type_name -> workflowcontract.v1.PolicyGroup
+	47, // 3: controlplane.v1.AttestationServiceGetPolicyGroupResponse.group:type_name -> workflowcontract.v1.PolicyGroup
 	10, // 4: controlplane.v1.AttestationServiceGetPolicyGroupResponse.reference:type_name -> controlplane.v1.RemotePolicyReference
-	31, // 5: controlplane.v1.AttestationServiceGetContractResponse.result:type_name -> controlplane.v1.AttestationServiceGetContractResponse.Result
-	46, // 6: controlplane.v1.AttestationServiceInitRequest.runner:type_name -> workflowcontract.v1.CraftingSchema.Runner.RunnerType
-	32, // 7: controlplane.v1.AttestationServiceInitResponse.result:type_name -> controlplane.v1.AttestationServiceInitResponse.Result
-	34, // 8: controlplane.v1.AttestationServiceStoreResponse.result:type_name -> controlplane.v1.AttestationServiceStoreResponse.Result
+	33, // 5: controlplane.v1.AttestationServiceGetContractResponse.result:type_name -> controlplane.v1.AttestationServiceGetContractResponse.Result
+	48, // 6: controlplane.v1.AttestationServiceInitRequest.runner:type_name -> workflowcontract.v1.CraftingSchema.Runner.RunnerType
+	34, // 7: controlplane.v1.AttestationServiceInitResponse.result:type_name -> controlplane.v1.AttestationServiceInitResponse.Result
+	36, // 8: controlplane.v1.AttestationServiceStoreResponse.result:type_name -> controlplane.v1.AttestationServiceStoreResponse.Result
 	0,  // 9: controlplane.v1.AttestationServiceCancelRequest.trigger:type_name -> controlplane.v1.AttestationServiceCancelRequest.TriggerType
 	23, // 10: controlplane.v1.AttestationServiceRecordEventRequest.event:type_name -> controlplane.v1.WorkflowRunEvent
-	47, // 11: controlplane.v1.WorkflowRunEvent.created_at:type_name -> google.protobuf.Timestamp
+	49, // 11: controlplane.v1.WorkflowRunEvent.created_at:type_name -> google.protobuf.Timestamp
 	1,  // 12: controlplane.v1.WorkflowRunEvent.source:type_name -> controlplane.v1.WorkflowRunEvent.Source
 	2,  // 13: controlplane.v1.WorkflowRunEvent.type:type_name -> controlplane.v1.WorkflowRunEvent.Type
 	3,  // 14: controlplane.v1.WorkflowRunEvent.status:type_name -> controlplane.v1.WorkflowRunEvent.Status
-	35, // 15: controlplane.v1.WorkflowRunEvent.attestation:type_name -> controlplane.v1.WorkflowRunEvent.AttestationAttributes
-	37, // 16: controlplane.v1.WorkflowRunEvent.material:type_name -> controlplane.v1.WorkflowRunEvent.MaterialAttributes
-	48, // 17: controlplane.v1.WorkflowRunServiceListRequest.status:type_name -> controlplane.v1.RunStatus
-	49, // 18: controlplane.v1.WorkflowRunServiceListRequest.policy_violations:type_name -> controlplane.v1.PolicyViolationsFilter
-	50, // 19: controlplane.v1.WorkflowRunServiceListRequest.policy_status:type_name -> controlplane.v1.PolicyStatusFilter
-	51, // 20: controlplane.v1.WorkflowRunServiceListRequest.policy_gates:type_name -> controlplane.v1.PolicyGatesFilter
-	52, // 21: controlplane.v1.WorkflowRunServiceListRequest.pagination:type_name -> controlplane.v1.CursorPaginationRequest
-	53, // 22: controlplane.v1.WorkflowRunServiceListResponse.result:type_name -> controlplane.v1.WorkflowRunItem
-	54, // 23: controlplane.v1.WorkflowRunServiceListResponse.pagination:type_name -> controlplane.v1.CursorPaginationResponse
-	39, // 24: controlplane.v1.WorkflowRunProgress.materials:type_name -> controlplane.v1.WorkflowRunProgress.Material
-	38, // 25: controlplane.v1.WorkflowRunProgress.attestation_policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
-	40, // 26: controlplane.v1.WorkflowRunServiceViewResponse.result:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.Result
-	42, // 27: controlplane.v1.AttestationServiceGetUploadCredsResponse.result:type_name -> controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
-	43, // 28: controlplane.v1.AttestationServiceGetContractResponse.Result.workflow:type_name -> controlplane.v1.WorkflowItem
-	55, // 29: controlplane.v1.AttestationServiceGetContractResponse.Result.contract:type_name -> controlplane.v1.WorkflowContractVersionItem
-	53, // 30: controlplane.v1.AttestationServiceInitResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
-	33, // 31: controlplane.v1.AttestationServiceInitResponse.Result.signing_options:type_name -> controlplane.v1.AttestationServiceInitResponse.SigningOptions
-	38, // 32: controlplane.v1.WorkflowRunEvent.AttestationAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
-	36, // 33: controlplane.v1.WorkflowRunEvent.AttestationAttributes.expected_materials:type_name -> controlplane.v1.WorkflowRunEvent.ExpectedMaterial
-	38, // 34: controlplane.v1.WorkflowRunEvent.MaterialAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
-	4,  // 35: controlplane.v1.WorkflowRunProgress.Material.requirement:type_name -> controlplane.v1.WorkflowRunProgress.Requirement
-	5,  // 36: controlplane.v1.WorkflowRunProgress.Material.status:type_name -> controlplane.v1.WorkflowRunProgress.Status
-	38, // 37: controlplane.v1.WorkflowRunProgress.Material.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
-	53, // 38: controlplane.v1.WorkflowRunServiceViewResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
-	56, // 39: controlplane.v1.WorkflowRunServiceViewResponse.Result.attestation:type_name -> controlplane.v1.AttestationItem
-	41, // 40: controlplane.v1.WorkflowRunServiceViewResponse.Result.verification:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
-	27, // 41: controlplane.v1.WorkflowRunServiceViewResponse.Result.progress:type_name -> controlplane.v1.WorkflowRunProgress
-	23, // 42: controlplane.v1.WorkflowRunServiceViewResponse.Result.events:type_name -> controlplane.v1.WorkflowRunEvent
-	57, // 43: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result.backend:type_name -> controlplane.v1.CASBackendItem
+	37, // 15: controlplane.v1.WorkflowRunEvent.attestation:type_name -> controlplane.v1.WorkflowRunEvent.AttestationAttributes
+	39, // 16: controlplane.v1.WorkflowRunEvent.material:type_name -> controlplane.v1.WorkflowRunEvent.MaterialAttributes
+	50, // 17: controlplane.v1.WorkflowRunServiceListRequest.status:type_name -> controlplane.v1.RunStatus
+	51, // 18: controlplane.v1.WorkflowRunServiceListRequest.policy_violations:type_name -> controlplane.v1.PolicyViolationsFilter
+	52, // 19: controlplane.v1.WorkflowRunServiceListRequest.policy_status:type_name -> controlplane.v1.PolicyStatusFilter
+	53, // 20: controlplane.v1.WorkflowRunServiceListRequest.policy_gates:type_name -> controlplane.v1.PolicyGatesFilter
+	54, // 21: controlplane.v1.WorkflowRunServiceListRequest.pagination:type_name -> controlplane.v1.CursorPaginationRequest
+	55, // 22: controlplane.v1.WorkflowRunServiceListResponse.result:type_name -> controlplane.v1.WorkflowRunItem
+	56, // 23: controlplane.v1.WorkflowRunServiceListResponse.pagination:type_name -> controlplane.v1.CursorPaginationResponse
+	29, // 24: controlplane.v1.WorkflowRunServiceGetProgressResponse.progress:type_name -> controlplane.v1.WorkflowRunProgress
+	23, // 25: controlplane.v1.WorkflowRunServiceGetProgressResponse.events:type_name -> controlplane.v1.WorkflowRunEvent
+	41, // 26: controlplane.v1.WorkflowRunProgress.materials:type_name -> controlplane.v1.WorkflowRunProgress.Material
+	40, // 27: controlplane.v1.WorkflowRunProgress.attestation_policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
+	42, // 28: controlplane.v1.WorkflowRunServiceViewResponse.result:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.Result
+	44, // 29: controlplane.v1.AttestationServiceGetUploadCredsResponse.result:type_name -> controlplane.v1.AttestationServiceGetUploadCredsResponse.Result
+	45, // 30: controlplane.v1.AttestationServiceGetContractResponse.Result.workflow:type_name -> controlplane.v1.WorkflowItem
+	57, // 31: controlplane.v1.AttestationServiceGetContractResponse.Result.contract:type_name -> controlplane.v1.WorkflowContractVersionItem
+	55, // 32: controlplane.v1.AttestationServiceInitResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
+	35, // 33: controlplane.v1.AttestationServiceInitResponse.Result.signing_options:type_name -> controlplane.v1.AttestationServiceInitResponse.SigningOptions
+	40, // 34: controlplane.v1.WorkflowRunEvent.AttestationAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
+	38, // 35: controlplane.v1.WorkflowRunEvent.AttestationAttributes.expected_materials:type_name -> controlplane.v1.WorkflowRunEvent.ExpectedMaterial
+	40, // 36: controlplane.v1.WorkflowRunEvent.MaterialAttributes.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
+	4,  // 37: controlplane.v1.WorkflowRunProgress.Material.requirement:type_name -> controlplane.v1.WorkflowRunProgress.Requirement
+	5,  // 38: controlplane.v1.WorkflowRunProgress.Material.status:type_name -> controlplane.v1.WorkflowRunProgress.Status
+	40, // 39: controlplane.v1.WorkflowRunProgress.Material.policies:type_name -> controlplane.v1.WorkflowRunEvent.PolicyCounts
+	55, // 40: controlplane.v1.WorkflowRunServiceViewResponse.Result.workflow_run:type_name -> controlplane.v1.WorkflowRunItem
+	58, // 41: controlplane.v1.WorkflowRunServiceViewResponse.Result.attestation:type_name -> controlplane.v1.AttestationItem
+	43, // 42: controlplane.v1.WorkflowRunServiceViewResponse.Result.verification:type_name -> controlplane.v1.WorkflowRunServiceViewResponse.VerificationResult
+	59, // 43: controlplane.v1.AttestationServiceGetUploadCredsResponse.Result.backend:type_name -> controlplane.v1.CASBackendItem
 	6,  // 44: controlplane.v1.AttestationService.FindOrCreateWorkflow:input_type -> controlplane.v1.FindOrCreateWorkflowRequest
 	13, // 45: controlplane.v1.AttestationService.GetContract:input_type -> controlplane.v1.AttestationServiceGetContractRequest
 	15, // 46: controlplane.v1.AttestationService.Init:input_type -> controlplane.v1.AttestationServiceInitRequest
 	17, // 47: controlplane.v1.AttestationService.Store:input_type -> controlplane.v1.AttestationServiceStoreRequest
-	29, // 48: controlplane.v1.AttestationService.GetUploadCreds:input_type -> controlplane.v1.AttestationServiceGetUploadCredsRequest
+	31, // 48: controlplane.v1.AttestationService.GetUploadCreds:input_type -> controlplane.v1.AttestationServiceGetUploadCredsRequest
 	19, // 49: controlplane.v1.AttestationService.Cancel:input_type -> controlplane.v1.AttestationServiceCancelRequest
 	21, // 50: controlplane.v1.AttestationService.RecordEvent:input_type -> controlplane.v1.AttestationServiceRecordEventRequest
 	8,  // 51: controlplane.v1.AttestationService.GetPolicy:input_type -> controlplane.v1.AttestationServiceGetPolicyRequest
 	11, // 52: controlplane.v1.AttestationService.GetPolicyGroup:input_type -> controlplane.v1.AttestationServiceGetPolicyGroupRequest
 	24, // 53: controlplane.v1.WorkflowRunService.List:input_type -> controlplane.v1.WorkflowRunServiceListRequest
 	26, // 54: controlplane.v1.WorkflowRunService.View:input_type -> controlplane.v1.WorkflowRunServiceViewRequest
-	7,  // 55: controlplane.v1.AttestationService.FindOrCreateWorkflow:output_type -> controlplane.v1.FindOrCreateWorkflowResponse
-	14, // 56: controlplane.v1.AttestationService.GetContract:output_type -> controlplane.v1.AttestationServiceGetContractResponse
-	16, // 57: controlplane.v1.AttestationService.Init:output_type -> controlplane.v1.AttestationServiceInitResponse
-	18, // 58: controlplane.v1.AttestationService.Store:output_type -> controlplane.v1.AttestationServiceStoreResponse
-	30, // 59: controlplane.v1.AttestationService.GetUploadCreds:output_type -> controlplane.v1.AttestationServiceGetUploadCredsResponse
-	20, // 60: controlplane.v1.AttestationService.Cancel:output_type -> controlplane.v1.AttestationServiceCancelResponse
-	22, // 61: controlplane.v1.AttestationService.RecordEvent:output_type -> controlplane.v1.AttestationServiceRecordEventResponse
-	9,  // 62: controlplane.v1.AttestationService.GetPolicy:output_type -> controlplane.v1.AttestationServiceGetPolicyResponse
-	12, // 63: controlplane.v1.AttestationService.GetPolicyGroup:output_type -> controlplane.v1.AttestationServiceGetPolicyGroupResponse
-	25, // 64: controlplane.v1.WorkflowRunService.List:output_type -> controlplane.v1.WorkflowRunServiceListResponse
-	28, // 65: controlplane.v1.WorkflowRunService.View:output_type -> controlplane.v1.WorkflowRunServiceViewResponse
-	55, // [55:66] is the sub-list for method output_type
-	44, // [44:55] is the sub-list for method input_type
+	27, // 55: controlplane.v1.WorkflowRunService.GetProgress:input_type -> controlplane.v1.WorkflowRunServiceGetProgressRequest
+	7,  // 56: controlplane.v1.AttestationService.FindOrCreateWorkflow:output_type -> controlplane.v1.FindOrCreateWorkflowResponse
+	14, // 57: controlplane.v1.AttestationService.GetContract:output_type -> controlplane.v1.AttestationServiceGetContractResponse
+	16, // 58: controlplane.v1.AttestationService.Init:output_type -> controlplane.v1.AttestationServiceInitResponse
+	18, // 59: controlplane.v1.AttestationService.Store:output_type -> controlplane.v1.AttestationServiceStoreResponse
+	32, // 60: controlplane.v1.AttestationService.GetUploadCreds:output_type -> controlplane.v1.AttestationServiceGetUploadCredsResponse
+	20, // 61: controlplane.v1.AttestationService.Cancel:output_type -> controlplane.v1.AttestationServiceCancelResponse
+	22, // 62: controlplane.v1.AttestationService.RecordEvent:output_type -> controlplane.v1.AttestationServiceRecordEventResponse
+	9,  // 63: controlplane.v1.AttestationService.GetPolicy:output_type -> controlplane.v1.AttestationServiceGetPolicyResponse
+	12, // 64: controlplane.v1.AttestationService.GetPolicyGroup:output_type -> controlplane.v1.AttestationServiceGetPolicyGroupResponse
+	25, // 65: controlplane.v1.WorkflowRunService.List:output_type -> controlplane.v1.WorkflowRunServiceListResponse
+	30, // 66: controlplane.v1.WorkflowRunService.View:output_type -> controlplane.v1.WorkflowRunServiceViewResponse
+	28, // 67: controlplane.v1.WorkflowRunService.GetProgress:output_type -> controlplane.v1.WorkflowRunServiceGetProgressResponse
+	56, // [56:68] is the sub-list for method output_type
+	44, // [44:56] is the sub-list for method input_type
 	44, // [44:44] is the sub-list for extension type_name
 	44, // [44:44] is the sub-list for extension extendee
 	0,  // [0:44] is the sub-list for field type_name
@@ -3250,7 +3338,7 @@ func file_controlplane_v1_workflow_run_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_controlplane_v1_workflow_run_proto_rawDesc), len(file_controlplane_v1_workflow_run_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   37,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -46,9 +46,9 @@ service AttestationService {
 // Administrative service for the operator
 service WorkflowRunService {
   rpc List(WorkflowRunServiceListRequest) returns (WorkflowRunServiceListResponse);
-  // View returns the run, its attestation, its timeline of events, and, while the run
-  // is in progress, its progress
   rpc View(WorkflowRunServiceViewRequest) returns (WorkflowRunServiceViewResponse);
+  // Progress and timeline of a run. Clients poll it while the run is in progress.
+  rpc GetProgress(WorkflowRunServiceGetProgressRequest) returns (WorkflowRunServiceGetProgressResponse);
 }
 
 message FindOrCreateWorkflowRequest {
@@ -390,6 +390,18 @@ message WorkflowRunServiceViewRequest {
   bool verify = 3;
 }
 
+message WorkflowRunServiceGetProgressRequest {
+  string workflow_run_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message WorkflowRunServiceGetProgressResponse {
+  // Progress of a run in progress, built by the control plane from its events.
+  // Not set for a finished run: the signed attestation is the source then.
+  WorkflowRunProgress progress = 1;
+  // Timeline of the run, oldest first. Reported data, never part of the attestation.
+  repeated WorkflowRunEvent events = 2;
+}
+
 // The progress of a run in progress, ready to show
 message WorkflowRunProgress {
   // One row for each expected material, in contract order, then the materials not in the contract
@@ -443,11 +455,6 @@ message WorkflowRunServiceViewResponse {
     AttestationItem attestation = 2;
     // It will be nil if the verification is not possible (old or non-keyless attestations)
     VerificationResult verification = 3;
-    // Progress of a run in progress, built by the control plane from its events.
-    // Not set for a finished run: the signed attestation is the source then.
-    WorkflowRunProgress progress = 6;
-    // Timeline of the run, oldest first. Reported data, never part of the attestation.
-    repeated WorkflowRunEvent events = 7;
   }
 
   message VerificationResult {

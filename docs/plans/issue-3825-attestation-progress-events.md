@@ -29,7 +29,7 @@ While an attestation is in progress, `chainloop workflow run describe` shows onl
 
 ### How
 
-The CLI records a run event after each attestation action, through a new call in the attestation API. The call is best effort, as other optional CLI calls are. The control plane stores the events in a new table next to the workflow run. It closes the timeline when it stores, cancels, or expires the run, and the run expiry job also deletes old events. The run view of the workflow run API returns the events. For a run in progress, it also returns the progress, which the control plane builds from the expected materials and the events. The run view keeps its access rules.
+The CLI records a run event after each attestation action, through a new call in the attestation API. The call is best effort, as other optional CLI calls are. The control plane stores the events in a new table next to the workflow run. It closes the timeline when it stores, cancels, or expires the run, and the run expiry job also deletes old events. A new call in the workflow run API, `GetProgress`, returns the events. For a run in progress, it also returns the progress, which the control plane builds from the expected materials and the events. The call has the access rules of the run view, and the run view does not change.
 
 ### Rollout
 
@@ -49,7 +49,7 @@ flowchart LR
   end
   subgraph CP["Control plane"]
     svcA["attestation API: RecordEvent"]:::new
-    svcR["workflow run API: View with events and progress"]:::changed
+    svcR["workflow run API: GetProgress"]:::new
     biz["run events use case"]:::new
     fin["store, cancel, expire"]:::changed
     exp["run expiry job"]:::changed
@@ -71,7 +71,7 @@ flowchart LR
 
 Green: new. Yellow: changed. No color: unchanged.
 
-Where does an event go from the CI job to the user? The CLI sends it to the attestation API. The control plane stores it with the run. `describe` gets it, and the progress that the control plane builds from it, through the run view.
+Where does an event go from the CI job to the user? The CLI sends it to the attestation API. The control plane stores it with the run. `describe` gets it, and the progress that the control plane builds from it, through `GetProgress`.
 
 **Data model**
 
@@ -96,7 +96,7 @@ One new table. A deleted run deletes its events. An index on the run and the tim
 | Impact on | What changes | Where |
 |-----------|--------------|-------|
 | Users | CI users see progress in `describe` (see User-facing changes). Operators get one new retention value. | `app/cli/cmd/`, `deployment/chainloop/` |
-| Other parts of the product | The platform UI can poll the run view for the events and the progress. No change to it in this plan. The run store, cancel, and expiry paths write one more row, and the expiry job also deletes old events. | `app/controlplane/pkg/data/`, `app/controlplane/pkg/biz/` |
+| Other parts of the product | The platform UI can poll `GetProgress` for the events and the progress. No change to it in this plan. The run store, cancel, and expiry paths write one more row, and the expiry job also deletes old events. | `app/controlplane/pkg/data/`, `app/controlplane/pkg/biz/` |
 | Data and migrations | New table `workflow_run_events`, with a foreign key to `workflow_runs` (cascade delete). The same migration creates its two indexes. The table is new and empty, so the migration locks no existing rows. | `app/controlplane/pkg/data/ent/schema/`, `app/controlplane/pkg/data/ent/migrate/migrations/` |
 | Rollout | Deploy the control plane before the CLI release. A CLI that comes first gets "not supported" and stops sending for the rest of each command. | none outside this repository |
 | Compatibility | An older CLI sends no events, and `describe` shows its runs as today. Some older CLIs send events but no expected materials. Their runs get a progress from the materials of the contract, with no policy group materials. A new CLI against an older control plane stops sending for the rest of each command, with no warning. `describe` against an older control plane shows the run as today. | `app/cli/pkg/action/` |
@@ -117,6 +117,8 @@ R-005, R-008, R-011 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 
  service WorkflowRunService {
    rpc View(WorkflowRunServiceViewRequest) returns (WorkflowRunServiceViewResponse);
++  // Progress and timeline of a run. Clients poll it while the run is in progress.
++  rpc GetProgress(WorkflowRunServiceGetProgressRequest) returns (WorkflowRunServiceGetProgressResponse);
  }
 +
 +message AttestationServiceRecordEventRequest {
@@ -126,14 +128,14 @@ R-005, R-008, R-011 (M1) and R-009 (M2). `app/controlplane/api/controlplane/v1/w
 +}
 +message AttestationServiceRecordEventResponse {}
 +
-+message WorkflowRunServiceViewResponse {
-+  message Result {
-+    // ... existing fields
-+    // Progress of a run in progress, built by the control plane. Not set for a finished run.
-+    WorkflowRunProgress progress = 6;
-+    // Timeline of the run, oldest first
-+    repeated WorkflowRunEvent events = 7;
-+  }
++message WorkflowRunServiceGetProgressRequest {
++  string workflow_run_id = 1 [(buf.validate.field).string.uuid = true];
++}
++message WorkflowRunServiceGetProgressResponse {
++  // Progress of a run in progress, built by the control plane. Not set for a finished run.
++  WorkflowRunProgress progress = 1;
++  // Timeline of the run, oldest first
++  repeated WorkflowRunEvent events = 2;
 +}
 +
 +// One row for each expected material, then the materials not in the contract (spec D-012)
@@ -181,7 +183,7 @@ $ chainloop workflow run describe --id 7c1e...
 INF the attestation crafting process is in progress, it has not been received yet
 ```
 
-After. JSON output (`-o json`) gets an `events` list with the fields of the API message. It also gets the `progress` object of the run view. For each material, it has the requirement, status, value, policy counts, last error, and failed attempts. It also has the required counts and the attestation policy counts.
+After. JSON output (`-o json`) gets an `events` list with the fields of the API message. It also gets the `progress` object of `GetProgress`. For each material, it has the requirement, status, value, policy counts, last error, and failed attempts. It also has the required counts and the attestation policy counts.
 
 ```console
 $ chainloop workflow run describe --id 7c1e...
@@ -231,7 +233,7 @@ R-007. `deployment/chainloop/values.yaml`, rendered into the control plane confi
 
 ### M1: Automatic progress
 
-The control plane gets the event table, the write call, the closing events, and the deletion of old events. Its run view returns the events and the progress. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the run view returns the events and the progress, and the run expiry job also deletes old events.
+The control plane gets the event table, the write call, the closing events, and the deletion of old events. `GetProgress` returns the events and the progress. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the run view returns the events and the progress, and the run expiry job also deletes old events.
 
 **Done when:** a CI attestation with a failed and a repeated `add` shows in `describe` as in User-facing changes. The closing event matches the run status after store, reset, and expiry. Tested by the CLI action tests and the control plane integration tests.
 
@@ -245,12 +247,13 @@ Add the calls and messages of the API snippet, without the custom type, and with
 | New call | Classified as | Copies |
 |----------|---------------|--------|
 | `RecordEvent` | exempt from the authz middleware. The existing `AttestationService` rules apply the attestation auth, with no change to the gRPC server. | the classification of `Store` and `Cancel` |
-| `View` (events and progress) | no change: its operations map entry with `PolicyWorkflowRunRead` | `View` |
+| `GetProgress` | operations map entry with `PolicyWorkflowRunRead` | `View` |
 
 | File | Change |
 |------|--------|
 | `app/controlplane/api/controlplane/v1/workflow_run.proto` | Add the calls and messages. Run `buf format -w` and `make api`. |
 | `app/controlplane/api/gen/` | Generated code. Keep `frontend/google/protobuf/descriptor.ts` as on main. |
+| `app/controlplane/pkg/authz/authz.go` | Map `/controlplane.v1.WorkflowRunService/GetProgress` to `PolicyWorkflowRunRead`. |
 | `app/controlplane/pkg/authz/authz_consistency_test.go` | Add `RecordEvent` to the exempt list next to `Store` and `Cancel`. |
 
 </details>
@@ -294,11 +297,11 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 </details>
 
 <details>
-<summary><strong>04 / 07 · Serve the write call with the checks of Store, and the events and progress in View (R-011)</strong></summary>
+<summary><strong>04 / 07 · Serve the write call with the checks of Store, and GetProgress with the checks of View (R-011)</strong></summary>
 
-`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `View` returns the events of the run, and, for a run in progress, the progress that `BuildWorkflowRunProgress` builds. The expected materials come from the start event, or else from the contract version. A failure to read the events does not fail `View`. `View` then returns no events and no progress, because a progress with no events would show all the materials as missing.
+`RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `GetProgress` copies the checks of `View`. It returns the events of the run, and, for a run in progress, the progress that `BuildWorkflowRunProgress` builds. The expected materials come from the start event, or else from the contract version. `View` does not change.
 
-| Caller | `RecordEvent` | `View` |
+| Caller | `RecordEvent` | `GetProgress` |
 |--------|---------------|--------|
 | Any caller that `Store` accepts for the run | allowed | allowed |
 | Token pinned to another workflow | denied | allowed, as `View` allows the project of the token |
@@ -310,9 +313,9 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 | File | Change |
 |------|--------|
 | `app/controlplane/internal/service/attestation.go` | Add `RecordEvent`. |
-| `app/controlplane/internal/service/workflowrun.go` | Add the events and the progress to `View`. |
+| `app/controlplane/internal/service/workflowrun.go` | Add `GetProgress`. |
 | `app/controlplane/pkg/biz/workflowrunprogress.go` | `BuildWorkflowRunProgress`: one row for each expected material, the last successful add for the provided state, failed attempts, groups counted once. |
-| `app/controlplane/internal/service/workflowrunevent_integration_test.go` | Add an integration table test for each row, and for a type that does not match its attributes. For each row, check that `RecordEvent` gives the same result as `Store`, and that `View` returns the events and the progress of a run in progress. |
+| `app/controlplane/internal/service/workflowrunevent_integration_test.go` | Add an integration table test for each row, and for a type that does not match its attributes. For each row, check that `RecordEvent` gives the same result as `Store`, and `GetProgress` the same result as `View`. Check that `GetProgress` returns the events and the progress of a run in progress. |
 
 </details>
 
@@ -356,16 +359,16 @@ Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-sec
 <details>
 <summary><strong>07 / 07 · Show the progress in workflow run describe (R-004, R-011)</strong></summary>
 
-`describe` shows the events and the progress that `View` returns, with no logic of its own for the checklist (spec D-012). It shows the timeline as a tree: one line for each step, with the events of a repeated step below it. A step shows its last successful add, with the failed attempts below it, as the progress does. The materials that the progress lists as missing show as "missing evidence" lines. The last line is "pushed and stored" from the closing event (spec D-011). It shows the policy status of the signed attestation and the short digest. A run in progress ends with "waiting for push", and a reset or expired run ends with its status and message. For a finished run, it prints the timeline after the attestation. An older control plane returns no events and no progress, and `describe` shows the run as before.
+`describe` calls `GetProgress` after `View`, and shows the events and the progress that it returns, with no logic of its own for the checklist (spec D-012). It shows the timeline as a tree: one line for each step, with the events of a repeated step below it. A step shows its last successful add, with the failed attempts below it, as the progress does. The materials that the progress lists as missing show as "missing evidence" lines. The last line is "pushed and stored" from the closing event (spec D-011). It shows the policy status of the signed attestation and the short digest. A run in progress ends with "waiting for push", and a reset or expired run ends with its status and message. For a finished run, it prints the timeline after the attestation. A run with no events from the CLI, as from an older CLI, shows no timeline. Any error from `GetProgress` keeps the current output, and `describe` does not fail. `Unimplemented` gives a debug log, and other errors give a warning.
 
 | File | Change |
 |------|--------|
-| `app/cli/pkg/action/workflow_run_describe.go` | Map the events and the progress of the `View` response. |
+| `app/cli/pkg/action/workflow_run_describe.go` | Call `GetProgress`, and map its events and progress. |
 | `app/cli/cmd/workflow_workflow_run_describe.go` | Print the timeline after the run table, and after the attestation for a finished run. |
 | `app/cli/cmd/workflow_run_timeline.go` | Render the timeline tree from the events and the progress. |
 | `app/cli/cmd/workflow_run_timeline_test.go` | Add tests of the exact output: run in progress, a failed add after a successful one, stored run, blocked run, expired run. |
-| `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: a run in progress with its progress, an expired run, an older control plane with no events. |
-| `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` returns `Unimplemented`, `View` returns no events, and the `add` and `describe` callers succeed. |
+| `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: a run in progress with its progress, an expired run, a run with no events, `Unimplemented`, other error. |
+| `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` and `GetProgress` return `Unimplemented`, and the `add` and `describe` callers succeed. |
 
 </details>
 
@@ -408,7 +411,7 @@ None.
 | The run page in the UI | The UI is in another repository (spec Non-Goal). | A ticket in the platform repository |
 | Expiry on inactivity, events on the audit bus | Spec Non-Goals. | none |
 
-Not checked: the load of 1,000 events for each run on the largest installs. Also not checked: whether the run view, with up to 1,000 events and the progress, can serve the poll rate of the platform UI.
+Not checked: the load of 1,000 events for each run on the largest installs. Also not checked: whether `GetProgress`, with up to 1,000 events and the progress, can serve the poll rate of the platform UI.
 
 | Risk | Mitigation |
 |------|------------|

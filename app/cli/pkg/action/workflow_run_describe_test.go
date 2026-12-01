@@ -28,6 +28,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -161,20 +163,28 @@ func TestPBPolicyEvaluationsRefToAction(t *testing.T) {
 	}
 }
 
-// fakeRunViewServer serves View for one run, with the events and the progress it is given
+// fakeRunViewServer serves View for one run, and GetProgress with the events, the progress,
+// or the error it is given
 type fakeRunViewServer struct {
 	pb.UnimplementedWorkflowRunServiceServer
-	status   pb.RunStatus
-	events   []*pb.WorkflowRunEvent
-	progress *pb.WorkflowRunProgress
+	status      pb.RunStatus
+	events      []*pb.WorkflowRunEvent
+	progress    *pb.WorkflowRunProgress
+	progressErr error
 }
 
 func (f *fakeRunViewServer) View(context.Context, *pb.WorkflowRunServiceViewRequest) (*pb.WorkflowRunServiceViewResponse, error) {
 	return &pb.WorkflowRunServiceViewResponse{Result: &pb.WorkflowRunServiceViewResponse_Result{
 		WorkflowRun: &pb.WorkflowRunItem{Id: testRunID, Status: f.status, CreatedAt: timestamppb.Now()},
-		Events:      f.events,
-		Progress:    f.progress,
 	}}, nil
+}
+
+func (f *fakeRunViewServer) GetProgress(context.Context, *pb.WorkflowRunServiceGetProgressRequest) (*pb.WorkflowRunServiceGetProgressResponse, error) {
+	if f.progressErr != nil {
+		return nil, f.progressErr
+	}
+
+	return &pb.WorkflowRunServiceGetProgressResponse{Events: f.events, Progress: f.progress}, nil
 }
 
 func TestWorkflowRunDescribeEvents(t *testing.T) {
@@ -217,8 +227,16 @@ func TestWorkflowRunDescribeEvents(t *testing.T) {
 			wantEvents: 2,
 		},
 		{
-			name:   "older control plane, with no events and no progress",
+			name:   "run with no events, as from an older CLI",
 			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED},
+		},
+		{
+			name:   "older control plane",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, progressErr: status.Error(codes.Unimplemented, "unknown method")},
+		},
+		{
+			name:   "other error",
+			server: &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, progressErr: status.Error(codes.Internal, "boom")},
 		},
 	}
 
@@ -228,7 +246,7 @@ func TestWorkflowRunDescribeEvents(t *testing.T) {
 
 			got, err := NewWorkflowRunDescribe(&ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()}).
 				Run(context.Background(), &WorkflowRunDescribeOpts{RunID: testRunID})
-			require.NoError(t, err)
+			require.NoError(t, err, "describe never fails because of the progress")
 
 			assert.Len(t, got.Events, tc.wantEvents)
 			assert.Equal(t, tc.wantProgress, got.Progress)

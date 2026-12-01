@@ -38,6 +38,8 @@ import (
 	"github.com/sigstore/sigstore/pkg/cryptoutils"
 	"github.com/sigstore/sigstore/pkg/signature"
 	sigdsee "github.com/sigstore/sigstore/pkg/signature/dsse"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type WorkflowRunDescribe struct {
@@ -214,11 +216,8 @@ func (action *WorkflowRunDescribe) Run(ctx context.Context, opts *WorkflowRunDes
 		item.WorkflowRun.FinishedAt = toTimePtr(wr.FinishedAt.AsTime())
 	}
 
-	// An older control plane returns no events and no progress: describe shows the run as before
-	for _, e := range resp.GetResult().GetEvents() {
-		item.Events = append(item.Events, pbRunEventToAction(e))
-	}
-	item.Progress = pbRunProgressToAction(resp.GetResult().GetProgress())
+	// Progress and events are optional: without them, describe shows the run as before
+	action.addRunProgress(ctx, client, wr.GetId(), item)
 
 	att := resp.GetResult().GetAttestation()
 	// The item does not have associated attestation
@@ -674,6 +673,25 @@ var (
 		pb.WorkflowRunProgress_STATUS_FAILED:   RunMaterialFailed,
 	}
 )
+
+// addRunProgress adds the events and the progress of the run to the item. An older control
+// plane does not have the call, and an error never fails describe.
+func (action *WorkflowRunDescribe) addRunProgress(ctx context.Context, client pb.WorkflowRunServiceClient, runID string, item *WorkflowRunItemFull) {
+	resp, err := client.GetProgress(ctx, &pb.WorkflowRunServiceGetProgressRequest{WorkflowRunId: runID})
+	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			action.cfg.Logger.Debug().Err(err).Msg("the control plane does not support run progress")
+		} else {
+			action.cfg.Logger.Warn().Err(err).Msg("failed to retrieve the progress of the run")
+		}
+		return
+	}
+
+	for _, e := range resp.GetEvents() {
+		item.Events = append(item.Events, pbRunEventToAction(e))
+	}
+	item.Progress = pbRunProgressToAction(resp.GetProgress())
+}
 
 func pbRunProgressToAction(in *pb.WorkflowRunProgress) *RunProgress {
 	if in == nil {

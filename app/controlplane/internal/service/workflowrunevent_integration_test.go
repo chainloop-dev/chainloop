@@ -34,8 +34,8 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-// RecordEvent copies the checks of Store, and View returns the events with its own checks. No
-// new policy is involved, so every caller keeps the access it has to the run itself.
+// RecordEvent copies the checks of Store, and GetProgress copies the checks of View. No new
+// policy is involved, so every caller keeps the access it has to the run itself.
 type workflowRunEventRBACIntegrationSuite struct {
 	testhelpers.UseCasesEachTestSuite
 	org, otherOrg        *biz.Organization
@@ -273,23 +273,26 @@ func (s *workflowRunEventRBACIntegrationSuite) TestCallerTable() {
 				s.assertOutcome(tc.wantRecord, storeErr)
 			}
 
+			_, err = s.runSvc.GetProgress(tc.apiCtx(), &pb.WorkflowRunServiceGetProgressRequest{WorkflowRunId: tc.runID()})
+			s.assertOutcome(tc.wantView, err)
+
 			_, viewErr := s.runSvc.View(tc.apiCtx(), &pb.WorkflowRunServiceViewRequest{Ref: &pb.WorkflowRunServiceViewRequest_Id{Id: tc.runID()}})
 			s.assertOutcome(tc.wantView, viewErr)
 		})
 	}
 }
 
-func (s *workflowRunEventRBACIntegrationSuite) TestRecordAndView() {
+func (s *workflowRunEventRBACIntegrationSuite) TestRecordAndGetProgress() {
 	ctx := s.attCtxForToken(s.org, s.orgToken)
 	runID := s.runA.ID.String()
 
 	_, err := s.attSvc.RecordEvent(ctx, materialEventRequest(runID))
 	s.Require().NoError(err)
 
-	view := func() *pb.WorkflowRunServiceViewResponse_Result {
-		resp, err := s.runSvc.View(s.apiCtxForToken(s.org, s.orgToken), &pb.WorkflowRunServiceViewRequest{Ref: &pb.WorkflowRunServiceViewRequest_Id{Id: runID}})
+	view := func() *pb.WorkflowRunServiceGetProgressResponse {
+		resp, err := s.runSvc.GetProgress(s.apiCtxForToken(s.org, s.orgToken), &pb.WorkflowRunServiceGetProgressRequest{WorkflowRunId: runID})
 		s.Require().NoError(err)
-		return resp.GetResult()
+		return resp
 	}
 
 	res := view()

@@ -33,6 +33,7 @@ const (
 	timelineMaxDetail = 120
 
 	timelineFailed    = "failed"
+	timelineSourceCLI = "cli"
 	timelineStarted   = "started"
 	timelineSucceeded = "succeeded"
 )
@@ -52,7 +53,9 @@ type timelineNode struct {
 // that are still missing, and the push that is still to come. The closing event of the
 // control plane is the last line, with the policy status of the stored attestation.
 func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.RunProgress, stored *action.PolicyEvaluationStatus, now time.Time) {
-	if len(events) == 0 {
+	// An older CLI records no events, and the run shows as before. The closing event of the
+	// control plane alone is not a timeline.
+	if !slices.ContainsFunc(events, func(e *action.RunEvent) bool { return e.Source == timelineSourceCLI }) {
 		return
 	}
 

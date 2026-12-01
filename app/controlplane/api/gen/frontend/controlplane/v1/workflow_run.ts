@@ -480,6 +480,20 @@ export interface WorkflowRunServiceViewRequest {
   verify: boolean;
 }
 
+export interface WorkflowRunServiceGetProgressRequest {
+  workflowRunId: string;
+}
+
+export interface WorkflowRunServiceGetProgressResponse {
+  /**
+   * Progress of a run in progress, built by the control plane from its events.
+   * Not set for a finished run: the signed attestation is the source then.
+   */
+  progress?: WorkflowRunProgress;
+  /** Timeline of the run, oldest first. Reported data, never part of the attestation. */
+  events: WorkflowRunEvent[];
+}
+
 /** The progress of a run in progress, ready to show */
 export interface WorkflowRunProgress {
   /** One row for each expected material, in contract order, then the materials not in the contract */
@@ -615,13 +629,6 @@ export interface WorkflowRunServiceViewResponse_Result {
   attestation?: AttestationItem;
   /** It will be nil if the verification is not possible (old or non-keyless attestations) */
   verification?: WorkflowRunServiceViewResponse_VerificationResult;
-  /**
-   * Progress of a run in progress, built by the control plane from its events.
-   * Not set for a finished run: the signed attestation is the source then.
-   */
-  progress?: WorkflowRunProgress;
-  /** Timeline of the run, oldest first. Reported data, never part of the attestation. */
-  events: WorkflowRunEvent[];
 }
 
 export interface WorkflowRunServiceViewResponse_VerificationResult {
@@ -3490,6 +3497,148 @@ export const WorkflowRunServiceViewRequest = {
   },
 };
 
+function createBaseWorkflowRunServiceGetProgressRequest(): WorkflowRunServiceGetProgressRequest {
+  return { workflowRunId: "" };
+}
+
+export const WorkflowRunServiceGetProgressRequest = {
+  encode(message: WorkflowRunServiceGetProgressRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.workflowRunId !== "") {
+      writer.uint32(10).string(message.workflowRunId);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunServiceGetProgressRequest {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseWorkflowRunServiceGetProgressRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.workflowRunId = reader.string();
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): WorkflowRunServiceGetProgressRequest {
+    return { workflowRunId: isSet(object.workflowRunId) ? String(object.workflowRunId) : "" };
+  },
+
+  toJSON(message: WorkflowRunServiceGetProgressRequest): unknown {
+    const obj: any = {};
+    message.workflowRunId !== undefined && (obj.workflowRunId = message.workflowRunId);
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<WorkflowRunServiceGetProgressRequest>, I>>(
+    base?: I,
+  ): WorkflowRunServiceGetProgressRequest {
+    return WorkflowRunServiceGetProgressRequest.fromPartial(base ?? {});
+  },
+
+  fromPartial<I extends Exact<DeepPartial<WorkflowRunServiceGetProgressRequest>, I>>(
+    object: I,
+  ): WorkflowRunServiceGetProgressRequest {
+    const message = createBaseWorkflowRunServiceGetProgressRequest();
+    message.workflowRunId = object.workflowRunId ?? "";
+    return message;
+  },
+};
+
+function createBaseWorkflowRunServiceGetProgressResponse(): WorkflowRunServiceGetProgressResponse {
+  return { progress: undefined, events: [] };
+}
+
+export const WorkflowRunServiceGetProgressResponse = {
+  encode(message: WorkflowRunServiceGetProgressResponse, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.progress !== undefined) {
+      WorkflowRunProgress.encode(message.progress, writer.uint32(10).fork()).ldelim();
+    }
+    for (const v of message.events) {
+      WorkflowRunEvent.encode(v!, writer.uint32(18).fork()).ldelim();
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunServiceGetProgressResponse {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseWorkflowRunServiceGetProgressResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 10) {
+            break;
+          }
+
+          message.progress = WorkflowRunProgress.decode(reader, reader.uint32());
+          continue;
+        case 2:
+          if (tag !== 18) {
+            break;
+          }
+
+          message.events.push(WorkflowRunEvent.decode(reader, reader.uint32()));
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): WorkflowRunServiceGetProgressResponse {
+    return {
+      progress: isSet(object.progress) ? WorkflowRunProgress.fromJSON(object.progress) : undefined,
+      events: Array.isArray(object?.events) ? object.events.map((e: any) => WorkflowRunEvent.fromJSON(e)) : [],
+    };
+  },
+
+  toJSON(message: WorkflowRunServiceGetProgressResponse): unknown {
+    const obj: any = {};
+    message.progress !== undefined &&
+      (obj.progress = message.progress ? WorkflowRunProgress.toJSON(message.progress) : undefined);
+    if (message.events) {
+      obj.events = message.events.map((e) => e ? WorkflowRunEvent.toJSON(e) : undefined);
+    } else {
+      obj.events = [];
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<WorkflowRunServiceGetProgressResponse>, I>>(
+    base?: I,
+  ): WorkflowRunServiceGetProgressResponse {
+    return WorkflowRunServiceGetProgressResponse.fromPartial(base ?? {});
+  },
+
+  fromPartial<I extends Exact<DeepPartial<WorkflowRunServiceGetProgressResponse>, I>>(
+    object: I,
+  ): WorkflowRunServiceGetProgressResponse {
+    const message = createBaseWorkflowRunServiceGetProgressResponse();
+    message.progress = (object.progress !== undefined && object.progress !== null)
+      ? WorkflowRunProgress.fromPartial(object.progress)
+      : undefined;
+    message.events = object.events?.map((e) => WorkflowRunEvent.fromPartial(e)) || [];
+    return message;
+  },
+};
+
 function createBaseWorkflowRunProgress(): WorkflowRunProgress {
   return { materials: [], requiredTotal: 0, requiredProvided: 0, attestationPolicies: undefined };
 }
@@ -3836,14 +3985,7 @@ export const WorkflowRunServiceViewResponse = {
 };
 
 function createBaseWorkflowRunServiceViewResponse_Result(): WorkflowRunServiceViewResponse_Result {
-  return {
-    orgName: "",
-    workflowRun: undefined,
-    attestation: undefined,
-    verification: undefined,
-    progress: undefined,
-    events: [],
-  };
+  return { orgName: "", workflowRun: undefined, attestation: undefined, verification: undefined };
 }
 
 export const WorkflowRunServiceViewResponse_Result = {
@@ -3859,12 +4001,6 @@ export const WorkflowRunServiceViewResponse_Result = {
     }
     if (message.verification !== undefined) {
       WorkflowRunServiceViewResponse_VerificationResult.encode(message.verification, writer.uint32(26).fork()).ldelim();
-    }
-    if (message.progress !== undefined) {
-      WorkflowRunProgress.encode(message.progress, writer.uint32(50).fork()).ldelim();
-    }
-    for (const v of message.events) {
-      WorkflowRunEvent.encode(v!, writer.uint32(58).fork()).ldelim();
     }
     return writer;
   },
@@ -3904,20 +4040,6 @@ export const WorkflowRunServiceViewResponse_Result = {
 
           message.verification = WorkflowRunServiceViewResponse_VerificationResult.decode(reader, reader.uint32());
           continue;
-        case 6:
-          if (tag !== 50) {
-            break;
-          }
-
-          message.progress = WorkflowRunProgress.decode(reader, reader.uint32());
-          continue;
-        case 7:
-          if (tag !== 58) {
-            break;
-          }
-
-          message.events.push(WorkflowRunEvent.decode(reader, reader.uint32()));
-          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -3935,8 +4057,6 @@ export const WorkflowRunServiceViewResponse_Result = {
       verification: isSet(object.verification)
         ? WorkflowRunServiceViewResponse_VerificationResult.fromJSON(object.verification)
         : undefined,
-      progress: isSet(object.progress) ? WorkflowRunProgress.fromJSON(object.progress) : undefined,
-      events: Array.isArray(object?.events) ? object.events.map((e: any) => WorkflowRunEvent.fromJSON(e)) : [],
     };
   },
 
@@ -3950,13 +4070,6 @@ export const WorkflowRunServiceViewResponse_Result = {
     message.verification !== undefined && (obj.verification = message.verification
       ? WorkflowRunServiceViewResponse_VerificationResult.toJSON(message.verification)
       : undefined);
-    message.progress !== undefined &&
-      (obj.progress = message.progress ? WorkflowRunProgress.toJSON(message.progress) : undefined);
-    if (message.events) {
-      obj.events = message.events.map((e) => e ? WorkflowRunEvent.toJSON(e) : undefined);
-    } else {
-      obj.events = [];
-    }
     return obj;
   },
 
@@ -3980,10 +4093,6 @@ export const WorkflowRunServiceViewResponse_Result = {
     message.verification = (object.verification !== undefined && object.verification !== null)
       ? WorkflowRunServiceViewResponse_VerificationResult.fromPartial(object.verification)
       : undefined;
-    message.progress = (object.progress !== undefined && object.progress !== null)
-      ? WorkflowRunProgress.fromPartial(object.progress)
-      : undefined;
-    message.events = object.events?.map((e) => WorkflowRunEvent.fromPartial(e)) || [];
     return message;
   },
 };
@@ -4641,14 +4750,15 @@ export interface WorkflowRunService {
     request: DeepPartial<WorkflowRunServiceListRequest>,
     metadata?: grpc.Metadata,
   ): Promise<WorkflowRunServiceListResponse>;
-  /**
-   * View returns the run, its attestation, its timeline of events, and, while the run
-   * is in progress, its progress
-   */
   View(
     request: DeepPartial<WorkflowRunServiceViewRequest>,
     metadata?: grpc.Metadata,
   ): Promise<WorkflowRunServiceViewResponse>;
+  /** Progress and timeline of a run. Clients poll it while the run is in progress. */
+  GetProgress(
+    request: DeepPartial<WorkflowRunServiceGetProgressRequest>,
+    metadata?: grpc.Metadata,
+  ): Promise<WorkflowRunServiceGetProgressResponse>;
 }
 
 export class WorkflowRunServiceClientImpl implements WorkflowRunService {
@@ -4658,6 +4768,7 @@ export class WorkflowRunServiceClientImpl implements WorkflowRunService {
     this.rpc = rpc;
     this.List = this.List.bind(this);
     this.View = this.View.bind(this);
+    this.GetProgress = this.GetProgress.bind(this);
   }
 
   List(
@@ -4672,6 +4783,17 @@ export class WorkflowRunServiceClientImpl implements WorkflowRunService {
     metadata?: grpc.Metadata,
   ): Promise<WorkflowRunServiceViewResponse> {
     return this.rpc.unary(WorkflowRunServiceViewDesc, WorkflowRunServiceViewRequest.fromPartial(request), metadata);
+  }
+
+  GetProgress(
+    request: DeepPartial<WorkflowRunServiceGetProgressRequest>,
+    metadata?: grpc.Metadata,
+  ): Promise<WorkflowRunServiceGetProgressResponse> {
+    return this.rpc.unary(
+      WorkflowRunServiceGetProgressDesc,
+      WorkflowRunServiceGetProgressRequest.fromPartial(request),
+      metadata,
+    );
   }
 }
 
@@ -4713,6 +4835,29 @@ export const WorkflowRunServiceViewDesc: UnaryMethodDefinitionish = {
   responseType: {
     deserializeBinary(data: Uint8Array) {
       const value = WorkflowRunServiceViewResponse.decode(data);
+      return {
+        ...value,
+        toObject() {
+          return value;
+        },
+      };
+    },
+  } as any,
+};
+
+export const WorkflowRunServiceGetProgressDesc: UnaryMethodDefinitionish = {
+  methodName: "GetProgress",
+  service: WorkflowRunServiceDesc,
+  requestStream: false,
+  responseStream: false,
+  requestType: {
+    serializeBinary() {
+      return WorkflowRunServiceGetProgressRequest.encode(this).finish();
+    },
+  } as any,
+  responseType: {
+    deserializeBinary(data: Uint8Array) {
+      const value = WorkflowRunServiceGetProgressResponse.decode(data);
       return {
         ...value,
         toObject() {

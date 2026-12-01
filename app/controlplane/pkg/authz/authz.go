@@ -394,8 +394,9 @@ var ServerOperationsMap = map[string]*OperationPolicy{
 	"/controlplane.v1.WorkflowService/Update": {Policies: []*Policy{PolicyWorkflowUpdate}},
 	"/controlplane.v1.WorkflowService/Delete": {Policies: []*Policy{PolicyWorkflowDelete}},
 	// WorkflowRun
-	"/controlplane.v1.WorkflowRunService/List": {Policies: []*Policy{PolicyWorkflowRunList}},
-	"/controlplane.v1.WorkflowRunService/View": {Policies: []*Policy{PolicyWorkflowRunRead}},
+	"/controlplane.v1.WorkflowRunService/List":        {Policies: []*Policy{PolicyWorkflowRunList}},
+	"/controlplane.v1.WorkflowRunService/View":        {Policies: []*Policy{PolicyWorkflowRunRead}},
+	"/controlplane.v1.WorkflowRunService/GetProgress": {Policies: []*Policy{PolicyWorkflowRunRead}},
 	// Workflow Contracts
 	"/controlplane.v1.WorkflowContractService/List":     {Policies: []*Policy{PolicyWorkflowContractList}},
 	"/controlplane.v1.WorkflowContractService/Describe": {Policies: []*Policy{PolicyWorkflowContractRead}},

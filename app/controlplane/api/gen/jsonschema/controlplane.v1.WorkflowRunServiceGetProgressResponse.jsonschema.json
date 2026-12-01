@@ -1,0 +1,20 @@
+{
+  "$id": "controlplane.v1.WorkflowRunServiceGetProgressResponse.jsonschema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "events": {
+      "description": "Timeline of the run, oldest first. Reported data, never part of the attestation.",
+      "items": {
+        "$ref": "controlplane.v1.WorkflowRunEvent.jsonschema.json"
+      },
+      "type": "array"
+    },
+    "progress": {
+      "$ref": "controlplane.v1.WorkflowRunProgress.jsonschema.json",
+      "description": "Progress of a run in progress, built by the control plane from its events.\n Not set for a finished run: the signed attestation is the source then."
+    }
+  },
+  "title": "Workflow Run Service Get Progress Response",
+  "type": "object"
+}

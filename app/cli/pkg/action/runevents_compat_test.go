@@ -56,8 +56,8 @@ func TestRunEventsAgainstOlderControlPlane(t *testing.T) {
 	conn := newBufConn(t, func(s *grpc.Server) {
 		attDesc := withoutMethods(pb.AttestationService_ServiceDesc, "RecordEvent")
 		s.RegisterService(&attDesc, attSvc)
-		// an older View returns no events and no progress
-		pb.RegisterWorkflowRunServiceServer(s, runSvc)
+		runDesc := withoutMethods(pb.WorkflowRunService_ServiceDesc, "GetProgress")
+		s.RegisterService(&runDesc, runSvc)
 	})
 
 	t.Run("the recorder gets Unimplemented and turns off", func(t *testing.T) {

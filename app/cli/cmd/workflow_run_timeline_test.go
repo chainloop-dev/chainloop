@@ -34,10 +34,10 @@ func TestRenderRunTimeline(t *testing.T) {
 		v := start.Add(d)
 		return &v
 	}
-	started := &action.RunEvent{CreatedAt: at(0), Key: timelineKeyAttestation, Status: "started", Attestation: &action.RunEventAttestation{
+	started := &action.RunEvent{CreatedAt: at(0), Source: timelineSourceCLI, Key: timelineKeyAttestation, Status: "started", Attestation: &action.RunEventAttestation{
 		ContractName: "build", ContractRevision: 3, RunnerType: "GITHUB_ACTION", Policies: &action.RunEventPolicyCount{Evaluated: 2, Passed: 2}}}
 	material := func(d time.Duration, name, status, msg string, policies *action.RunEventPolicyCount) *action.RunEvent {
-		return &action.RunEvent{CreatedAt: at(d), Key: "chainloop.material." + name, Status: status, Message: msg,
+		return &action.RunEvent{CreatedAt: at(d), Source: timelineSourceCLI, Key: "chainloop.material." + name, Status: status, Message: msg,
 			Material: &action.RunEventMaterial{Name: name, Policies: policies}}
 	}
 
@@ -102,7 +102,7 @@ func TestRenderRunTimeline(t *testing.T) {
 			events: []*action.RunEvent{
 				started,
 				material(451*time.Second, "vulnerability-report", "succeeded", "", nil),
-				{CreatedAt: at(501 * time.Second), Key: timelineKeyAttestation, Status: "succeeded", Attestation: &action.RunEventAttestation{
+				{CreatedAt: at(501 * time.Second), Key: timelineKeyAttestation, Status: timelineSucceeded, Attestation: &action.RunEventAttestation{
 					AttestationDigest: "sha256:4de7a1b2c3d4e5f60718293a4b5c6d7e8f"}},
 			},
 			stored: &action.PolicyEvaluationStatus{Total: 3, Passed: 3},
@@ -144,8 +144,16 @@ func TestRenderRunTimeline(t *testing.T) {
 	}
 }
 
-func TestRenderRunTimelineNoEvents(t *testing.T) {
-	var buf bytes.Buffer
-	renderRunTimeline(&buf, nil, nil, nil, time.Now())
-	assert.Empty(t, buf.String())
+// A run of an older CLI has no events, or only the closing event of the control plane. It
+// shows as before, with no timeline.
+func TestRenderRunTimelineNoCLIEvents(t *testing.T) {
+	now := time.Now()
+	closing := &action.RunEvent{CreatedAt: &now, Source: "control_plane", Key: timelineKeyAttestation, Status: "succeeded",
+		Attestation: &action.RunEventAttestation{AttestationDigest: "sha256:4de7"}}
+
+	for _, events := range [][]*action.RunEvent{nil, {closing}} {
+		var buf bytes.Buffer
+		renderRunTimeline(&buf, events, nil, nil, now)
+		assert.Empty(t, buf.String())
+	}
 }
