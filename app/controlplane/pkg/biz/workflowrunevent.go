@@ -18,6 +18,7 @@ package biz
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ const (
 	MaxWorkflowRunEventMessageBytes = 1024
 	// WorkflowRunEventKeyAttestation is the key of the events that open and close the timeline of a run
 	WorkflowRunEventKeyAttestation = "chainloop.attestation"
+	// MaxWorkflowRunEventCustomKeyChars is the maximum length of the key of a custom event
+	MaxWorkflowRunEventCustomKeyChars = 64
 	// workflowRunEventKeyPrefix is the prefix of the keys of the automatic events
 	workflowRunEventKeyPrefix = "chainloop."
 	// workflowRunEventExpiredMessage is the message of the closing event of an expired run
@@ -60,12 +63,19 @@ type WorkflowRunEventType string
 const (
 	WorkflowRunEventTypeAttestation WorkflowRunEventType = "attestation"
 	WorkflowRunEventTypeMaterial    WorkflowRunEventType = "material"
+	// WorkflowRunEventTypeCustom is a step that the pipeline records. It has no attributes.
+	WorkflowRunEventTypeCustom WorkflowRunEventType = "custom"
 )
 
 // Values implements the ent enum interface
 func (WorkflowRunEventType) Values() []string {
-	return []string{string(WorkflowRunEventTypeAttestation), string(WorkflowRunEventTypeMaterial)}
+	return []string{string(WorkflowRunEventTypeAttestation), string(WorkflowRunEventTypeMaterial), string(WorkflowRunEventTypeCustom)}
 }
+
+// workflowRunEventCustomKeyRe is the format of annotation names, as in the annotation name
+// rule of workflowcontract/v1/crafting_schema.proto. It has no dot, so a custom key never
+// matches the key of an automatic event.
+var workflowRunEventCustomKeyRe = regexp.MustCompile(`^[\w-]+$`)
 
 type WorkflowRunEventStatus string
 
@@ -192,8 +202,13 @@ func (uc *WorkflowRunEventUseCase) Record(ctx context.Context, runID string, eve
 }
 
 func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
-	if !strings.HasPrefix(ev.Key, workflowRunEventKeyPrefix) {
-		return NewErrValidationStr(fmt.Sprintf("event key must start with %q", workflowRunEventKeyPrefix))
+	// the key format depends on the type, so the type comes first
+	if !slices.Contains(ev.Type.Values(), string(ev.Type)) {
+		return NewErrValidationStr(fmt.Sprintf("unsupported event type %q", ev.Type))
+	}
+
+	if err := validateWorkflowRunEventKey(ev); err != nil {
+		return err
 	}
 
 	if len(ev.Message) > MaxWorkflowRunEventMessageBytes {
@@ -211,12 +226,35 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 		}
 	}
 
-	if !slices.Contains(ev.Type.Values(), string(ev.Type)) {
-		return NewErrValidationStr(fmt.Sprintf("unsupported event type %q", ev.Type))
-	}
-
 	if len(set) > 1 || (len(set) == 1 && set[0] != ev.Type) {
 		return NewErrValidationStr(fmt.Sprintf("event attributes do not match the event type %q", ev.Type))
+	}
+
+	return nil
+}
+
+// validateWorkflowRunEventKey checks the key format of the event type. Automatic events
+// use the "chainloop." prefix. Custom events use the format of annotation names.
+func validateWorkflowRunEventKey(ev *WorkflowRunEvent) error {
+	if ev.Type == WorkflowRunEventTypeCustom {
+		return validateWorkflowRunEventCustomKey(ev.Key)
+	}
+
+	if !strings.HasPrefix(ev.Key, workflowRunEventKeyPrefix) {
+		return NewErrValidationStr(fmt.Sprintf("event key must start with %q", workflowRunEventKeyPrefix))
+	}
+
+	return nil
+}
+
+func validateWorkflowRunEventCustomKey(key string) error {
+	// the format is ASCII only, so the byte length is the character count
+	if len(key) > MaxWorkflowRunEventCustomKeyChars {
+		return NewErrValidationStr(fmt.Sprintf("custom event key is longer than %d characters", MaxWorkflowRunEventCustomKeyChars))
+	}
+
+	if !workflowRunEventCustomKeyRe.MatchString(key) {
+		return NewErrValidationStr(fmt.Sprintf("custom event key %q must contain only letters, digits, _ and -", key))
 	}
 
 	return nil

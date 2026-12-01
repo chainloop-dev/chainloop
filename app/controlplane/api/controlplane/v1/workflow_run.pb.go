@@ -143,6 +143,9 @@ const (
 	WorkflowRunEvent_TYPE_UNSPECIFIED WorkflowRunEvent_Type = 0
 	WorkflowRunEvent_TYPE_ATTESTATION WorkflowRunEvent_Type = 1
 	WorkflowRunEvent_TYPE_MATERIAL    WorkflowRunEvent_Type = 2
+	// A step that the pipeline records with chainloop attestation event. It has no attributes,
+	// and its key has the format of an annotation name, up to 64 characters.
+	WorkflowRunEvent_TYPE_CUSTOM WorkflowRunEvent_Type = 4
 )
 
 // Enum value maps for WorkflowRunEvent_Type.
@@ -151,11 +154,13 @@ var (
 		0: "TYPE_UNSPECIFIED",
 		1: "TYPE_ATTESTATION",
 		2: "TYPE_MATERIAL",
+		4: "TYPE_CUSTOM",
 	}
 	WorkflowRunEvent_Type_value = map[string]int32{
 		"TYPE_UNSPECIFIED": 0,
 		"TYPE_ATTESTATION": 1,
 		"TYPE_MATERIAL":    2,
+		"TYPE_CUSTOM":      4,
 	}
 )
 
@@ -3010,7 +3015,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"$AttestationServiceRecordEventRequest\x120\n" +
 	"\x0fworkflow_run_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\rworkflowRunId\x12?\n" +
 	"\x05event\x18\x02 \x01(\v2!.controlplane.v1.WorkflowRunEventB\x06\xbaH\x03\xc8\x01\x01R\x05event\"'\n" +
-	"%AttestationServiceRecordEventResponse\"\xd6\x0f\n" +
+	"%AttestationServiceRecordEventResponse\"\xe7\x0f\n" +
 	"\x10WorkflowRunEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x129\n" +
 	"\n" +
@@ -3061,11 +3066,12 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"SOURCE_CLI\x10\x01\x12\x18\n" +
-	"\x14SOURCE_CONTROL_PLANE\x10\x02\"V\n" +
+	"\x14SOURCE_CONTROL_PLANE\x10\x02\"g\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TYPE_ATTESTATION\x10\x01\x12\x11\n" +
-	"\rTYPE_MATERIAL\x10\x02\"\x04\b\x03\x10\x03*\tTYPE_PUSH\"r\n" +
+	"\rTYPE_MATERIAL\x10\x02\x12\x0f\n" +
+	"\vTYPE_CUSTOM\x10\x04\"\x04\b\x03\x10\x03*\tTYPE_PUSH\"r\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_STARTED\x10\x01\x12\x14\n" +

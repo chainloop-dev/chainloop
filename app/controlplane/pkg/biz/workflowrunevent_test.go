@@ -26,8 +26,9 @@ import (
 )
 
 const (
-	sbomKey   = "chainloop.material.sbom"
-	shortText = "abc"
+	sbomKey      = "chainloop.material.sbom"
+	shortText    = "abc"
+	errCustomKey = "custom event key"
 )
 
 func TestValidateWorkflowRunEvent(t *testing.T) {
@@ -59,8 +60,45 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 		},
 		{
 			name:    "unknown type",
-			event:   &WorkflowRunEvent{Type: "custom", Key: "chainloop.x"},
+			event:   &WorkflowRunEvent{Type: "other", Key: "chainloop.x"},
 			wantErr: "unsupported event type",
+		},
+		{
+			name:  "custom event",
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "sast-scan"},
+		},
+		{
+			name:  "custom key with letters, digits, _ and -",
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "Unit_tests-2"},
+		},
+		{
+			name:  "custom key at the limit",
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: strings.Repeat("a", MaxWorkflowRunEventCustomKeyChars)},
+		},
+		{
+			name:    "custom key with a dot",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "chainloop.attestation"},
+			wantErr: errCustomKey,
+		},
+		{
+			name:    "custom key with a space",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "sast scan"},
+			wantErr: errCustomKey,
+		},
+		{
+			name:    "empty custom key",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom},
+			wantErr: errCustomKey,
+		},
+		{
+			name:    "custom key over the limit",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: strings.Repeat("a", MaxWorkflowRunEventCustomKeyChars+1)},
+			wantErr: "longer than",
+		},
+		{
+			name:    "custom event with attributes",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "sast-scan", Attributes: material},
+			wantErr: "do not match",
 		},
 		{
 			name:    "message over the limit",

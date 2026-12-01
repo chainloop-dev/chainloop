@@ -1,0 +1,77 @@
+//
+// Copyright 2026 The Chainloop Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cmd
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/chainloop-dev/chainloop/app/cli/pkg/action"
+	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
+	"github.com/spf13/cobra"
+)
+
+func newAttestationEventCmd() *cobra.Command {
+	var status, message string
+	var st pb.WorkflowRunEvent_Status
+
+	cmd := &cobra.Command{
+		Use:   "event <key>",
+		Short: "record a custom step of the pipeline in the progress of the attestation",
+		Long: `Record a custom step of the pipeline, for example a security scan, in the timeline of the attestation in progress.
+The step shows in "chainloop workflow run describe" while the attestation is in progress, and as history after the push.
+
+Events are progress information only. They are not part of the signed attestation.
+The key uses letters, digits, "_" and "-", up to 64 characters. Events with the same key are one step of the timeline.
+If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.`,
+		Example: `  # Record the start and the end of a step
+  chainloop attestation event sast-scan --status started --message "Semgrep, ruleset p/ci"
+  chainloop attestation event sast-scan --status succeeded`,
+		Args: cobra.ExactArgs(1),
+		Annotations: map[string]string{
+			useAPIToken:                     trueString,
+			supportsFederatedAuthAnnotation: trueString,
+		},
+		PreRunE: func(_ *cobra.Command, _ []string) error {
+			var err error
+			st, err = action.ParseRunEventStatus(status)
+			return err
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a := action.NewAttestationEvent(&action.AttestationEventOpts{ActionsOpts: ActionOpts, LocalStatePath: attestationLocalStatePath})
+
+			// a progress signal never breaks the pipeline (spec R-009)
+			recorded, err := a.Run(cmd.Context(), attestationID, args[0], st, message)
+			switch {
+			case err != nil:
+				logger.Warn().Err(err).Msg("the event was not recorded")
+			case !recorded:
+				logger.Info().Msg("dry run, the event was not recorded")
+			default:
+				logger.Info().Msg("event recorded")
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&status, "status", "", fmt.Sprintf("status of the step, valid options are %s", strings.Join(action.RunEventStatuses, ", ")))
+	cobra.CheckErr(cmd.MarkFlagRequired("status"))
+	cmd.Flags().StringVar(&message, "message", "", "message of the event, up to 1 KB")
+	flagAttestationID(cmd)
+
+	return cmd
+}

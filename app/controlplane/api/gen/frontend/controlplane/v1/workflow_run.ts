@@ -294,6 +294,11 @@ export enum WorkflowRunEvent_Type {
   TYPE_UNSPECIFIED = 0,
   TYPE_ATTESTATION = 1,
   TYPE_MATERIAL = 2,
+  /**
+   * TYPE_CUSTOM - A step that the pipeline records with chainloop attestation event. It has no attributes,
+   * and its key has the format of an annotation name, up to 64 characters.
+   */
+  TYPE_CUSTOM = 4,
   UNRECOGNIZED = -1,
 }
 
@@ -308,6 +313,9 @@ export function workflowRunEvent_TypeFromJSON(object: any): WorkflowRunEvent_Typ
     case 2:
     case "TYPE_MATERIAL":
       return WorkflowRunEvent_Type.TYPE_MATERIAL;
+    case 4:
+    case "TYPE_CUSTOM":
+      return WorkflowRunEvent_Type.TYPE_CUSTOM;
     case -1:
     case "UNRECOGNIZED":
     default:
@@ -323,6 +331,8 @@ export function workflowRunEvent_TypeToJSON(object: WorkflowRunEvent_Type): stri
       return "TYPE_ATTESTATION";
     case WorkflowRunEvent_Type.TYPE_MATERIAL:
       return "TYPE_MATERIAL";
+    case WorkflowRunEvent_Type.TYPE_CUSTOM:
+      return "TYPE_CUSTOM";
     case WorkflowRunEvent_Type.UNRECOGNIZED:
     default:
       return "UNRECOGNIZED";

@@ -302,6 +302,59 @@ Options inherited from parent commands
 -y, --yes[=true|false]             Skip confirmation
 ```
 
+### chainloop attestation event
+
+record a custom step of the pipeline in the progress of the attestation
+
+Synopsis
+
+Record a custom step of the pipeline, for example a security scan, in the timeline of the attestation in progress.
+The step shows in "chainloop workflow run describe" while the attestation is in progress, and as history after the push.
+
+Events are progress information only. They are not part of the signed attestation.
+The key uses letters, digits, "_" and "-", up to 64 characters. Events with the same key are one step of the timeline.
+If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.
+
+```
+chainloop attestation event <key> [flags]
+```
+
+Examples
+
+```
+Record the start and the end of a step
+chainloop attestation event sast-scan --status started --message "Semgrep, ruleset p/ci"
+chainloop attestation event sast-scan --status succeeded
+```
+
+Options
+
+```
+--attestation-id string   Unique identifier of the in-progress attestation
+-h, --help[=true|false]       help for event
+--message string          message of the event, up to 1 KB
+--status string           status of the step, valid options are started, succeeded, failed, canceled
+```
+
+Options inherited from parent commands
+
+```
+--artifact-cas string          URL for the Artifacts Content Addressable Storage API ($CHAINLOOP_ARTIFACT_CAS_API) (default "cas.chainloop.dev:443")
+--artifact-cas-ca string       CUSTOM CA file for the Artifacts CAS API (optional) ($CHAINLOOP_ARTIFACT_CAS_API_CA)
+-c, --config string                Path to an existing config file (default is $HOME/.config/chainloop/config.toml)
+--control-plane string         URL for the Control Plane API ($CHAINLOOP_CONTROL_PLANE_API) (default "cp.chainloop.dev:443")
+--control-plane-ca string      CUSTOM CA file for the Control Plane API (optional) ($CHAINLOOP_CONTROL_PLANE_API_CA)
+--debug[=true|false]           Enable debug/verbose logging mode
+--graceful-exit[=true|false]   exit 0 in case of error. NOTE: this flag will be removed once Chainloop reaches 1.0
+-i, --insecure[=true|false]        Skip TLS transport during connection to the control plane ($CHAINLOOP_API_INSECURE)
+--local-state-path string      path to store the attestation state locally, default: [tmpDir]/chainloop_attestation.tmp.json
+--max-recv-msg-size int        Max size in bytes for incoming gRPC messages (0 = default 33554432) ($CHAINLOOP_API_MAX_RECV_MSG_SIZE)
+-n, --org string                   organization name
+-o, --output string                Output format, valid options are json and table (default "table")
+-t, --token string                 API token. NOTE: Alternatively use the env variable CHAINLOOP_TOKEN
+-y, --yes[=true|false]             Skip confirmation
+```
+
 ### chainloop attestation help
 
 Help about any command

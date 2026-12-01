@@ -258,6 +258,9 @@ message WorkflowRunEvent {
     TYPE_MATERIAL = 2;
     reserved 3;
     reserved "TYPE_PUSH";
+    // A step that the pipeline records with chainloop attestation event. It has no attributes,
+    // and its key has the format of an annotation name, up to 64 characters.
+    TYPE_CUSTOM = 4;
   }
 
   enum Status {

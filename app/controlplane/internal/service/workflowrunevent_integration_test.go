@@ -17,6 +17,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
@@ -330,6 +331,32 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordAndGetProgress() {
 	s.Equal(pb.WorkflowRunEvent_STATUS_SUCCEEDED, closing.GetStatus())
 }
 
+func (s *workflowRunEventRBACIntegrationSuite) TestRecordCustomEvent() {
+	ctx := s.attCtxForToken(s.org, s.orgToken)
+	runID := s.runA.ID.String()
+
+	for _, st := range []pb.WorkflowRunEvent_Status{pb.WorkflowRunEvent_STATUS_STARTED, pb.WorkflowRunEvent_STATUS_SUCCEEDED} {
+		_, err := s.attSvc.RecordEvent(ctx, &pb.AttestationServiceRecordEventRequest{WorkflowRunId: runID, Event: &pb.WorkflowRunEvent{
+			Type: pb.WorkflowRunEvent_TYPE_CUSTOM, Key: "sast-scan", Status: st, Message: "Semgrep, ruleset p/ci",
+		}})
+		s.Require().NoError(err)
+	}
+
+	resp, err := s.runSvc.GetProgress(s.apiCtxForToken(s.org, s.orgToken), &pb.WorkflowRunServiceGetProgressRequest{WorkflowRunId: runID})
+	s.Require().NoError(err)
+	s.Require().Len(resp.GetEvents(), 2)
+	for _, e := range resp.GetEvents() {
+		s.Equal(pb.WorkflowRunEvent_TYPE_CUSTOM, e.GetType())
+		s.Equal(pb.WorkflowRunEvent_SOURCE_CLI, e.GetSource())
+		s.Equal("sast-scan", e.GetKey())
+		s.Equal("Semgrep, ruleset p/ci", e.GetMessage())
+		s.Nil(e.GetAttributes())
+	}
+	s.Equal(pb.WorkflowRunEvent_STATUS_SUCCEEDED, resp.GetEvents()[1].GetStatus())
+	// a custom step does not count as a material
+	s.Zero(resp.GetProgress().GetRequiredProvided())
+}
+
 func (s *workflowRunEventRBACIntegrationSuite) TestRecordEventValidation() {
 	ctx := s.attCtxForToken(s.org, s.orgToken)
 	runID := s.runA.ID.String()
@@ -349,6 +376,25 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordEventValidation() {
 			name: "key that is not automatic",
 			event: &pb.WorkflowRunEvent{
 				Type: pb.WorkflowRunEvent_TYPE_MATERIAL, Key: "sbom", Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+			},
+		},
+		{
+			name: "custom key with a dot",
+			event: &pb.WorkflowRunEvent{
+				Type: pb.WorkflowRunEvent_TYPE_CUSTOM, Key: "chainloop.attestation", Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+			},
+		},
+		{
+			name: "custom key over 64 characters",
+			event: &pb.WorkflowRunEvent{
+				Type: pb.WorkflowRunEvent_TYPE_CUSTOM, Key: strings.Repeat("a", 65), Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+			},
+		},
+		{
+			name: "custom event with attributes",
+			event: &pb.WorkflowRunEvent{
+				Type: pb.WorkflowRunEvent_TYPE_CUSTOM, Key: "sast-scan", Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+				Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: sbomMaterial}},
 			},
 		},
 	}

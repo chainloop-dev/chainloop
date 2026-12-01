@@ -77,7 +77,8 @@
           "enum": [
             "TYPE_UNSPECIFIED",
             "TYPE_ATTESTATION",
-            "TYPE_MATERIAL"
+            "TYPE_MATERIAL",
+            "TYPE_CUSTOM"
           ],
           "title": "Type",
           "type": "string"

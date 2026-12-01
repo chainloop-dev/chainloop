@@ -71,6 +71,15 @@ func TestBuildWorkflowRunProgress(t *testing.T) {
 			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired, Status: WorkflowRunMaterialMissing},
 		},
 		{
+			// a custom step with the name of a material is not an add of that material
+			name: "custom event with the name of a material", contract: contract,
+			events: []*WorkflowRunEvent{started(), {
+				Type: WorkflowRunEventTypeCustom, Key: progressSBOM, Status: WorkflowRunEventStatusFailed, Message: "scan failed",
+			}},
+			material: progressSBOM, wantTotal: 1,
+			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired, Status: WorkflowRunMaterialMissing},
+		},
+		{
 			name: "failed add, never provided", contract: contract, events: []*WorkflowRunEvent{failed(progressSBOM, "bad bomFormat")},
 			material: progressSBOM, wantTotal: 1,
 			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired,

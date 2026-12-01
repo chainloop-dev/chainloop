@@ -122,7 +122,7 @@ func TestAttestationRepositoryOrganizationCommands(t *testing.T) {
 	require.NoError(t, err)
 	t.Chdir(dir)
 
-	for _, name := range []string{"init", "add", "push", "status", "reset"} {
+	for _, name := range []string{"init", "add", "push", "status", "reset", "event"} {
 		t.Run(name, func(t *testing.T) {
 			_, cmd := newAttestationOrganizationTestCommand(t, name, "saved-org")
 			require.NoError(t, resolveAttestationOrganization(cmd))
