@@ -25,11 +25,11 @@ While an attestation is in progress, `chainloop workflow run describe` shows onl
 
 ### After this plan
 
-`chainloop workflow run describe` on a run in progress shows the elapsed time and each contract material as provided or missing. It also shows the policy counts so far and a timeline of steps. A pipeline can add its own steps with `chainloop attestation event`. After the push, the same command shows the signed attestation, with the timeline as history.
+`chainloop workflow run describe` on a run in progress shows the elapsed time, and each material of the contract and its policy groups as provided, missing, or failed. It also shows the policy counts so far and a timeline of steps. A pipeline can add its own steps with `chainloop attestation event`. After the push, the same command shows the signed attestation, with the timeline as history.
 
 ### How
 
-The CLI records a run event after each attestation action, through a new call in the attestation API. The call is best effort, as other optional CLI calls are. The control plane stores the events in a new table next to the workflow run. It closes the timeline when it stores, cancels, or expires the run, and the run expiry job also deletes old events. A new call in the workflow run API returns the events, with the same project access rules as the run view.
+The CLI records a run event after each attestation action, through a new call in the attestation API. The call is best effort, as other optional CLI calls are. The control plane stores the events in a new table next to the workflow run. It closes the timeline when it stores, cancels, or expires the run, and the run expiry job also deletes old events. The run view of the workflow run API returns the events. For a run in progress, it also returns the progress, which the control plane builds from the expected materials and the events. The run view keeps its access rules.
 
 ### Rollout
 
@@ -63,15 +63,15 @@ flowchart LR
   fin -->|closing event row| db
   exp -->|old event rows, deleted| db
   db -->|event rows| biz
-  biz -->|events| svcR
-  svcR -->|events| desc
+  biz -->|events and progress| svcR
+  svcR -->|events and progress| desc
   classDef new fill:#d4f7d4,stroke:#2e7d32
   classDef changed fill:#fff4c2,stroke:#b8860b
 ```
 
 Green: new. Yellow: changed. No color: unchanged.
 
-Where does an event go from the CI job to the user? The CLI sends it to the attestation API. The control plane stores it with the run, and `describe` gets it through the run API.
+Where does an event go from the CI job to the user? The CLI sends it to the attestation API. The control plane stores it with the run. `describe` gets it, and the progress that the control plane builds from it, through the run view.
 
 **Data model**
 
@@ -99,7 +99,7 @@ One new table. A deleted run deletes its events. An index on the run and the tim
 | Other parts of the product | The platform UI can poll the run view for the events and the progress. No change to it in this plan. The run store, cancel, and expiry paths write one more row, and the expiry job also deletes old events. | `app/controlplane/pkg/data/`, `app/controlplane/pkg/biz/` |
 | Data and migrations | New table `workflow_run_events`, with a foreign key to `workflow_runs` (cascade delete). The same migration creates its two indexes. The table is new and empty, so the migration locks no existing rows. | `app/controlplane/pkg/data/ent/schema/`, `app/controlplane/pkg/data/ent/migrate/migrations/` |
 | Rollout | Deploy the control plane before the CLI release. A CLI that comes first gets "not supported" and stops sending for the rest of each command. | none outside this repository |
-| Compatibility | An older CLI sends no events, and `describe` shows its runs as today. A new CLI against an older control plane stops sending for the rest of each command, with no warning. `describe` against an older control plane shows the run as today. | `app/cli/pkg/action/` |
+| Compatibility | An older CLI sends no events, and `describe` shows its runs as today. Some older CLIs send events but no expected materials. Their runs get a progress from the materials of the contract, with no policy group materials. A new CLI against an older control plane stops sending for the rest of each command, with no warning. `describe` against an older control plane shows the run as today. | `app/cli/pkg/action/` |
 | Rollback | Roll back the control plane. The table stays, unused, and no job deletes from it. The CLI gets "not supported" and shows no warning. | `app/controlplane/` |
 
 ## User-facing changes
@@ -181,24 +181,26 @@ $ chainloop workflow run describe --id 7c1e...
 INF the attestation crafting process is in progress, it has not been received yet
 ```
 
-After. JSON output (`-o json`) gets an `events` list with the fields of the API message. It also gets a `progress` object with the materials, the required counts, the attestation policy counts, and the steps.
+After. JSON output (`-o json`) gets an `events` list with the fields of the API message. It also gets the `progress` object of the run view. For each material, it has the requirement, status, value, policy counts, last error, and failed attempts. It also has the required counts and the attestation policy counts.
 
 ```console
 $ chainloop workflow run describe --id 7c1e...
-│ State          │ in progress         │
-│ Running for    │ 5m45s               │
-Materials (reported progress)                     1 of 2 required provided
-  sbom         SBOM_CYCLONEDX_JSON  required  provided  2 passed   (1 failed add)
-  image        CONTAINER_IMAGE      required  missing
-  sast-report  SARIF                optional  provided  1 passed, 1 violated
-  build-log    ARTIFACT             not in contract
-Policies (reported progress)   attestation: 2 passed
-Timeline
-  10:00:02  attestation   started    5m43s
-  10:02:21  sast-report   succeeded
-  10:03:10  sbom          failed     55s    invalid CycloneDX document: missing bomFormat
-  10:04:05  sbom          succeeded
-  10:05:30  build-log     succeeded
+│ State          │ initialized         │
+Timeline (reported progress) · started 10:00:02 · running for 5m43s · 1 of 2 required provided · attestation policies: 2 passed
+├─ 10:00:02  ✓ initialized                   contract build rev 3 · GITHUB_ACTION · local state · policies: 2 passed
+├─ 10:02:21  ✓ added evidence `sast-report`  optional · policies: 1 passed, 1 violated
+├─ 10:03:10  ✓ added evidence `sbom`         required · policies: 2 passed · 1 failed attempt
+│  ├─ 10:03:10  ✗ invalid CycloneDX document: missing bomFormat
+│  └─ 10:04:05  ✓ succeeded
+├─ 10:05:30  ✓ added evidence `build-log`    not in contract
+├─           ○ missing evidence `image`      required
+└─           ● waiting for push
+```
+
+After the push, the timeline shows as history after the signed attestation. Its last line comes from the closing event:
+
+```console
+└─ 10:08:23  ✓ pushed and stored  policies: 3 passed · sha256:4de7a1b2c3d4…
 ```
 
 R-009 (M2). New command:
@@ -224,12 +226,12 @@ R-007. `deployment/chainloop/values.yaml`, rendered into the control plane confi
 
 | # | Milestone | You get | Requirements | Depends on |
 |---|-----------|---------|--------------|------------|
-| M1 | Automatic progress | `describe` shows a run in progress: elapsed time, provided and missing materials, policy counts, and the timeline | R-001 to R-008, R-010, R-011 | none |
+| M1 | Automatic progress | `describe` shows a run in progress: elapsed time, provided and missing materials, policy counts, and the timeline | R-002, R-004 to R-008, R-010, R-011 (R-010 and R-011 supersede R-001 and R-003) | none |
 | M2 | Custom events | A pipeline adds its own steps to the timeline with `chainloop attestation event` | R-009 | M1 |
 
 ### M1: Automatic progress
 
-The control plane gets the event table, the write and read calls, the closing events, and the deletion of old events. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the run view returns the events and the progress, and the run expiry job also deletes old events.
+The control plane gets the event table, the write call, the closing events, and the deletion of old events. Its run view returns the events and the progress. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the run view returns the events and the progress, and the run expiry job also deletes old events.
 
 **Done when:** a CI attestation with a failed and a repeated `add` shows in `describe` as in User-facing changes. The closing event matches the run status after store, reset, and expiry. Tested by the CLI action tests and the control plane integration tests.
 
@@ -297,9 +299,9 @@ Wrap the status update and the insert of the closing `chainloop.attestation` eve
 `RecordEvent` copies the checks of `Store` in the same order. Then it sets the source to CLI. It accepts the types ATTESTATION and MATERIAL, with a key that starts with `chainloop.`, and an attributes field that matches the type. `View` returns the events of the run, and, for a run in progress, the progress that `BuildWorkflowRunProgress` builds. The expected materials come from the start event, or else from the contract version. A failure to read the events does not fail `View`.
 
 | Caller | `RecordEvent` | `View` |
-|--------|---------------|--------------|
+|--------|---------------|--------|
 | Any caller that `Store` accepts for the run | allowed | allowed |
-| Token pinned to another workflow | denied | as for `View` |
+| Token pinned to another workflow | denied | allowed, as `View` allows the project of the token |
 | API token scoped to another project | denied | denied |
 | User who can only view the project | denied | allowed |
 | User with no access to the project | denied | denied |
@@ -347,19 +349,21 @@ Add a recorder to the CLI actions: `Record(ctx, event) error` sends with a 2-sec
 |------|--------|
 | `app/cli/pkg/action/runevents.go` | New recorder and the builders for each event type. |
 | `app/cli/pkg/action/attestation_init.go`, `attestation_add.go` | Record after each action of `init` and `add`. |
-| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. Test an archive above and at 20 materials, each with the event of the archive file. |
+| `app/cli/pkg/action/runevents_test.go` | Add table tests: limits cut, each answer row, a failed send keeps the result, no env vars or annotations in the event. Test an archive above and at 20 materials, each with the event of the archive file. Test that the start event lists the expected materials. |
 
 </details>
 
 <details>
 <summary><strong>07 / 07 · Show the progress in workflow run describe (R-004, R-011)</strong></summary>
 
-`describe` shows the events and the progress that `View` returns, with no logic of its own for the checklist (spec D-012). A step of the timeline shows its last successful add, with the failed attempts below it. It shows the timeline as a tree: one line for each step, with the events of a repeated step below it. The last line is "pushed and stored" from the closing event (spec D-011). It shows the policy status of the signed attestation and the short digest. A run in progress ends with "waiting for push", and a reset or expired run ends with its status and message. For a finished run, it prints the timeline after the attestation. An older control plane returns no events and no progress, and `describe` shows the run as before.
+`describe` shows the events and the progress that `View` returns, with no logic of its own for the checklist (spec D-012). It shows the timeline as a tree: one line for each step, with the events of a repeated step below it. A step shows its last successful add, with the failed attempts below it, as the progress does. The materials that the progress lists as missing show as "missing evidence" lines. The last line is "pushed and stored" from the closing event (spec D-011). It shows the policy status of the signed attestation and the short digest. A run in progress ends with "waiting for push", and a reset or expired run ends with its status and message. For a finished run, it prints the timeline after the attestation. An older control plane returns no events and no progress, and `describe` shows the run as before.
 
 | File | Change |
 |------|--------|
 | `app/cli/pkg/action/workflow_run_describe.go` | Map the events and the progress of the `View` response. |
-| `app/cli/cmd/workflow_workflow_run_describe.go` | Print the materials, policies, and timeline. |
+| `app/cli/cmd/workflow_workflow_run_describe.go` | Print the timeline after the run table, and after the attestation for a finished run. |
+| `app/cli/cmd/workflow_run_timeline.go` | Render the timeline tree from the events and the progress. |
+| `app/cli/cmd/workflow_run_timeline_test.go` | Add tests of the exact output: run in progress, a failed add after a successful one, stored run, blocked run, expired run. |
 | `app/cli/pkg/action/workflow_run_describe_test.go` | Add table tests: a run in progress with its progress, an expired run, an older control plane with no events. |
 | `app/cli/pkg/action/runevents_compat_test.go` | Add a test with an in-process gRPC server that has the services but not the new calls, as an older control plane. `Record` returns `Unimplemented`, `View` returns no events, and the `add` and `describe` callers succeed. |
 
@@ -404,7 +408,7 @@ None.
 | The run page in the UI | The UI is in another repository (spec Non-Goal). | A ticket in the platform repository |
 | Expiry on inactivity, events on the audit bus | Spec Non-Goals. | none |
 
-Not checked: the load of 1,000 events for each run on the largest installs. Also not checked: whether the new call can serve the poll rate of the platform UI.
+Not checked: the load of 1,000 events for each run on the largest installs. Also not checked: whether the run view, with up to 1,000 events and the progress, can serve the poll rate of the platform UI.
 
 | Risk | Mitigation |
 |------|------------|
