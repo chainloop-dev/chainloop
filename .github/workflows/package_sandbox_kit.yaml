@@ -148,8 +148,8 @@ jobs:
           username: chainloop
 
       - name: Validate kit
-        # Fails loudly here rather than halfway through a push if the pinned sbx
-        # release does not understand something the spec declares.
+        # Fails loudly here rather than halfway through a push: the frontend checks
+        # the spec as it builds, and nothing is pushed.
         run: docker buildx build -f "${KIT_DIR}/spec.yaml" "${KIT_DIR}" --platform linux/amd64,linux/arm64 --output type=cacheonly
 
       - name: Add Attestation (Sandbox Kit) and Push Kit

@@ -61,7 +61,7 @@ fi
 
 ## Update the Docker Sandboxes kit versions
 # Each kit declares the Chainloop release it belongs to, tracking semVer like
-# appVersion does, as plain semver (no leading `v`).
+# appVersion does, as plain semver: v3 kits reject a leading `v`.
 # `schemaVersion:` is left alone by the ^version anchor.
 # Matching nothing is an error, not a no-op: a silent skip here would leave the
 # specs at the old version and the publish workflow would never fire.
