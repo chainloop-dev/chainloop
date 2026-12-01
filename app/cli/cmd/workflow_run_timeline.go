@@ -166,31 +166,14 @@ func timelineHeader(started *action.RunEvent, events []*action.RunEvent, closing
 	return strings.Join(parts, " · ")
 }
 
-// timelineInit is the line of the start of the attestation, with its contract and its runner
+// timelineInit is the line of the start of the attestation, with the result of its
+// attestation policies. The run table shows the contract and the runner.
 func timelineInit(e *action.RunEvent) *timelineNode {
 	node := &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(timelineSucceeded), name: "initialized"}
-	a := e.Attestation
-	if a == nil {
-		return node
-	}
-
-	if a.ContractName != "" {
-		contract := "contract " + a.ContractName
-		if a.ContractRevision > 0 {
-			contract += fmt.Sprintf(" rev %d", a.ContractRevision)
+	if a := e.Attestation; a != nil {
+		if s := runPolicyCountSummary(a.Policies); s != "" {
+			node.details = append(node.details, "policies: "+s)
 		}
-		node.details = append(node.details, contract)
-	}
-	if a.RunnerType != "" {
-		node.details = append(node.details, a.RunnerType)
-	}
-	if a.RemoteState {
-		node.details = append(node.details, "remote state")
-	} else {
-		node.details = append(node.details, "local state")
-	}
-	if s := runPolicyCountSummary(a.Policies); s != "" {
-		node.details = append(node.details, "policies: "+s)
 	}
 
 	return node

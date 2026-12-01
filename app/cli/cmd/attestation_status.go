@@ -103,7 +103,7 @@ func attestationStatusTableOutput(status *action.AttestationStatusResult, w io.W
 	gt.AppendRow(table.Row{"Project", meta.Project})
 	projectVersion := versionStringAttestation(meta.ProjectVersion, status.IsPushed)
 	gt.AppendRow(table.Row{"Version", projectVersion})
-	gt.AppendRow(table.Row{"Contract", fmt.Sprintf("%s (revision %s)", meta.ContractName, meta.ContractRevision)})
+	gt.AppendRow(contractRow(meta.ContractName, meta.ContractRevision))
 	if status.RunnerContext.JobURL != "" {
 		gt.AppendRow(table.Row{"Runner Type", status.RunnerContext.RunnerType})
 		gt.AppendRow(table.Row{"Runner URL", status.RunnerContext.JobURL})
@@ -371,4 +371,11 @@ var ansiPattern = regexp.MustCompile("[\u001B\u009B][[\\]()#;?]*(?:(?:(?:[a-zA-Z
 // removeAnsiCharactersFromBytes removes ANSI escape codes from bytes slices.
 func removeAnsiCharactersFromBytes(input []byte) []byte {
 	return ansiPattern.ReplaceAll(input, nil)
+}
+
+const contractLabel = "Contract"
+
+// contractRow is the table row of the contract of an attestation, with its revision
+func contractRow(name, revision string) table.Row {
+	return table.Row{contractLabel, fmt.Sprintf("%s (revision %s)", name, revision)}
 }
