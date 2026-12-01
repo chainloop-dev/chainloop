@@ -107,41 +107,60 @@ func organizationExplicitlySelected(cmd *cobra.Command) bool {
 	return (orgFlag != nil && orgFlag.Changed) || os.Getenv(CalculateEnvVarName(confOptions.organization.viperKey)) != ""
 }
 
+// resolveAttestationOrganization selects the organization of an attestation
+// command when --org and CHAINLOOP_ORGANIZATION are not set. After init, the
+// organization in the local attestation state wins, because it records where
+// the run lives. Then the organization in the repository config applies, and
+// last the saved CLI default.
 func resolveAttestationOrganization(cmd *cobra.Command) error {
 	if organizationExplicitlySelected(cmd) {
 		return nil
 	}
 
-	if repositoryOrganizationCommands[cmd.Name()] {
-		cfg, path, err := repositoryconfig.LoadChainloopYML(".")
-		if err == nil && cfg.Organization != "" {
-			authToken, _, err := loadAuthToken(cmd)
-			if err != nil {
-				return err
-			}
-			if tokenOrg := internaltoken.MismatchedOrganization(authToken, cfg.Organization); tokenOrg != "" {
-				return fmt.Errorf("credentials belong to organization %q but %q is configured in %s: use an API token for %q or remove organization from %s", tokenOrg, cfg.Organization, path, cfg.Organization, path)
-			}
+	// With remote state (--remote-state on init, --attestation-id on the other
+	// commands), a local state file is a leftover of another run.
+	var localOrg string
+	if cmd.Name() != "init" && !useAttestationRemoteState && attestationID == "" {
+		localOrg = orgFromLocalState(attestationLocalStatePath)
+	}
 
-			setAttestationOrganization(cmd, cfg.Organization, path)
-			if saved := viper.GetString(confOptions.organization.viperKey); saved != cfg.Organization {
-				logger.Info().Str("organization", cfg.Organization).Str("file", path).Msg("using organization from repository config")
-			}
-			return nil
-		}
+	var repoOrg, path string
+	if repositoryOrganizationCommands[cmd.Name()] {
+		cfg, cfgPath, err := repositoryconfig.LoadChainloopYML(".")
+		switch {
+		case err == nil:
+			repoOrg, path = cfg.Organization, cfgPath
 		// A missing .chainloop.yml is the common case, not a problem.
-		if err != nil && !errors.Is(err, repositoryconfig.ErrChainloopYMLNotFound) {
+		case !errors.Is(err, repositoryconfig.ErrChainloopYMLNotFound):
 			logger.Warn().Err(err).Msg("failed to load repository organization")
 		}
 	}
 
-	// Preserve the existing local-state fallback for commands other than init.
-	if cmd.Name() != "init" && !useAttestationRemoteState {
-		if org := orgFromLocalState(attestationLocalStatePath); org != "" {
-			setAttestationOrganization(cmd, org, "")
+	if localOrg != "" {
+		if repoOrg != "" && repoOrg != localOrg {
+			logger.Info().Str("organization", localOrg).Str("repositoryOrganization", repoOrg).Str("file", path).
+				Msg("using organization of the attestation in progress instead of the repository config")
 		}
+		setAttestationOrganization(cmd, localOrg, "")
+		return nil
 	}
 
+	if repoOrg == "" {
+		return nil
+	}
+
+	authToken, _, err := loadAuthToken(cmd)
+	if err != nil {
+		return err
+	}
+	if tokenOrg := internaltoken.MismatchedOrganization(authToken, repoOrg); tokenOrg != "" {
+		return fmt.Errorf("credentials belong to organization %q but %q is configured in %s: use an API token for %q or remove organization from %s", tokenOrg, repoOrg, path, repoOrg, path)
+	}
+
+	setAttestationOrganization(cmd, repoOrg, path)
+	if saved := viper.GetString(confOptions.organization.viperKey); saved != repoOrg {
+		logger.Info().Str("organization", repoOrg).Str("file", path).Msg("using organization from repository config")
+	}
 	return nil
 }
 
