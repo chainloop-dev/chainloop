@@ -24,7 +24,7 @@ kind: mixin
 # Bumped automatically on release by
 # .github/workflows/utils/bump-chart-and-dagger-version.sh - do not edit by hand.
 # NOTE the install step below is not pinned to it.
-version: 1.138.0
+version: 1.139.0
 displayName: Claude Code (Chainloop-traced)
 description: >-
   Claude Code traced with Chainloop. Requires a repository already initialized
