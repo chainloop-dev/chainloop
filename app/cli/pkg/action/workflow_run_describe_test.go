@@ -180,7 +180,7 @@ func (f *fakeRunViewServer) View(context.Context, *pb.WorkflowRunServiceViewRequ
 func TestWorkflowRunDescribeEvents(t *testing.T) {
 	sbomFailed := &pb.WorkflowRunEvent{
 		Id: "1", CreatedAt: timestamppb.Now(), Source: pb.WorkflowRunEvent_SOURCE_CLI, Type: pb.WorkflowRunEvent_TYPE_MATERIAL,
-		Key: testSBOMKey, Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: "invalid CycloneDX document",
+		Key: testSBOMKey, Status: pb.WorkflowRunEvent_STATUS_FAILED, Message: testInvalid,
 		Attributes: &pb.WorkflowRunEvent_Material{Material: &pb.WorkflowRunEvent_MaterialAttributes{Name: testSBOM, InContract: true}},
 	}
 	expired := &pb.WorkflowRunEvent{
@@ -191,8 +191,8 @@ func TestWorkflowRunDescribeEvents(t *testing.T) {
 		RequiredTotal: 2, RequiredProvided: 1,
 		Materials: []*pb.WorkflowRunProgress_Material{
 			{Name: testSBOM, MaterialType: testSBOMKind, Requirement: pb.WorkflowRunProgress_REQUIREMENT_REQUIRED,
-				Status: pb.WorkflowRunProgress_STATUS_FAILED, LastError: "invalid CycloneDX document", FailedAttempts: 1},
-			{Name: "cdx", Requirement: pb.WorkflowRunProgress_REQUIREMENT_ONE_OF_GROUP, Group: "sboms", Status: pb.WorkflowRunProgress_STATUS_PROVIDED, Value: "bom.json"},
+				Status: pb.WorkflowRunProgress_STATUS_FAILED, LastError: testInvalid, FailedAttempts: 1},
+			{Name: testCDX, Requirement: pb.WorkflowRunProgress_REQUIREMENT_ONE_OF_GROUP, Group: testSBOMs, Status: pb.WorkflowRunProgress_STATUS_PROVIDED, Value: "bom.json"},
 		},
 	}
 
@@ -207,8 +207,8 @@ func TestWorkflowRunDescribeEvents(t *testing.T) {
 			server:     &fakeRunViewServer{status: pb.RunStatus_RUN_STATUS_INITIALIZED, events: []*pb.WorkflowRunEvent{sbomFailed}, progress: progress},
 			wantEvents: 1,
 			wantProgress: &RunProgress{RequiredTotal: 2, RequiredProvided: 1, Materials: []*RunProgressMaterial{
-				{Name: testSBOM, Type: testSBOMKind, Requirement: RunMaterialRequired, Status: RunMaterialFailed, LastError: "invalid CycloneDX document", FailedAttempts: 1},
-				{Name: "cdx", Requirement: RunMaterialOneOfGroup, Group: "sboms", Status: RunMaterialProvided, Value: "bom.json"},
+				{Name: testSBOM, Type: testSBOMKind, Requirement: RunMaterialRequired, Status: RunMaterialFailed, LastError: testInvalid, FailedAttempts: 1},
+				{Name: testCDX, Requirement: RunMaterialOneOfGroup, Group: testSBOMs, Status: RunMaterialProvided, Value: "bom.json"},
 			}},
 		},
 		{

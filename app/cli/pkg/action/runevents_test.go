@@ -56,6 +56,9 @@ const (
 	testCommit   = "commit-1234"
 	testSBOMGate = "sbom-gate"
 	testLicenses = "cdx-licenses"
+	testSBOMs    = "sboms"
+	testCDX      = "cdx"
+	testInvalid  = "invalid CycloneDX document"
 )
 
 const testRunID = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
@@ -261,7 +264,7 @@ func TestAttestationAddArchiveEvents(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			res, err := add.Run(context.Background(), "", "sboms", zipPath, testSBOMKind, nil, nil, nil)
+			res, err := add.Run(context.Background(), "", testSBOMs, zipPath, testSBOMKind, nil, nil, nil)
 			require.NoError(t, err)
 			require.Len(t, res, tc.entries)
 
@@ -307,7 +310,7 @@ func TestArchiveAddedEvent(t *testing.T) {
 		flagName string
 		wantKey  string
 	}{
-		{name: "with --name", flagName: "sboms", wantKey: "chainloop.material.sboms"},
+		{name: "with --name", flagName: testSBOMs, wantKey: "chainloop.material." + testSBOMs},
 		{name: "with no --name, the archive file name", wantKey: "chainloop.material.bundle"},
 	}
 
@@ -520,7 +523,7 @@ func TestAttestationStartedEventExpectedMaterials(t *testing.T) {
 		Schema: &api.CraftingState_InputSchema{InputSchema: &schemaapi.CraftingSchema{Materials: []*schemaapi.CraftingSchema_Material{
 			{Name: testSBOM, Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON},
 			{Name: "notes", Type: schemaapi.CraftingSchema_Material_STRING, Optional: true},
-			{Name: "cdx", Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON, Group: "sboms"},
+			{Name: testCDX, Type: schemaapi.CraftingSchema_Material_SBOM_CYCLONEDX_JSON, Group: testSBOMs},
 		}}},
 		Attestation: &api.Attestation{},
 	}
@@ -530,5 +533,5 @@ func TestAttestationStartedEventExpectedMaterials(t *testing.T) {
 	assert.Equal(t, testSBOM, got[0].GetName())
 	assert.Equal(t, "SBOM_CYCLONEDX_JSON", got[0].GetMaterialType())
 	assert.True(t, got[1].GetOptional())
-	assert.Equal(t, "sboms", got[2].GetGroup())
+	assert.Equal(t, testSBOMs, got[2].GetGroup())
 }

@@ -28,7 +28,11 @@ const (
 	progressImage     = "image"
 	progressCycloneDX = "SBOM_CYCLONEDX_JSON"
 	progressDupErr    = "material already exists in the attestation"
+	progressSBOMFile  = "sbom.json"
+	progressNotes     = "notes"
 )
+
+var progressImageType = schemav1.CraftingSchema_Material_CONTAINER_IMAGE.String()
 
 func TestBuildWorkflowRunProgress(t *testing.T) {
 	added := func(name, value string) *WorkflowRunEvent {
@@ -74,24 +78,24 @@ func TestBuildWorkflowRunProgress(t *testing.T) {
 		},
 		{
 			name: "failed add, then a successful one", contract: contract,
-			events:   []*WorkflowRunEvent{failed(progressSBOM, "bad bomFormat"), added(progressSBOM, "sbom.json")},
+			events:   []*WorkflowRunEvent{failed(progressSBOM, "bad bomFormat"), added(progressSBOM, progressSBOMFile)},
 			material: progressSBOM, wantTotal: 1, wantProvided: 1,
 			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired,
-				Status: WorkflowRunMaterialProvided, Value: "sbom.json", FailedAttempts: 1},
+				Status: WorkflowRunMaterialProvided, Value: progressSBOMFile, FailedAttempts: 1},
 		},
 		{
 			name: "successful add, then a rejected duplicate add", contract: contract,
-			events:   []*WorkflowRunEvent{added(progressSBOM, "sbom.json"), failed(progressSBOM, progressDupErr)},
+			events:   []*WorkflowRunEvent{added(progressSBOM, progressSBOMFile), failed(progressSBOM, progressDupErr)},
 			material: progressSBOM, wantTotal: 1, wantProvided: 1,
 			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired,
-				Status: WorkflowRunMaterialProvided, Value: "sbom.json", LastError: progressDupErr, FailedAttempts: 1},
+				Status: WorkflowRunMaterialProvided, Value: progressSBOMFile, LastError: progressDupErr, FailedAttempts: 1},
 		},
 		{
 			name: "successful add, then a failed replacement", contract: contract,
-			events:   []*WorkflowRunEvent{added(progressSBOM, "sbom.json"), failed(progressSBOM, "invalid CycloneDX document")},
+			events:   []*WorkflowRunEvent{added(progressSBOM, progressSBOMFile), failed(progressSBOM, "invalid CycloneDX document")},
 			material: progressSBOM, wantTotal: 1, wantProvided: 1,
 			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired,
-				Status: WorkflowRunMaterialProvided, Value: "sbom.json", LastError: "invalid CycloneDX document", FailedAttempts: 1},
+				Status: WorkflowRunMaterialProvided, Value: progressSBOMFile, LastError: "invalid CycloneDX document", FailedAttempts: 1},
 		},
 		{
 			name: "material that only a policy group requires, from the start event",
@@ -102,10 +106,10 @@ func TestBuildWorkflowRunProgress(t *testing.T) {
 		},
 		{
 			name:     "provided policy group material is in the contract",
-			events:   []*WorkflowRunEvent{started(&WorkflowRunEventExpectedMaterial{Name: progressSBOM, MaterialType: progressCycloneDX}), added(progressSBOM, "sbom.json")},
+			events:   []*WorkflowRunEvent{started(&WorkflowRunEventExpectedMaterial{Name: progressSBOM, MaterialType: progressCycloneDX}), added(progressSBOM, progressSBOMFile)},
 			material: progressSBOM, wantTotal: 1, wantProvided: 1,
 			want: &WorkflowRunProgressMaterial{Name: progressSBOM, MaterialType: progressCycloneDX, Requirement: WorkflowRunMaterialRequired,
-				Status: WorkflowRunMaterialProvided, Value: "sbom.json"},
+				Status: WorkflowRunMaterialProvided, Value: progressSBOMFile},
 		},
 		{
 			name: "the start event list wins over the contract",
@@ -113,10 +117,10 @@ func TestBuildWorkflowRunProgress(t *testing.T) {
 			contract: contract,
 			events: []*WorkflowRunEvent{started(
 				&WorkflowRunEventExpectedMaterial{Name: progressSBOM, MaterialType: progressCycloneDX},
-				&WorkflowRunEventExpectedMaterial{Name: progressImage, MaterialType: "CONTAINER_IMAGE"},
+				&WorkflowRunEventExpectedMaterial{Name: progressImage, MaterialType: progressImageType},
 			)},
 			material: progressImage, wantTotal: 2,
-			want: &WorkflowRunProgressMaterial{Name: progressImage, MaterialType: "CONTAINER_IMAGE", Requirement: WorkflowRunMaterialRequired, Status: WorkflowRunMaterialMissing},
+			want: &WorkflowRunProgressMaterial{Name: progressImage, MaterialType: progressImageType, Requirement: WorkflowRunMaterialRequired, Status: WorkflowRunMaterialMissing},
 		},
 		{
 			name:     "material not in the contract",
@@ -130,11 +134,11 @@ func TestBuildWorkflowRunProgress(t *testing.T) {
 			contract: contractOf(
 				&schemav1.CraftingSchema_Material{Name: "spdx", Type: schemav1.CraftingSchema_Material_SBOM_SPDX_JSON, Group: progressSBOM},
 				&schemav1.CraftingSchema_Material{Name: "cyclonedx", Type: schemav1.CraftingSchema_Material_SBOM_CYCLONEDX_JSON, Group: progressSBOM},
-				&schemav1.CraftingSchema_Material{Name: "notes", Type: schemav1.CraftingSchema_Material_STRING, Optional: true},
+				&schemav1.CraftingSchema_Material{Name: progressNotes, Type: schemav1.CraftingSchema_Material_STRING, Optional: true},
 			),
 			events:   []*WorkflowRunEvent{added("cyclonedx", "bom.json")},
-			material: "notes", wantTotal: 1, wantProvided: 1,
-			want: &WorkflowRunProgressMaterial{Name: "notes", MaterialType: "STRING", Requirement: WorkflowRunMaterialOptional, Status: WorkflowRunMaterialMissing},
+			material: progressNotes, wantTotal: 1, wantProvided: 1,
+			want: &WorkflowRunProgressMaterial{Name: progressNotes, MaterialType: "STRING", Requirement: WorkflowRunMaterialOptional, Status: WorkflowRunMaterialMissing},
 		},
 	}
 
