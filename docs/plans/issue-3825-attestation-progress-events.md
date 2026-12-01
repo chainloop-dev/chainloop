@@ -233,7 +233,7 @@ R-007. `deployment/chainloop/values.yaml`, rendered into the control plane confi
 
 ### M1: Automatic progress
 
-The control plane gets the event table, the write call, the closing events, and the deletion of old events. `GetProgress` returns the events and the progress. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, the run view returns the events and the progress, and the run expiry job also deletes old events.
+The control plane gets the event table, the write call, the closing events, and the deletion of old events. `GetProgress` returns the events and the progress. The CLI records events from `init` and `add`, the store closes the timeline, and `describe` shows them. The write call copies `Store`, `GetProgress` copies `View`, and the run expiry job also deletes old events.
 
 **Done when:** a CI attestation with a failed and a repeated `add` shows in `describe` as in User-facing changes. The closing event matches the run status after store, reset, and expiry. Tested by the CLI action tests and the control plane integration tests.
 

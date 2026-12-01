@@ -586,7 +586,6 @@ func pbPolicyStatusFilterToBiz(f pb.PolicyStatusFilter) chainloop.PolicyStatus {
 	}
 }
 
-// validateAndGetProjectID finds a project by name and verifies it's in the visible projects list
 // GetProgress returns the events of a run and, while the run is in progress, its progress.
 // It applies the same checks as View.
 func (s *WorkflowRunService) GetProgress(ctx context.Context, req *pb.WorkflowRunServiceGetProgressRequest) (*pb.WorkflowRunServiceGetProgressResponse, error) {
@@ -629,6 +628,7 @@ func (s *WorkflowRunService) GetProgress(ctx context.Context, req *pb.WorkflowRu
 	return res, nil
 }
 
+// validateAndGetProjectID finds a project by name and verifies it's in the visible projects list
 func (s *WorkflowRunService) validateAndGetProjectID(ctx context.Context, orgID, projectName string, visibleProjectIDs []uuid.UUID) (uuid.UUID, error) {
 	project, err := s.projectUseCase.FindProjectByReference(ctx, orgID, &biz.IdentityReference{Name: &projectName})
 	if err != nil {
