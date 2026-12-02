@@ -139,7 +139,8 @@ Supersedes R-012. `chainloop attestation event --name <key> --status <status> --
 - ~~a type: attestation, material, push, or custom~~
 - a type: attestation, material, or custom (D-011)
 - a key
-- a status: started, succeeded, failed, or canceled
+- ~~a status: started, succeeded, failed, or canceled~~
+- a status: started, succeeded, failed, canceled, or skipped. Only custom events can be skipped (D-013).
 - an optional message
 - typed attributes for its type
 
