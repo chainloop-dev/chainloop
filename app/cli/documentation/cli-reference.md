@@ -325,6 +325,9 @@ Examples
 Record the start and the end of a step
 chainloop attestation event --name sast-scan --status started --message "Semgrep, ruleset p/ci"
 chainloop attestation event --name sast-scan --status succeeded
+
+Record a step that did not run
+chainloop attestation event --name dast-scan --status skipped --message "no web target"
 ```
 
 Options
@@ -334,7 +337,7 @@ Options
 -h, --help[=true|false]       help for event
 --message string          message of the event, up to 1 KB
 --name string             name of the step (required), with letters, digits, _ and -, up to 64 characters
---status string           status of the step (required), valid options are started, succeeded, failed, canceled
+--status string           status of the step (required), valid options are started, succeeded, failed, canceled, skipped
 ```
 
 Options inherited from parent commands

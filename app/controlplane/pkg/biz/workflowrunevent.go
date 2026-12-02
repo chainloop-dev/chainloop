@@ -84,6 +84,8 @@ const (
 	WorkflowRunEventStatusSucceeded WorkflowRunEventStatus = "succeeded"
 	WorkflowRunEventStatusFailed    WorkflowRunEventStatus = "failed"
 	WorkflowRunEventStatusCanceled  WorkflowRunEventStatus = "canceled"
+	// WorkflowRunEventStatusSkipped is a step that did not run. Only custom events accept it.
+	WorkflowRunEventStatusSkipped WorkflowRunEventStatus = "skipped"
 )
 
 // Values implements the ent enum interface
@@ -91,6 +93,7 @@ func (WorkflowRunEventStatus) Values() []string {
 	return []string{
 		string(WorkflowRunEventStatusStarted), string(WorkflowRunEventStatusSucceeded),
 		string(WorkflowRunEventStatusFailed), string(WorkflowRunEventStatusCanceled),
+		string(WorkflowRunEventStatusSkipped),
 	}
 }
 
@@ -209,6 +212,11 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 
 	if err := validateWorkflowRunEventKey(ev); err != nil {
 		return err
+	}
+
+	// the automatic events describe actions of the CLI, which always run
+	if ev.Status == WorkflowRunEventStatusSkipped && ev.Type != WorkflowRunEventTypeCustom {
+		return NewErrValidationStr(fmt.Sprintf("only custom events can be %q", WorkflowRunEventStatusSkipped))
 	}
 
 	if len(ev.Message) > MaxWorkflowRunEventMessageBytes {

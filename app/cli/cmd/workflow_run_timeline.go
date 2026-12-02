@@ -396,6 +396,8 @@ func timelineSymbol(status string) string {
 		return text.FgHiRed.Sprint("✗")
 	case action.RunEventStatusCanceled:
 		return text.FgYellow.Sprint("⊘")
+	case action.RunEventStatusSkipped:
+		return text.FgHiBlack.Sprint("↷")
 	default:
 		return text.FgYellow.Sprint("●")
 	}

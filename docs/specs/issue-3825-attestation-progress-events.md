@@ -113,9 +113,15 @@ Supersedes R-001. The CLI MUST record a run event at each action of the attestat
 Supersedes R-003. A read call next to the run view MUST return the events of a run, oldest first. It has the permissions of the run view. For a run in progress, the call MUST also return the progress of the run. The progress has one row for each expected material, with its requirement and its status: missing, provided, or failed. It also has the required counts and the attestation policy results of `init`. The control plane builds the progress, so that the CLI, the UI, and other tools show it with no logic of their own (D-012). The expected materials are the ones that `init` resolves, from the contract and its policy groups. The start event lists them. A run whose start event has no list uses the materials of its contract.
 - Done when: a material that a policy group requires shows as missing until it is added. A failed `add` after a successful one keeps the material as provided, with the error.
 
-### R-012: Custom events
-Supersedes R-009. `chainloop attestation event --name <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The command takes the key with the `--name` flag, not as a positional argument, as `chainloop attestation add --name` does. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, it shows a warning and exits with success. This also applies to a wrong call, for example a missing `--name`, and to an older control plane. A progress signal never breaks a pipeline.
-- Done when: `chainloop attestation event --name sast-scan --status started` between `init` and `push` shows the step in `describe`. Each failure shows a warning, and the command exits with 0.
+### ~~R-012: Custom events~~
+Superseded by R-013.
+
+~~Supersedes R-009. `chainloop attestation event --name <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The command takes the key with the `--name` flag, not as a positional argument, as `chainloop attestation add --name` does. The status is started, succeeded, failed, or canceled. The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, it shows a warning and exits with success. This also applies to a wrong call, for example a missing `--name`, and to an older control plane. A progress signal never breaks a pipeline.~~
+- ~~Done when: `chainloop attestation event --name sast-scan --status started` between `init` and `push` shows the step in `describe`. Each failure shows a warning, and the command exits with 0.~~
+
+### R-013: Custom events, with a skipped status
+Supersedes R-012. `chainloop attestation event --name <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The command takes the key with the `--name` flag, not as a positional argument, as `chainloop attestation add --name` does. The status is started, succeeded, failed, canceled, or skipped. Skipped is a step that did not run, for example a scan with no target. Only custom events accept the skipped status (D-013). The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, it shows a warning and exits with success. This also applies to a wrong call, for example a missing `--name`, and to an older control plane. A progress signal never breaks a pipeline.
+- Done when: `chainloop attestation event --name sast-scan --status started` between `init` and `push` shows the step in `describe`. `chainloop attestation event --name dast-scan --status skipped` shows the step as skipped in `describe`. Each failure shows a warning, and the command exits with 0.
 
 ## Constraints
 
@@ -133,7 +139,8 @@ Supersedes R-009. `chainloop attestation event --name <key> --status <status> --
 - ~~a type: attestation, material, push, or custom~~
 - a type: attestation, material, or custom (D-011)
 - a key
-- a status: started, succeeded, failed, or canceled
+- ~~a status: started, succeeded, failed, or canceled~~
+- a status: started, succeeded, failed, canceled, or skipped. Only custom events can be skipped (D-013).
 - an optional message
 - typed attributes for its type
 
@@ -257,6 +264,14 @@ Supersedes D-007. A new call of the run read API returns the events and, for a r
   - A read call for events only, with the progress built by each client (D-007): each client repeats the same join. Also, the CLI cannot resolve the policy groups of the contract with a user token.
   - Add the progress and the events to the run view: one call, but every caller of the run view gets the events.
 - Source: implementation review of #3859
+
+### D-013: The skipped status is for custom events only
+A custom event can have the status skipped (R-013). The control plane rejects an automatic event with the status skipped. `describe` shows a skipped step with its own symbol.
+- Why: a pipeline often has steps that do not run, for example a scan with no target or a cached test suite. Before, the pipeline had to show such a step as succeeded or canceled, which is not true. The automatic events show actions of the CLI, which always run, so for them a skipped status has no meaning.
+- Alternatives considered:
+  - A new event type for skipped steps: the type tells who records the event (D-011), not the result of the step. A skipped step is one step of the timeline, so it shares the key and the type of the other events of the step.
+  - Accept skipped for every event type: no automatic event needs it, and the progress logic of the materials would have to handle it.
+- Source: implementation of skipped custom events
 
 ## Open Questions
 

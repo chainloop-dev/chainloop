@@ -96,6 +96,20 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 			wantErr: "longer than",
 		},
 		{
+			name:  "skipped custom event",
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "dast-scan", Status: WorkflowRunEventStatusSkipped},
+		},
+		{
+			name:    "skipped material event",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Status: WorkflowRunEventStatusSkipped, Attributes: material},
+			wantErr: "only custom events",
+		},
+		{
+			name:    "skipped attestation event",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeAttestation, Key: WorkflowRunEventKeyAttestation, Status: WorkflowRunEventStatusSkipped},
+			wantErr: "only custom events",
+		},
+		{
 			name:    "custom event with attributes",
 			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "sast-scan", Attributes: material},
 			wantErr: "do not match",

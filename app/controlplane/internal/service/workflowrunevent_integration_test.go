@@ -357,6 +357,22 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordCustomEvent() {
 	s.Zero(resp.GetProgress().GetRequiredProvided())
 }
 
+func (s *workflowRunEventRBACIntegrationSuite) TestRecordSkippedCustomEvent() {
+	ctx := s.attCtxForToken(s.org, s.orgToken)
+	runID := s.runA.ID.String()
+
+	_, err := s.attSvc.RecordEvent(ctx, &pb.AttestationServiceRecordEventRequest{WorkflowRunId: runID, Event: &pb.WorkflowRunEvent{
+		Type: pb.WorkflowRunEvent_TYPE_CUSTOM, Key: "dast-scan", Status: pb.WorkflowRunEvent_STATUS_SKIPPED, Message: "no web target",
+	}})
+	s.Require().NoError(err)
+
+	resp, err := s.runSvc.GetProgress(s.apiCtxForToken(s.org, s.orgToken), &pb.WorkflowRunServiceGetProgressRequest{WorkflowRunId: runID})
+	s.Require().NoError(err)
+	s.Require().Len(resp.GetEvents(), 1)
+	s.Equal(pb.WorkflowRunEvent_STATUS_SKIPPED, resp.GetEvents()[0].GetStatus())
+	s.Equal("no web target", resp.GetEvents()[0].GetMessage())
+}
+
 func (s *workflowRunEventRBACIntegrationSuite) TestRecordEventValidation() {
 	ctx := s.attCtxForToken(s.org, s.orgToken)
 	runID := s.runA.ID.String()
@@ -388,6 +404,12 @@ func (s *workflowRunEventRBACIntegrationSuite) TestRecordEventValidation() {
 			name: "custom key over 64 characters",
 			event: &pb.WorkflowRunEvent{
 				Type: pb.WorkflowRunEvent_TYPE_CUSTOM, Key: strings.Repeat("a", 65), Status: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
+			},
+		},
+		{
+			name: "skipped event that is not custom",
+			event: &pb.WorkflowRunEvent{
+				Type: pb.WorkflowRunEvent_TYPE_MATERIAL, Key: "chainloop.material.sbom", Status: pb.WorkflowRunEvent_STATUS_SKIPPED,
 			},
 		},
 		{

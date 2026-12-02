@@ -140,6 +140,24 @@ func TestRenderRunTimeline(t *testing.T) {
 				"└─ 10:02:02  ✓ pushed and stored\n",
 		},
 		{
+			name: "stored run, with skipped custom steps",
+			events: []*action.RunEvent{
+				started,
+				custom(60*time.Second, "dast-scan", "skipped", "no web target"),
+				custom(70*time.Second, "unit-tests", "started", ""),
+				custom(90*time.Second, "unit-tests", "skipped", "cached"),
+				{CreatedAt: at(120 * time.Second), Key: timelineKeyAttestation, Status: timelineSucceeded},
+			},
+			stored: &action.PolicyEvaluationStatus{},
+			want: "Timeline · started 10:00:02 · finished 10:02:02 (2m0s) · stored\n" +
+				"├─ 10:00:02  ✓ initialized        policies: 2 passed\n" +
+				"├─ 10:01:02  ↷ step `dast-scan`   no web target\n" +
+				"├─ 10:01:12  ↷ step `unit-tests`  took 20s\n" +
+				"│  ├─ 10:01:12  ● started\n" +
+				"│  └─ 10:01:32  ↷ cached\n" +
+				"└─ 10:02:02  ✓ pushed and stored\n",
+		},
+		{
 			name: "stored run",
 			events: []*action.RunEvent{
 				started,

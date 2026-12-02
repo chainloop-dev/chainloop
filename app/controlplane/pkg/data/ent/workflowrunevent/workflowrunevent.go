@@ -99,7 +99,7 @@ func TypeValidator(_type biz.WorkflowRunEventType) error {
 // StatusValidator is a validator for the "status" field enum values. It is called by the builders before save.
 func StatusValidator(s biz.WorkflowRunEventStatus) error {
 	switch s {
-	case "started", "succeeded", "failed", "canceled":
+	case "started", "succeeded", "failed", "canceled", "skipped":
 		return nil
 	default:
 		return fmt.Errorf("workflowrunevent: invalid enum value for status field: %q", s)

@@ -1003,7 +1003,7 @@ var (
 		{Name: "source", Type: field.TypeEnum, Enums: []string{"cli", "control_plane"}},
 		{Name: "type", Type: field.TypeEnum, Enums: []string{"attestation", "material", "custom"}},
 		{Name: "key", Type: field.TypeString},
-		{Name: "status", Type: field.TypeEnum, Enums: []string{"started", "succeeded", "failed", "canceled"}},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"started", "succeeded", "failed", "canceled", "skipped"}},
 		{Name: "message", Type: field.TypeString, Nullable: true, Size: 2147483647},
 		{Name: "attributes", Type: field.TypeJSON, Nullable: true},
 		{Name: "workflow_run_id", Type: field.TypeUUID},

@@ -269,6 +269,8 @@ message WorkflowRunEvent {
     STATUS_SUCCEEDED = 2;
     STATUS_FAILED = 3;
     STATUS_CANCELED = 4;
+    // The step did not run. Only custom events accept it.
+    STATUS_SKIPPED = 5;
   }
 
   message AttestationAttributes {
