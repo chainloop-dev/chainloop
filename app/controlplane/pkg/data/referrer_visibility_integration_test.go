@@ -291,7 +291,7 @@ func (s *referrerVisibilityIntegrationTestSuite) TestDeletedWorkflowsNeverGrantP
 			got, _, err = s.Repos.Referrer.GetFromRoot(ctx, root.Digest, tc.orgs, nil, filters...)
 			s.Require().NoError(err)
 			s.Require().NotNil(got)
-			var ids []uuid.UUID
+			ids := make([]uuid.UUID, 0, len(got.References))
 			for _, ref := range got.References {
 				ids = append(ids, ref.ID)
 			}
