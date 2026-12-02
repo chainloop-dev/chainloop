@@ -59,6 +59,7 @@ const (
 	testSBOMs    = "sboms"
 	testCDX      = "cdx"
 	testInvalid  = "invalid CycloneDX document"
+	testStep     = "sast-scan"
 )
 
 const testRunID = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
@@ -261,6 +262,7 @@ func TestAttestationAddArchiveEvents(t *testing.T) {
 			add, err := NewAttestationAdd(&AttestationAddOpts{
 				ActionsOpts:    &ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()},
 				LocalStatePath: statePath,
+				Step:           "sbom-scan",
 			})
 			require.NoError(t, err)
 
@@ -270,6 +272,9 @@ func TestAttestationAddArchiveEvents(t *testing.T) {
 
 			got := fake.received()
 			require.Len(t, got, tc.wantEvents)
+			for _, e := range got {
+				assert.Equal(t, "sbom-scan", e.GetEvent().GetMaterial().GetStep(), "each event of the add is in its step")
+			}
 
 			// the archive event comes last, for the EVIDENCE material of the archive
 			archive := got[len(got)-1].GetEvent()
@@ -510,6 +515,59 @@ func TestAttestationAddRecordsEvents(t *testing.T) {
 			} else {
 				assert.Empty(t, ev.GetMessage())
 			}
+		})
+	}
+}
+
+// An add with --step records the step on its material event, also on a failed add. A step
+// that a custom key does not allow never fails the add: the event has no step (spec issue-3878 R-001).
+func TestAttestationAddRecordsStep(t *testing.T) {
+	testCases := []struct {
+		name     string
+		step     string
+		value    string
+		kind     string
+		wantErr  bool
+		wantStep string
+	}{
+		{name: "add in a step", step: testStep, value: testCommit, wantStep: testStep},
+		{name: "add with no step", value: testCommit},
+		{name: "failed add in a step", step: testStep, value: "/does/not/exist.json", kind: testSBOMKind, wantErr: true, wantStep: testStep},
+		{name: "step at the limit", step: strings.Repeat("a", 64), value: testCommit, wantStep: strings.Repeat("a", 64)},
+		{name: "step over the limit", step: strings.Repeat("a", 65), value: testCommit},
+		{name: "step with a dot", step: "chainloop.attestation", value: testCommit},
+		{name: "step with a space", step: "sast scan", value: testCommit},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeEventsControlPlane{}
+			conn := newFakeEventsConn(t, fake)
+			statePath := filepath.Join(t.TempDir(), "state.json")
+			newLocalCrafter(t, conn, statePath)
+
+			add, err := NewAttestationAdd(&AttestationAddOpts{
+				ActionsOpts:    &ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()},
+				LocalStatePath: statePath,
+				Step:           tc.step,
+			})
+			require.NoError(t, err)
+
+			name := "build-ref"
+			if tc.kind != "" {
+				name = testSBOM
+			}
+			_, err = add.Run(context.Background(), "", name, tc.value, tc.kind, nil, nil, nil)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err, "a step problem never fails the add")
+			}
+
+			got := fake.received()
+			require.Len(t, got, 1)
+			assert.Equal(t, "chainloop.material."+name, got[0].GetEvent().GetKey(), "the material keeps its key")
+			assert.Equal(t, tc.wantStep, got[0].GetEvent().GetMaterial().GetStep())
 		})
 	}
 }

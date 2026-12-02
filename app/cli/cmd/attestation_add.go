@@ -48,6 +48,7 @@ func newAttestationAddCmd() *cobra.Command {
 	var maxExtractEntries int
 	var maxExtractSize string
 	var replace bool
+	var step string
 
 	// OCI registry credentials can be passed as flags or environment variables
 	var registryServer, registryUsername, registryPassword string
@@ -77,6 +78,10 @@ func newAttestationAddCmd() *cobra.Command {
   # Replace a material that was already added to the attestation with the same name.
   # Without --replace, adding a material with a name that already exists fails.
   chainloop attestation add --name <material-name> --value <material-value> --replace
+
+  # Show the material in the custom step that adds it, in the timeline of the run.
+  # The step is the one of "chainloop attestation event --step".
+  chainloop attestation add --name sast-report --value report.sarif --step sast-scan
 
   # Add a material by also providing a URL pointing to the material. It will be downloaded to a temporary folder first
   chainloop attestation add --value https://example.com/sbom.json
@@ -121,6 +126,7 @@ func newAttestationAddCmd() *cobra.Command {
 					MaxExtractEntries:   maxExtractEntries,
 					MaxExtractSize:      int64(maxExtractSizeBytes),
 					Replace:             replace,
+					Step:                step,
 				},
 			)
 			if err != nil {
@@ -202,6 +208,7 @@ func newAttestationAddCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&name, "name", "", "name of the material as shown in the contract")
 	cmd.Flags().BoolVar(&replace, "replace", false, "replace a material with the same name that is already in the attestation, instead of failing")
+	cmd.Flags().StringVar(&step, "step", "", "custom step that adds the material, as in chainloop attestation event --step. It shows the material in that step of the run timeline")
 	cmd.Flags().StringVar(&value, "value", "", "value to be recorded")
 	err := cmd.MarkFlagRequired("value")
 	cobra.CheckErr(err)

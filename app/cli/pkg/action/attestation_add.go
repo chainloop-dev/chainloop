@@ -54,6 +54,9 @@ type AttestationAddOpts struct {
 	// Replace overwrites a material that already exists in the attestation
 	// with the same name. Without it, adding such a material fails.
 	Replace bool
+	// Step is the key of the custom step that adds the material. It shows the material
+	// in that step of the timeline. It is progress data only.
+	Step string
 }
 
 type newCrafterOpts struct {
@@ -71,6 +74,8 @@ type AttestationAdd struct {
 	maxExtractEntries  int
 	maxExtractSize     int64
 	replace            bool
+	// step is the custom step of the material events, empty for none. The event recorder checks it.
+	step string
 	*newCrafterOpts
 }
 
@@ -108,6 +113,7 @@ func NewAttestationAdd(cfg *AttestationAddOpts) (*AttestationAdd, error) {
 		maxExtractEntries:  maxEntries,
 		maxExtractSize:     maxSize,
 		replace:            cfg.Replace,
+		step:               cfg.Step,
 	}, nil
 }
 
@@ -148,7 +154,7 @@ func (action *AttestationAdd) Run(ctx context.Context, attestationID, materialNa
 	}
 
 	// Progress events are best effort, they never change the result of the add
-	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger)
+	events := newRunEventRecorderFromState(action.CPConnection, crafter.CraftingState.CraftingState, action.Logger).withStep(action.step)
 	results, err := action.addMaterial(ctx, crafter, attestationID, materialName, materialValue, materialType, annotations, policyInputFiles, runtimeInputs)
 	if err != nil {
 		_ = events.Record(ctx, materialFailedEvent(crafter, materialName, materialType, materialValue, err))

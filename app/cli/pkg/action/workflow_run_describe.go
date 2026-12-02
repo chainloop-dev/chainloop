@@ -557,6 +557,8 @@ type RunEventMaterial struct {
 	InContract       bool                 `json:"in_contract"`
 	AddedByCollector bool                 `json:"added_by_collector"`
 	Policies         *RunEventPolicyCount `json:"policies,omitempty"`
+	// Step is the key of the custom step that added the material
+	Step string `json:"step,omitempty"`
 }
 
 type RunEventPolicyCount struct {
@@ -634,6 +636,7 @@ func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
 		out.Material = &RunEventMaterial{
 			Name: m.GetName(), MaterialType: m.GetMaterialType(), Value: m.GetValue(), Digest: m.GetDigest(),
 			InContract: m.GetInContract(), AddedByCollector: m.GetAddedByCollector(), Policies: pbRunEventPolicyCountToAction(m.GetPolicies()),
+			Step: m.GetStep(),
 		}
 	}
 

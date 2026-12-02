@@ -32,6 +32,7 @@ import (
 	api "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials"
 
+	"buf.build/go/protovalidate"
 	"github.com/rs/zerolog"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -63,6 +64,12 @@ const (
 	runEventKeyMaterialPrefix = runEventKeyMaterial + "."
 )
 
+// validateRunEventStepKey checks a step with the rules of the control plane for the step
+// of a material event: the format and the limit of a custom key
+func validateRunEventStepKey(step string) error {
+	return protovalidate.Validate(&pb.WorkflowRunEvent_MaterialAttributes{Step: step})
+}
+
 // runEventRecorder sends progress events of an attestation to the control plane.
 // Events are informational only: callers must never stop the attestation on its error.
 // It turns itself off for the rest of the command when the control plane does not know the call.
@@ -72,6 +79,24 @@ type runEventRecorder struct {
 	logger   zerolog.Logger
 	timeout  time.Duration
 	disabled bool
+	// step is the custom step that the material events belong to, from attestation add --step
+	step string
+}
+
+// withStep puts each material event that the recorder sends in the custom step. The step is
+// progress data only, so a step that the control plane does not allow is dropped with a
+// warning: the control plane would reject the whole event.
+func (r *runEventRecorder) withStep(step string) *runEventRecorder {
+	if step == "" {
+		return r
+	}
+	if err := validateRunEventStepKey(step); err != nil {
+		r.logger.Warn().Err(err).Str("step", step).Msg("the material is added with no step")
+		return r
+	}
+
+	r.step = step
+	return r
 }
 
 // newRunEventRecorder returns a recorder for the run. An empty run ID, for example
@@ -106,6 +131,9 @@ func (r *runEventRecorder) Record(ctx context.Context, event *pb.WorkflowRunEven
 	if m := event.GetMaterial(); m != nil {
 		m.Value = truncateChars(m.GetValue(), runEventMaxValueChars)
 		capPolicyNames(m.GetPolicies())
+		if r.step != "" {
+			m.Step = r.step
+		}
 	}
 	if a := event.GetAttestation(); a != nil {
 		capPolicyNames(a.GetPolicies())

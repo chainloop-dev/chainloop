@@ -150,6 +150,8 @@ type WorkflowRunEventMaterialAttributes struct {
 	InContract       bool                          `json:"in_contract,omitempty"`
 	AddedByCollector bool                          `json:"added_by_collector,omitempty"`
 	Policies         *WorkflowRunEventPolicyCounts `json:"policies,omitempty"`
+	// Key of the custom step that added the material. It has the format of a custom key.
+	Step string `json:"step,omitempty"`
 }
 
 type WorkflowRunEventPolicyCounts struct {
@@ -238,6 +240,13 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 		return NewErrValidationStr(fmt.Sprintf("event attributes do not match the event type %q", ev.Type))
 	}
 
+	// the step of a material names a custom step, so it has the format of a custom key
+	if m := ev.Attributes; m != nil && m.Material != nil && m.Material.Step != "" {
+		if err := validateWorkflowRunEventCustomKey("material step", m.Material.Step); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -245,7 +254,7 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 // use the "chainloop." prefix. Custom events use the format of annotation names.
 func validateWorkflowRunEventKey(ev *WorkflowRunEvent) error {
 	if ev.Type == WorkflowRunEventTypeCustom {
-		return validateWorkflowRunEventCustomKey(ev.Key)
+		return validateWorkflowRunEventCustomKey("custom event key", ev.Key)
 	}
 
 	if !strings.HasPrefix(ev.Key, workflowRunEventKeyPrefix) {
@@ -255,14 +264,16 @@ func validateWorkflowRunEventKey(ev *WorkflowRunEvent) error {
 	return nil
 }
 
-func validateWorkflowRunEventCustomKey(key string) error {
+// validateWorkflowRunEventCustomKey checks the format of a custom key. The label names the
+// field in the error.
+func validateWorkflowRunEventCustomKey(label, key string) error {
 	// the format is ASCII only, so the byte length is the character count
 	if len(key) > MaxWorkflowRunEventCustomKeyChars {
-		return NewErrValidationStr(fmt.Sprintf("custom event key is longer than %d characters", MaxWorkflowRunEventCustomKeyChars))
+		return NewErrValidationStr(fmt.Sprintf("%s is longer than %d characters", label, MaxWorkflowRunEventCustomKeyChars))
 	}
 
 	if !workflowRunEventCustomKeyRe.MatchString(key) {
-		return NewErrValidationStr(fmt.Sprintf("custom event key %q must contain only letters, digits, _ and -", key))
+		return NewErrValidationStr(fmt.Sprintf("%s %q must contain only letters, digits, _ and -", label, key))
 	}
 
 	return nil

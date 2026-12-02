@@ -721,6 +721,7 @@ func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, er
 			InContract:       m.GetInContract(),
 			AddedByCollector: m.GetAddedByCollector(),
 			Policies:         pbPolicyCountsToBiz(m.GetPolicies()),
+			Step:             m.GetStep(),
 		}}
 	}
 
@@ -794,6 +795,7 @@ func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
 			InContract:       m.InContract,
 			AddedByCollector: m.AddedByCollector,
 			Policies:         bizPolicyCountsToPb(m.Policies),
+			Step:             m.Step,
 		}}
 	}
 
