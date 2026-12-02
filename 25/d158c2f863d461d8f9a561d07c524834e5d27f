@@ -1,0 +1,25 @@
+docs/specs/issue-3878-evidence-in-its-step.md
+  s_0adb31788c7346::t_04282e787fbd82 106-107,111
+  s_0adb31788c7346::t_437ebcc37e3d7a 62-63,122
+app/cli/cmd/attestation_event_test.go
+  s_0adb31788c7346::t_6d452a0ed88f06 85,103,117-122
+  s_0adb31788c7346::t_67bfe91b59aaff 63-64
+app/cli/cmd/attestation_event.go
+  s_0adb31788c7346::t_ed6e3f204a14d1 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25d158c2f863d461d8f9a561d07c524834e5d27f",
+  "prompts": {},
+  "sessions": {
+    "s_0adb31788c7346": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4ba4f0e5-96c0-4ee1-8610-0589238f2de8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Miguel Martinez <miguel@chainloop.dev>"
+    }
+  }
+}
