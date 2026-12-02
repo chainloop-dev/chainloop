@@ -273,8 +273,11 @@ type robotAccountWorkflowBindingIntegrationSuite struct {
 	org                  *biz.Organization
 	projectA, projectB   *biz.Project
 	workflowA, workflowB *biz.Workflow
-	orgToken             *biz.APIToken
-	svc                  *AttestationService
+	// workflowA2 shares project A with workflowA, so project-level RBAC alone cannot tell them apart.
+	workflowA2               *biz.Workflow
+	runA, runA2, runB        *biz.WorkflowRun
+	orgToken, workflowTokenA *biz.APIToken
+	svc                      *AttestationService
 }
 
 func (s *robotAccountWorkflowBindingIntegrationSuite) SetupTest() {
@@ -296,8 +299,21 @@ func (s *robotAccountWorkflowBindingIntegrationSuite) SetupTest() {
 	s.workflowB, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: "workflow-b", OrgID: s.org.ID, Project: "project-b"})
 	s.Require().NoError(err)
 
+	s.workflowA2, err = s.Workflow.Create(ctx, &biz.WorkflowCreateOpts{Name: "workflow-a2", OrgID: s.org.ID, Project: "project-a"})
+	s.Require().NoError(err)
+
 	s.orgToken, err = s.APIToken.Create(ctx, "token-org", nil, nil, &s.org.ID)
 	s.Require().NoError(err)
+	s.workflowTokenA, err = s.APIToken.Create(ctx, "token-workflow-a", nil, nil, &s.org.ID, biz.APITokenWithProject(s.projectA), biz.APITokenWithWorkflow(s.workflowA))
+	s.Require().NoError(err)
+
+	// An inline backend is valid by default and has no secret, so GetUploadCreds can answer
+	// without a CAS credentials use case.
+	backend, err := s.CASBackend.CreateInlineBackend(ctx, s.org.ID)
+	s.Require().NoError(err)
+	s.runA = s.createRun(ctx, s.workflowA, backend)
+	s.runA2 = s.createRun(ctx, s.workflowA2, backend)
+	s.runB = s.createRun(ctx, s.workflowB, backend)
 
 	authzUC := biz.NewAuthzUseCase(&biz.AuthzUseCaseConfig{
 		CasbinEnforcer: s.Enforcer,
@@ -314,6 +330,94 @@ func (s *robotAccountWorkflowBindingIntegrationSuite) SetupTest() {
 		ProjectVersionUC:   s.ProjectVersion,
 		Opts:               []NewOpt{WithProjectUseCase(s.Project), WithEnforcer(authzUC)},
 	})
+}
+
+func (s *robotAccountWorkflowBindingIntegrationSuite) createRun(ctx context.Context, wf *biz.Workflow, backend *biz.CASBackend) *biz.WorkflowRun {
+	contractVersion, err := s.WorkflowContract.Describe(ctx, s.org.ID, wf.ContractID.String(), 0)
+	s.Require().NoError(err)
+
+	run, err := s.WorkflowRun.Create(ctx, &biz.WorkflowRunCreateOpts{
+		WorkflowID: wf.ID.String(), ContractRevision: contractVersion, CASBackendID: backend.ID,
+		RunnerType: "runnerType", RunnerRunURL: "runURL",
+	})
+	s.Require().NoError(err)
+
+	return run
+}
+
+// GetUploadCreds resolves the workflow from the run ID, so it must apply the same workflow binding
+// as the other attestation handlers. Before the fix it only checked project-level RBAC, which a
+// workflow-scoped token passes for every workflow in its project and a legacy robot account skips.
+func (s *robotAccountWorkflowBindingIntegrationSuite) TestGetUploadCredsWorkflowBinding() {
+	testCases := []struct {
+		name          string
+		ctx           func() context.Context
+		run           func() *biz.WorkflowRun
+		wantForbidden bool
+	}{
+		{
+			name: "workflow-scoped API token reaches a run of its own workflow",
+			ctx:  func() context.Context { return s.ctxForWorkflowAPIToken() },
+			run:  func() *biz.WorkflowRun { return s.runA },
+		},
+		{
+			name:          "workflow-scoped API token cannot reach a run of another workflow in the same project",
+			ctx:           func() context.Context { return s.ctxForWorkflowAPIToken() },
+			run:           func() *biz.WorkflowRun { return s.runA2 },
+			wantForbidden: true,
+		},
+		{
+			name:          "workflow-scoped API token cannot reach a run of a workflow in another project",
+			ctx:           func() context.Context { return s.ctxForWorkflowAPIToken() },
+			run:           func() *biz.WorkflowRun { return s.runB },
+			wantForbidden: true,
+		},
+		{
+			name: "legacy robot account reaches a run of the workflow it is bound to",
+			ctx:  func() context.Context { return s.ctxForRobotAccount(s.workflowA) },
+			run:  func() *biz.WorkflowRun { return s.runA },
+		},
+		{
+			name:          "legacy robot account cannot reach a run of another workflow in the same project",
+			ctx:           func() context.Context { return s.ctxForRobotAccount(s.workflowA) },
+			run:           func() *biz.WorkflowRun { return s.runA2 },
+			wantForbidden: true,
+		},
+		{
+			name:          "legacy robot account cannot reach a run of a workflow in another project",
+			ctx:           func() context.Context { return s.ctxForRobotAccount(s.workflowA) },
+			run:           func() *biz.WorkflowRun { return s.runB },
+			wantForbidden: true,
+		},
+		{
+			name: "org-scoped API token is unaffected by the binding",
+			ctx:  func() context.Context { return s.ctxForOrgAPIToken() },
+			run:  func() *biz.WorkflowRun { return s.runB },
+		},
+		{
+			name: "federated credential is unaffected by the binding",
+			ctx:  func() context.Context { return s.ctxForFederated() },
+			run:  func() *biz.WorkflowRun { return s.runB },
+		},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			resp, err := s.svc.GetUploadCreds(tc.ctx(), &pb.AttestationServiceGetUploadCredsRequest{
+				WorkflowRunId: tc.run().ID.String(),
+			})
+
+			if tc.wantForbidden {
+				s.Require().Error(err)
+				s.True(kerrors.IsForbidden(err), "expected forbidden, got %v", err)
+				s.Nil(resp)
+				return
+			}
+
+			s.Require().NoError(err)
+			s.NotNil(resp.GetResult().GetBackend())
+		})
+	}
 }
 
 func (s *robotAccountWorkflowBindingIntegrationSuite) TestGetContractWorkflowBinding() {
@@ -392,6 +496,28 @@ func (s *robotAccountWorkflowBindingIntegrationSuite) ctxForOrgAPIToken() contex
 		ScopeID: s.orgToken.ScopeID,
 	})
 	ctx = usercontext.WithAuthzSubject(ctx, (&authz.SubjectAPIToken{ID: s.orgToken.ID.String()}).String())
+
+	return usercontext.WithRobotAccount(ctx, &usercontext.RobotAccount{
+		OrgID:       s.org.ID,
+		ProviderKey: attjwtmiddleware.APITokenProviderKey,
+	})
+}
+
+// ctxForWorkflowAPIToken mirrors the API-token middleware for a token pinned to workflow A: the
+// workflow scope lives on the current API token, not on the RobotAccount carrier.
+func (s *robotAccountWorkflowBindingIntegrationSuite) ctxForWorkflowAPIToken() context.Context {
+	ctx := entities.WithCurrentOrg(context.Background(), &entities.Org{ID: s.org.ID, Name: s.org.Name})
+	ctx = entities.WithCurrentAPIToken(ctx, &entities.APIToken{
+		ID:           s.workflowTokenA.ID.String(),
+		Name:         s.workflowTokenA.Name,
+		ProjectID:    s.workflowTokenA.ProjectID,
+		ProjectName:  s.workflowTokenA.ProjectName,
+		WorkflowID:   s.workflowTokenA.WorkflowID,
+		WorkflowName: s.workflowTokenA.WorkflowName,
+		Scope:        s.workflowTokenA.Scope,
+		ScopeID:      s.workflowTokenA.ScopeID,
+	})
+	ctx = usercontext.WithAuthzSubject(ctx, (&authz.SubjectAPIToken{ID: s.workflowTokenA.ID.String()}).String())
 
 	return usercontext.WithRobotAccount(ctx, &usercontext.RobotAccount{
 		OrgID:       s.org.ID,
