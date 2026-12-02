@@ -36,6 +36,12 @@
     "policies": {
       "$ref": "controlplane.v1.WorkflowRunEvent.PolicyCounts.jsonschema.json"
     },
+    "step": {
+      "description": "key of the custom step that added the material, from attestation add --step.\n It has the format of a custom key: letters, digits, _ and -, up to 64 characters.",
+      "maxLength": 64,
+      "pattern": "^[\\w-]*$",
+      "type": "string"
+    },
     "value": {
       "description": "value shown by attestation status, cut to 256 characters",
       "maxLength": 256,

@@ -43,6 +43,10 @@ func TestRenderRunTimeline(t *testing.T) {
 	custom := func(d time.Duration, key, status, msg string) *action.RunEvent {
 		return &action.RunEvent{CreatedAt: at(d), Source: timelineSourceCLI, Type: timelineTypeCustom, Key: key, Status: status, Message: msg}
 	}
+	inStep := func(e *action.RunEvent, step string) *action.RunEvent {
+		e.Material.Step = step
+		return e
+	}
 
 	testCases := []struct {
 		name     string
@@ -125,6 +129,61 @@ func TestRenderRunTimeline(t *testing.T) {
 				"├─ 10:03:22  ✗ step `unit-tests`      3 tests failed\n" +
 				"├─ 10:05:02  ● step `approval`        running for 43s\n" +
 				"└─           ● waiting for push\n",
+		},
+		{
+			name: "evidence in the step that adds it",
+			events: []*action.RunEvent{
+				started,
+				custom(60*time.Second, "sast-scan", "started", "Scanning 14 changed files"),
+				inStep(material(67*time.Second, "sast-report", "succeeded", "", &action.RunEventPolicyCount{Evaluated: 1, Passed: 1}), "sast-scan"),
+				custom(68*time.Second, "sast-scan", "succeeded", ""),
+				custom(70*time.Second, "iac-scan", "started", "Scanning 3 files"),
+				inStep(material(75*time.Second, "iac-report", "succeeded", "", nil), "iac-scan"),
+			},
+			progress: &action.RunProgress{
+				Materials: []*action.RunProgressMaterial{
+					{Name: "sast-report", Requirement: action.RunMaterialNotInContract, Status: action.RunMaterialProvided},
+					{Name: "iac-report", Requirement: action.RunMaterialNotInContract, Status: action.RunMaterialProvided},
+				},
+			},
+			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 0 of 0 required provided\n" +
+				"├─ 10:00:02  ✓ initialized       policies: 2 passed\n" +
+				"├─ 10:01:02  ✓ step `sast-scan`  took 8s\n" +
+				"│  ├─ 10:01:02  ● Scanning 14 changed files\n" +
+				"│  ├─ 10:01:09  ✓ added evidence `sast-report`  not in contract · policies: 1 passed\n" +
+				"│  └─ 10:01:10  ✓ succeeded\n" +
+				"├─ 10:01:12  ● step `iac-scan`   running for 4m33s\n" +
+				"│  ├─ 10:01:12  ● Scanning 3 files\n" +
+				"│  └─ 10:01:17  ✓ added evidence `iac-report`  not in contract\n" +
+				"└─           ● waiting for push\n",
+		},
+		{
+			name: "evidence whose step has no custom event, and evidence retried in another step",
+			events: []*action.RunEvent{
+				started,
+				custom(60*time.Second, "scan-a", "started", ""),
+				inStep(material(61*time.Second, "report", "failed", "invalid report", nil), "scan-a"),
+				custom(62*time.Second, "scan-a", "failed", ""),
+				custom(70*time.Second, "scan-b", "started", ""),
+				inStep(material(71*time.Second, "report", "succeeded", "", nil), "scan-b"),
+				custom(72*time.Second, "scan-b", "succeeded", ""),
+				inStep(material(80*time.Second, "sbom", "succeeded", "", nil), "no-such-step"),
+				{CreatedAt: at(120 * time.Second), Key: timelineKeyAttestation, Status: timelineSucceeded},
+			},
+			stored: &action.PolicyEvaluationStatus{},
+			want: "Timeline · started 10:00:02 · finished 10:02:02 (2m0s) · stored\n" +
+				"├─ 10:00:02  ✓ initialized            policies: 2 passed\n" +
+				"├─ 10:01:02  ✗ step `scan-a`          took 2s\n" +
+				"│  ├─ 10:01:02  ● started\n" +
+				"│  └─ 10:01:04  ✗ failed\n" +
+				"├─ 10:01:12  ✓ step `scan-b`          took 2s\n" +
+				"│  ├─ 10:01:12  ● started\n" +
+				"│  ├─ 10:01:03  ✓ added evidence `report`  1 failed attempt\n" +
+				"│  │  ├─ 10:01:03  ✗ invalid report\n" +
+				"│  │  └─ 10:01:13  ✓ succeeded\n" +
+				"│  └─ 10:01:14  ✓ succeeded\n" +
+				"├─ 10:01:22  ✓ added evidence `sbom`\n" +
+				"└─ 10:02:02  ✓ pushed and stored\n",
 		},
 		{
 			name: "stored run, with a custom step that never ended",

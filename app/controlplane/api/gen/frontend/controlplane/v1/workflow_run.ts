@@ -430,6 +430,11 @@ export interface WorkflowRunEvent_MaterialAttributes {
   inContract: boolean;
   addedByCollector: boolean;
   policies?: WorkflowRunEvent_PolicyCounts;
+  /**
+   * key of the custom step that added the material, from attestation add --step.
+   * It has the format of a custom key: letters, digits, _ and -, up to 64 characters.
+   */
+  step: string;
 }
 
 export interface WorkflowRunEvent_PolicyCounts {
@@ -2910,6 +2915,7 @@ function createBaseWorkflowRunEvent_MaterialAttributes(): WorkflowRunEvent_Mater
     inContract: false,
     addedByCollector: false,
     policies: undefined,
+    step: "",
   };
 }
 
@@ -2935,6 +2941,9 @@ export const WorkflowRunEvent_MaterialAttributes = {
     }
     if (message.policies !== undefined) {
       WorkflowRunEvent_PolicyCounts.encode(message.policies, writer.uint32(58).fork()).ldelim();
+    }
+    if (message.step !== "") {
+      writer.uint32(66).string(message.step);
     }
     return writer;
   },
@@ -2995,6 +3004,13 @@ export const WorkflowRunEvent_MaterialAttributes = {
 
           message.policies = WorkflowRunEvent_PolicyCounts.decode(reader, reader.uint32());
           continue;
+        case 8:
+          if (tag !== 66) {
+            break;
+          }
+
+          message.step = reader.string();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -3013,6 +3029,7 @@ export const WorkflowRunEvent_MaterialAttributes = {
       inContract: isSet(object.inContract) ? Boolean(object.inContract) : false,
       addedByCollector: isSet(object.addedByCollector) ? Boolean(object.addedByCollector) : false,
       policies: isSet(object.policies) ? WorkflowRunEvent_PolicyCounts.fromJSON(object.policies) : undefined,
+      step: isSet(object.step) ? String(object.step) : "",
     };
   },
 
@@ -3026,6 +3043,7 @@ export const WorkflowRunEvent_MaterialAttributes = {
     message.addedByCollector !== undefined && (obj.addedByCollector = message.addedByCollector);
     message.policies !== undefined &&
       (obj.policies = message.policies ? WorkflowRunEvent_PolicyCounts.toJSON(message.policies) : undefined);
+    message.step !== undefined && (obj.step = message.step);
     return obj;
   },
 
@@ -3048,6 +3066,7 @@ export const WorkflowRunEvent_MaterialAttributes = {
     message.policies = (object.policies !== undefined && object.policies !== null)
       ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
       : undefined;
+    message.step = object.step ?? "";
     return message;
   },
 };

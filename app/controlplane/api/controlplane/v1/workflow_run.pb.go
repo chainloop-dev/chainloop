@@ -2485,8 +2485,11 @@ type WorkflowRunEvent_MaterialAttributes struct {
 	InContract       bool                           `protobuf:"varint,5,opt,name=in_contract,json=inContract,proto3" json:"in_contract,omitempty"`
 	AddedByCollector bool                           `protobuf:"varint,6,opt,name=added_by_collector,json=addedByCollector,proto3" json:"added_by_collector,omitempty"`
 	Policies         *WorkflowRunEvent_PolicyCounts `protobuf:"bytes,7,opt,name=policies,proto3" json:"policies,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// key of the custom step that added the material, from attestation add --step.
+	// It has the format of a custom key: letters, digits, _ and -, up to 64 characters.
+	Step          string `protobuf:"bytes,8,opt,name=step,proto3" json:"step,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkflowRunEvent_MaterialAttributes) Reset() {
@@ -2566,6 +2569,13 @@ func (x *WorkflowRunEvent_MaterialAttributes) GetPolicies() *WorkflowRunEvent_Po
 		return x.Policies
 	}
 	return nil
+}
+
+func (x *WorkflowRunEvent_MaterialAttributes) GetStep() string {
+	if x != nil {
+		return x.Step
+	}
+	return ""
 }
 
 type WorkflowRunEvent_PolicyCounts struct {
@@ -3019,7 +3029,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"$AttestationServiceRecordEventRequest\x120\n" +
 	"\x0fworkflow_run_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\rworkflowRunId\x12?\n" +
 	"\x05event\x18\x02 \x01(\v2!.controlplane.v1.WorkflowRunEventB\x06\xbaH\x03\xc8\x01\x01R\x05event\"'\n" +
-	"%AttestationServiceRecordEventResponse\"\xfc\x0f\n" +
+	"%AttestationServiceRecordEventResponse\"\xa3\x10\n" +
 	"\x10WorkflowRunEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x129\n" +
 	"\n" +
@@ -3050,7 +3060,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x04name\x12-\n" +
 	"\rmaterial_type\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fmaterialType\x12\x1a\n" +
 	"\boptional\x18\x03 \x01(\bR\boptional\x12\x1e\n" +
-	"\x05group\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x05group\x1a\xbe\x02\n" +
+	"\x05group\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x05group\x1a\xe5\x02\n" +
 	"\x12MaterialAttributes\x12\x1c\n" +
 	"\x04name\x18\x01 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\x04name\x12-\n" +
 	"\rmaterial_type\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x02R\fmaterialType\x12\x1e\n" +
@@ -3059,7 +3069,8 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\vin_contract\x18\x05 \x01(\bR\n" +
 	"inContract\x12,\n" +
 	"\x12added_by_collector\x18\x06 \x01(\bR\x10addedByCollector\x12J\n" +
-	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x1a\xb8\x01\n" +
+	"\bpolicies\x18\a \x01(\v2..controlplane.v1.WorkflowRunEvent.PolicyCountsR\bpolicies\x12%\n" +
+	"\x04step\x18\b \x01(\tB\x11\xbaH\x0er\f\x18@2\b^[\\w-]*$R\x04step\x1a\xb8\x01\n" +
 	"\fPolicyCounts\x12\x1c\n" +
 	"\tevaluated\x18\x01 \x01(\x05R\tevaluated\x12\x16\n" +
 	"\x06passed\x18\x02 \x01(\x05R\x06passed\x12\x1a\n" +

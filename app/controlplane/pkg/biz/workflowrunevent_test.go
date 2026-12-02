@@ -33,6 +33,9 @@ const (
 
 func TestValidateWorkflowRunEvent(t *testing.T) {
 	material := &WorkflowRunEventAttributes{Material: &WorkflowRunEventMaterialAttributes{Name: "sbom"}}
+	materialInStep := func(step string) *WorkflowRunEventAttributes {
+		return &WorkflowRunEventAttributes{Material: &WorkflowRunEventMaterialAttributes{Name: "sbom", Step: step}}
+	}
 	attestation := &WorkflowRunEventAttributes{Attestation: &WorkflowRunEventAttestationAttributes{ContractName: "build"}}
 
 	testCases := []struct {
@@ -113,6 +116,24 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 			name:    "custom event with attributes",
 			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: "sast-scan", Attributes: material},
 			wantErr: "do not match",
+		},
+		{
+			name:  "material event in a step",
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Attributes: materialInStep("sast-scan")},
+		},
+		{
+			name:  "material step at the limit",
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Attributes: materialInStep(strings.Repeat("a", MaxWorkflowRunEventCustomKeyChars))},
+		},
+		{
+			name:    "material step with a dot",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Attributes: materialInStep("chainloop.attestation")},
+			wantErr: "material step",
+		},
+		{
+			name:    "material step over the limit",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Attributes: materialInStep(strings.Repeat("a", MaxWorkflowRunEventCustomKeyChars+1))},
+			wantErr: "material step is longer than",
 		},
 		{
 			name:    "message over the limit",

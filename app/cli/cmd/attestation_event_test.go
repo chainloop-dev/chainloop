@@ -60,13 +60,13 @@ func (f *eventsControlPlane) received() []*pb.AttestationServiceRecordEventReque
 	return append([]*pb.AttestationServiceRecordEventRequest(nil), f.events...)
 }
 
-// A progress signal never breaks the pipeline (spec R-009): every failure of
+// A progress signal never breaks the pipeline (spec issue-3825 R-013, issue-3878 R-003): every failure of
 // chainloop attestation event is a warning, and the command exits with success.
 func TestAttestationEventCmd(t *testing.T) {
 	const (
 		runID         = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
 		invalidStatus = "invalid status"
-		nameFlag      = "--name"
+		stepFlag      = "--step"
 		statusFlag    = "--status"
 		started       = "started"
 		sastScan      = "sast-scan"
@@ -84,21 +84,22 @@ func TestAttestationEventCmd(t *testing.T) {
 		wantInfo string
 	}{
 		{
-			name: "recorded", args: remote(nameFlag, sastScan, statusFlag, started, "--message", "Semgrep"),
+			name: "recorded", args: remote(stepFlag, sastScan, statusFlag, started, "--message", "Semgrep"),
 			wantSent: true, wantKey: sastScan, wantInfo: "event recorded",
 		},
 		{
-			name: "rejected by the control plane", args: remote(nameFlag, "sast.scan", statusFlag, started),
+			name: "rejected by the control plane", args: remote(stepFlag, "sast.scan", statusFlag, started),
 			cpErr: status.Error(codes.InvalidArgument, "custom event key"), wantSent: true, wantKey: "sast.scan", wantWarn: "custom event key",
 		},
 		{
-			name: "control plane without custom events", args: remote(nameFlag, sastScan, statusFlag, started),
+			name: "control plane without custom events", args: remote(stepFlag, sastScan, statusFlag, started),
 			cpErr: status.Error(codes.Unimplemented, "unknown method"), wantSent: true, wantKey: sastScan, wantWarn: "unknown method",
 		},
-		{name: "no attestation in progress", args: []string{nameFlag, sastScan, statusFlag, started}, wantWarn: "not yet initialized"},
-		{name: "invalid status", args: remote(nameFlag, sastScan, statusFlag, "done"), wantWarn: invalidStatus},
-		{name: "missing status", args: remote(nameFlag, sastScan), wantWarn: invalidStatus},
-		{name: "missing name", args: remote(statusFlag, started), wantWarn: "--name is required"},
+		{name: "no attestation in progress", args: []string{stepFlag, sastScan, statusFlag, started}, wantWarn: "not yet initialized"},
+		{name: "invalid status", args: remote(stepFlag, sastScan, statusFlag, "done"), wantWarn: invalidStatus},
+		{name: "missing status", args: remote(stepFlag, sastScan), wantWarn: invalidStatus},
+		{name: "missing step", args: remote(statusFlag, started), wantWarn: "--step is required"},
+		{name: "the removed --name flag", args: remote("--name", sastScan, statusFlag, started), wantWarn: "--name was replaced by --step"},
 		{name: "positional argument", args: remote(sastScan, statusFlag, started), wantWarn: "unexpected arguments"},
 	}
 

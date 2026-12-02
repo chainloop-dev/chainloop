@@ -242,6 +242,10 @@ Replace a material that was already added to the attestation with the same name.
 Without --replace, adding a material with a name that already exists fails.
 chainloop attestation add --name <material-name> --value <material-value> --replace
 
+Show the material in the custom step that adds it, in the timeline of the run.
+The step is the one of "chainloop attestation event --step".
+chainloop attestation add --name sast-report --value report.sarif --step sast-scan
+
 Add a material by also providing a URL pointing to the material. It will be downloaded to a temporary folder first
 chainloop attestation add --value https://example.com/sbom.json
 
@@ -280,6 +284,7 @@ Options
 --registry-username string             registry username, ($CHAINLOOP_REGISTRY_USERNAME)
 --replace[=true|false]                 replace a material with the same name that is already in the attestation, instead of failing
 --skip-secret-redaction[=true|false]   store evidence exactly as captured, without redacting detected secrets first (CHAINLOOP_AI_CODING_SESSION). Recorded in the attestation so policies can reject it
+--step string                          custom step that adds the material, as in chainloop attestation event --step. It shows the material in that step of the run timeline
 --value string                         value to be recorded
 ```
 
@@ -312,7 +317,8 @@ Record a custom step of the pipeline, for example a security scan, in the timeli
 The step shows in "chainloop workflow run describe" while the attestation is in progress, and as history after the push.
 
 Events are progress information only. They are not part of the signed attestation.
-The name uses letters, digits, "_" and "-", up to 64 characters. Events with the same name are one step of the timeline.
+The step uses letters, digits, "_" and "-", up to 64 characters. Events with the same step are one step of the timeline.
+To show a material in the step that adds it, use the same step in "chainloop attestation add --step".
 If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.
 
 ```
@@ -323,11 +329,12 @@ Examples
 
 ```
 Record the start and the end of a step
-chainloop attestation event --name sast-scan --status started --message "Semgrep, ruleset p/ci"
-chainloop attestation event --name sast-scan --status succeeded
+chainloop attestation event --step sast-scan --status started --message "Semgrep, ruleset p/ci"
+chainloop attestation add --name sast-report --value report.sarif --step sast-scan
+chainloop attestation event --step sast-scan --status succeeded
 
 Record a step that did not run
-chainloop attestation event --name dast-scan --status skipped --message "no web target"
+chainloop attestation event --step dast-scan --status skipped --message "no web target"
 ```
 
 Options
@@ -336,8 +343,8 @@ Options
 --attestation-id string   Unique identifier of the in-progress attestation
 -h, --help[=true|false]       help for event
 --message string          message of the event, up to 1 KB
---name string             name of the step (required), with letters, digits, _ and -, up to 64 characters
 --status string           status of the step (required), valid options are started, succeeded, failed, canceled, skipped
+--step string             key of the step (required), with letters, digits, _ and -, up to 64 characters
 ```
 
 Options inherited from parent commands

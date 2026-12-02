@@ -77,6 +77,24 @@ func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.
 		}
 	}
 
+	// A material whose event names a custom step shows in that step (spec issue-3878 R-002).
+	// The steps can come first, so the lines of those materials are built before them.
+	custom := make(map[string]bool)
+	for _, key := range keys {
+		custom[key] = groups[key][len(groups[key])-1].Type == timelineTypeCustom
+	}
+	nested := make(map[string][]timedNode)
+	inStep := make(map[string]bool)
+	for _, key := range keys {
+		evs := groups[key]
+		shown := timelineShownEvent(evs)
+		if shown.Material == nil || !custom[shown.Material.Step] {
+			continue
+		}
+		inStep[key] = true
+		nested[shown.Material.Step] = append(nested[shown.Material.Step], timedNode{at: shown.CreatedAt, node: timelineStep(key, evs, shown, materials)})
+	}
+
 	var nodes []*timelineNode
 	var started, closing *action.RunEvent
 	reported := make(map[string]bool)
@@ -95,14 +113,16 @@ func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.
 			if last := evs[len(evs)-1]; last.Status != timelineStarted {
 				closing = last
 			}
-		case evs[len(evs)-1].Type == timelineTypeCustom:
+		case custom[key]:
 			// only a run in progress has progress, so only its open steps still run
-			nodes = append(nodes, timelineCustomStep(key, evs, progress != nil, now))
+			nodes = append(nodes, timelineCustomStep(key, evs, nested[key], progress != nil, now))
 		default:
 			if m := evs[len(evs)-1].Material; m != nil {
 				reported[m.Name] = true
 			}
-			nodes = append(nodes, timelineStep(key, evs, materials))
+			if !inStep[key] {
+				nodes = append(nodes, timelineStep(key, evs, timelineShownEvent(evs), materials))
+			}
 		}
 	}
 
@@ -233,22 +253,31 @@ func timelineDigest(e *action.RunEvent) string {
 	return d
 }
 
-// timelineStep is the line of one step of evidence. A step with more than one event folds
-// its events below it.
-func timelineStep(key string, evs []*action.RunEvent, materials map[string]*action.RunProgressMaterial) *timelineNode {
-	last := evs[len(evs)-1]
-	// A failed add after a successful one leaves the material in the attestation, so the
-	// step shows the last successful add, and the failed attempts below it. The control
-	// plane applies the same rule to the progress (biz.BuildWorkflowRunProgress). The
-	// timeline needs its own copy because a finished run has no progress.
-	shown := last
+// timelineShownEvent is the event that the line of a material shows. A failed add after a
+// successful one leaves the material in the attestation, so it is the last successful add,
+// else the last event. The control plane applies the same rule to the progress
+// (biz.BuildWorkflowRunProgress). The timeline needs its own copy because a finished run
+// has no progress.
+func timelineShownEvent(evs []*action.RunEvent) *action.RunEvent {
 	for _, e := range slices.Backward(evs) {
 		if e.Status == timelineSucceeded {
-			shown = e
-			break
+			return e
 		}
 	}
 
+	return evs[len(evs)-1]
+}
+
+// timedNode is a line of the tree with the time that orders it among the events of a step
+type timedNode struct {
+	at   *time.Time
+	node *timelineNode
+}
+
+// timelineStep is the line of one step of evidence. A step with more than one event folds
+// its events below it.
+// It shows the shown event of the step (timelineShownEvent), and the failed attempts below it.
+func timelineStep(key string, evs []*action.RunEvent, shown *action.RunEvent, materials map[string]*action.RunProgressMaterial) *timelineNode {
 	name := action.RunStepName(key)
 	node := &timelineNode{at: timelineTime(evs[0].CreatedAt), symbol: timelineSymbol(shown.Status), name: timelineEvidenceAction(shown, name)}
 
@@ -292,8 +321,9 @@ func timelineStep(key string, evs []*action.RunEvent, materials map[string]*acti
 
 // timelineCustomStep is the line of a step that the pipeline recorded with
 // chainloop attestation event. It shows the status of its last event and its duration.
-// A step with more than one event folds its events below it.
-func timelineCustomStep(key string, evs []*action.RunEvent, inProgress bool, now time.Time) *timelineNode {
+// A step with more than one event folds its events below it. The materials that the step
+// added show below it too, in time order with its events.
+func timelineCustomStep(key string, evs []*action.RunEvent, materials []timedNode, inProgress bool, now time.Time) *timelineNode {
 	first, last := evs[0], evs[len(evs)-1]
 	node := &timelineNode{at: timelineTime(first.CreatedAt), symbol: timelineSymbol(last.Status), name: "step " + timelineQuote(key)}
 
@@ -305,7 +335,27 @@ func timelineCustomStep(key string, evs []*action.RunEvent, inProgress bool, now
 		node.details = append(node.details, "took "+timelineDuration(*first.CreatedAt, *last.CreatedAt))
 	}
 
-	timelineFoldEvents(node, evs)
+	if len(materials) == 0 {
+		timelineFoldEvents(node, evs)
+		return node
+	}
+
+	// each event is a line, so that the materials show between them
+	lines := make([]timedNode, 0, len(evs)+len(materials))
+	for _, e := range evs {
+		lines = append(lines, timedNode{at: e.CreatedAt, node: timelineEventNode(e)})
+	}
+	lines = append(lines, materials...)
+	slices.SortStableFunc(lines, func(a, b timedNode) int {
+		if a.at == nil || b.at == nil {
+			return 0
+		}
+		return a.at.Compare(*b.at)
+	})
+	for _, l := range lines {
+		node.children = append(node.children, l.node)
+	}
+
 	return node
 }
 
@@ -320,8 +370,13 @@ func timelineFoldEvents(node *timelineNode, evs []*action.RunEvent) {
 	}
 
 	for _, e := range evs {
-		node.children = append(node.children, &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(e.Status), name: timelineMessage(e)})
+		node.children = append(node.children, timelineEventNode(e))
 	}
+}
+
+// timelineEventNode is the line of one event of a step
+func timelineEventNode(e *action.RunEvent) *timelineNode {
+	return &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(e.Status), name: timelineMessage(e)}
 }
 
 func timelineDuration(from, to time.Time) string {
