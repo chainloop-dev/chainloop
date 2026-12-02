@@ -67,7 +67,6 @@ data:
     attestations:
       workflow_run_expiration_window: {{ .Values.controlplane.attestations.workflowRunExpirationWindow | quote }}
       workflow_run_expiration_check_interval: {{ .Values.controlplane.attestations.workflowRunExpirationCheckInterval | quote }}
-      workflow_run_events_retention: {{ .Values.controlplane.attestations.workflowRunEventsRetention | quote }}
       force_verification: {{ ne .Values.controlplane.keylessSigning.forceVerification false }}
     restrict_org_creation: {{ .Values.controlplane.restrictOrgCreation }}
     {{- if .Values.controlplane.uiDashboardURL }}

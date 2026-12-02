@@ -64,7 +64,5 @@ func (WorkflowRunEvent) Indexes() []ent.Index {
 	return []ent.Index{
 		// Events of a run, oldest first
 		index.Fields("workflow_run_id", "created_at"),
-		// Deletion of old events
-		index.Fields("created_at"),
 	}
 }

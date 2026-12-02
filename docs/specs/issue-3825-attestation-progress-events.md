@@ -45,7 +45,7 @@ While an attestation is in progress, the control plane knows only that its workf
 - Non-goal: build the UI view. This spec describes what the UI shows. The UI is in a different repository. Follow-up: a ticket in the UI repository.
 - Non-goal: `chainloop attestation status` reads progress from the control plane. Remote state already lets the command run from a different machine or CI step.
 - Non-goal: expire runs on inactivity instead of on creation time. Expiry does not change. Follow-up: a ticket if a team asks for it.
-- Non-goal: an audit-grade record of a run. Run events are unsigned, deletable after the retention period, and readable by run viewers. The signed attestation and the existing audit log stay the audit record.
+- Non-goal: an audit-grade record of a run. Run events are unsigned, ~~deletable after the retention period,~~ kept for the life of the run (R-014), and readable by run viewers. The signed attestation and the existing audit log stay the audit record.
 - Non-goal: send run events to the audit log, the event bus, or a SIEM. The volume is high, and the ticket does not ask for it.
 - Non-goal: identify the caller on each event. The attestation already records who authenticated, and all events of a run come from the same attestation.
 - Non-goal: custom attributes on custom events. A custom event has a key, a status, and a message only.
@@ -91,8 +91,10 @@ An automatic event MUST contain only names, types, statuses, counts, digests, ti
 The control plane MUST record the closing event of the attestation when it stores, cancels, or expires the run. The status is succeeded on store, with the attestation digest and no message. On `attestation reset`, it is canceled for a cancellation and failed for a failure, with the reset reason as the message, cut to 1 KB. It is failed on expiry, with the message "expired". The CLI never records it. It writes the event in the same place as the change of run status. It MUST accept new events for a run only while the run is in progress.
 - Done when: the last event of each finished run agrees with the status of the run, also for an expired run.
 
-### R-007: Retention
-The control plane MUST delete run events that are older than a retention period. The default is 90 days. An operator can change it in the control plane configuration. The age comes from the time of each event. The run and its attestation stay. A periodic job deletes the events, with the same pattern as the run expiry job.
+### ~~R-007: Retention~~
+Superseded by R-014.
+
+~~The control plane MUST delete run events that are older than a retention period. The default is 90 days. An operator can change it in the control plane configuration. The age comes from the time of each event. The run and its attestation stay. A periodic job deletes the events, with the same pattern as the run expiry job.~~
 
 ### R-008: Limits
 The control plane MUST reject an event that goes past a limit. The limits are 1,000 events for each run, 64 characters for a custom key, and 1 KB for a message. The CLI builds automatic keys from material names that the contract already accepts, so the custom key limit does not apply to them. Each field of an event also has a bound (D-010). Any key has at most 128 characters, and each attribute text at most 256 characters. Each list of policy names has at most 100 names of 256 characters. The CLI cuts a list of policy names to 100 before it sends it, and the policy counts stay complete. The CLI cuts a message to 1 KB before it sends it, so the error text of a failed action is not lost. When the control plane rejects an event, the CLI shows a warning and continues (R-002).
@@ -123,6 +125,10 @@ Superseded by R-013.
 Supersedes R-012. `chainloop attestation event --name <key> --status <status> --message <text>` MUST record a custom event on the run of the attestation in progress. The command takes the key with the `--name` flag, not as a positional argument, as `chainloop attestation add --name` does. The status is started, succeeded, failed, canceled, or skipped. Skipped is a step that did not run, for example a scan with no target. Only custom events accept the skipped status (D-013). The command finds the run in the same way as the other attestation commands. A custom key MUST use the format of annotation names: letters, digits, `_`, and `-`. A custom key cannot hold a dot, so it never matches an automatic `chainloop.` key. When the command cannot record the event, it shows a warning and exits with success. This also applies to a wrong call, for example a missing `--name`, and to an older control plane. A progress signal never breaks a pipeline.
 - Done when: `chainloop attestation event --name sast-scan --status started` between `init` and `push` shows the step in `describe`. `chainloop attestation event --name dast-scan --status skipped` shows the step as skipped in `describe`. Each failure shows a warning, and the command exits with 0.
 
+### R-014: Run events are kept for the life of the run
+Supersedes R-007. The control plane MUST keep the events of a run for as long as it keeps the run. It deletes the events only when it deletes the run. No periodic job deletes events, and the control plane configuration has no retention setting (D-014). A configuration that still sets the removed `workflow_run_events_retention` MUST load, so that an upgrade does not break the control plane.
+- Done when: the events of a run that finished more than 90 days ago are still returned by the read call (R-011). A control plane with `workflow_run_events_retention` in its configuration starts.
+
 ## Constraints
 
 - Open source: the feature works in the control plane and the CLI alone. It does not need the event bus or any commercial component.
@@ -148,7 +154,7 @@ The key groups events into a step. `chainloop.attestation` runs from `init` to t
 
 **CLI.** The attestation commands record events through the new write call of the attestation API. That API already holds the run-scoped authentication of the CI token. Each call is best effort (R-002). The CLI sends each event when the action happens. It does not batch events, so the receive time stays close to the action time. ~~`chainloop workflow run describe` reads the run, its contract, and its events. It builds the list of provided and missing materials from the contract (the run view already returns it) and the material events. So the events are the only new data.~~ `chainloop workflow run describe` shows the progress and the events that the new read call returns (D-012).
 
-**Control plane.** The control plane stores events with the run, in its own database (D-002). It closes the timeline (R-006), deletes old events (R-007), and ~~returns events through a new read call (R-003, D-007).~~ It builds the progress of a run in progress and returns it with the events through a new read call (R-011, D-012).
+**Control plane.** The control plane stores events with the run, in its own database (D-002). It closes the timeline (R-006), ~~deletes old events (R-007),~~ keeps the events for the life of the run (R-014, D-014), and ~~returns events through a new read call (R-003, D-007).~~ It builds the progress of a run in progress and returns it with the events through a new read call (R-011, D-012).
 
 **UI (described, built in a follow-up).** The run page shows the same data as `describe` in place of its spinner. It polls the read call while the run is in progress.
 
@@ -184,7 +190,7 @@ Progress is a new list of run events with their own write call. It does not reus
 
 ### D-002: Store events with the run, not in the audit log
 The control plane stores run events with the run, in the open source control plane.
-- Why: the audit log is available only in the commercial platform, and only organization admins can read it. No client can write to it, its delivery can lose events, and it has no retention. Run viewers must read run events, the CI token must write them, and a job must delete them after a period.
+- Why: the audit log is available only in the commercial platform, and only organization admins can read it. No client can write to it, its delivery can lose events, and it has no retention. Run viewers must read run events, the CI token must write them, and ~~a job must delete them after a period.~~ they must stay with the run and go when it is deleted (R-014, D-014).
 - Alternatives considered:
   - Add a run target and client events to the audit log: wrong readers, platform only, and CI volume in a log for compliance.
 - Source: drafting
@@ -273,13 +279,22 @@ A custom event can have the status skipped (R-013). The control plane rejects an
   - Accept skipped for every event type: no automatic event needs it, and the progress logic of the materials would have to handle it.
 - Source: implementation of skipped custom events
 
+### D-014: Keep run events for the life of the run
+Run events have no retention period. They stay with the run, and they go only when the run goes (R-014). The control plane drops the retention job, its setting, and the `created_at` index that only the job used.
+- Why: the timeline of a run, with its failed `add` actions, custom steps, and closing event, is important data about how the run went. It is not only a live progress signal. When the events go after 90 days, the history of a finished run loses its timeline, while the run and its attestation stay.
+- Alternatives considered:
+  - Keep the retention, with a longer default: the timeline still goes, only later.
+  - Keep the retention setting, but turn it off by default: a setting and a job that no deployment needs.
+  - A total quota of events, or a policy that deletes old runs: a new mechanism for a growth that runs and attestations already have. The limit for each run (R-008) bounds a run to 1,000 client events, plus the closing event of the control plane (R-006). The events of all runs grow with the number of runs, and this is accepted.
+- Source: product decision after #3865
+
 ## Open Questions
 
 None.
 
 ## Milestones
 
-1. **Automatic progress.** Automatic events (R-001, R-002, R-005, R-006), the read call (R-003), `describe` for runs in progress (R-004), retention (R-007), and limits (R-008). R-010 supersedes R-001, and R-011 supersedes R-003.
+1. **Automatic progress.** Automatic events (R-001, R-002, R-005, R-006), the read call (R-003), `describe` for runs in progress (R-004), retention (R-007), and limits (R-008). R-010 supersedes R-001, R-011 supersedes R-003, and R-014 supersedes R-007.
 2. **Custom events.** `chainloop attestation event` (R-009). R-012 supersedes R-009.
 
 ## Risks
@@ -287,9 +302,9 @@ None.
 | Risk | Mitigation |
 |------|------------|
 | A failed send leaves a gap, so `describe` shows a material as missing that is in the attestation state. | `describe` labels the data as reported progress. After the run is stored, the signed attestation is the source (D-003). |
-| Material values stay in events of runs that never finish. Today the control plane clears their state. | Values are cut to 256 characters and deleted after the retention period. Run viewers can already read the same values in stored attestations. |
+| Material values stay in events of runs that never finish. Today the control plane clears their state. | Values are cut to 256 characters ~~and deleted after the retention period~~ and kept with the run, and deleted when the run is deleted (R-014). Run viewers can already read the same values in stored attestations. |
 | The error text of a failed `add` quotes part of a file. | The 1 KB message limit (D-009). |
-| Event volume grows the database. | The limit for each run and the retention period. |
+| Event volume grows the database. | The limit for each run ~~and the retention period~~. Accepted (D-014): with no retention period, the events grow with the number of runs, at most 1,000 client events and the closing event for each run, as the runs and their attestations already do. |
 | A run with about 1,000 separate `add` commands fills the limit of 1,000 events. The control plane then rejects the later events~~, also the push event~~, and the CLI shows a warning (D-011). | Accepted. The limit applies only to the events of the client. The store and the closing event of the control plane do not depend on events. |
 | The start event comes at the end of `init`, so its time is a few seconds after the start of the run. | The run keeps its exact creation time. |
 | Superseded by D-011. ~~The push event shows the gate result, not the store result. A retry of the push records it again. A store that fails leaves a succeeded push event on a run in progress.~~ | ~~`describe` uses the latest push event. The closing event of the control plane shows the store (R-006).~~ |

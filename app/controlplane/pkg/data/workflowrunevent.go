@@ -18,9 +18,7 @@ package data
 import (
 	"context"
 	"fmt"
-	"time"
 
-	"entgo.io/ent/dialect/sql"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowrun"
@@ -118,25 +116,6 @@ func (r *WorkflowRunEventRepo) List(ctx context.Context, runID uuid.UUID) ([]*bi
 	}
 
 	return result, nil
-}
-
-func (r *WorkflowRunEventRepo) DeleteOlderThan(ctx context.Context, t time.Time, limit int) (int, error) {
-	ctx, span := otelx.Start(ctx, workflowRunEventRepoTracer, "WorkflowRunEventRepo.DeleteOlderThan")
-	defer span.End()
-
-	// One statement: delete a batch of the oldest rows that the created_at index finds
-	n, err := r.data.DB.WorkflowRunEvent.Delete().Where(func(s *sql.Selector) {
-		batch := sql.Select(workflowrunevent.FieldID).
-			From(sql.Table(workflowrunevent.Table)).
-			Where(sql.LT(workflowrunevent.FieldCreatedAt, t)).
-			Limit(limit)
-		s.Where(sql.In(s.C(workflowrunevent.FieldID), batch))
-	}).Exec(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("failed to delete old workflow run events: %w", err)
-	}
-
-	return n, nil
 }
 
 func entWorkflowRunEventToBiz(e *ent.WorkflowRunEvent) *biz.WorkflowRunEvent {

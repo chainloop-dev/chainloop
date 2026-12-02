@@ -185,11 +185,9 @@ message Attestations {
   // or KMS. When unset, it defaults to true.
   optional bool force_verification = 5;
 
-  // Age after which the progress events of the workflow runs are deleted. The
-  // runs and their attestations stay. When unset, the control plane defaults
-  // to 90 days.
-  // In YAML configuration, use seconds with an "s" suffix, for example "7776000s".
-  google.protobuf.Duration workflow_run_events_retention = 6 [(buf.validate.field).duration.gt = {}];
+  // Workflow run events are kept for the life of the run
+  reserved 6;
+  reserved "workflow_run_events_retention";
 }
 
 message OperationAuthorizationProvider {

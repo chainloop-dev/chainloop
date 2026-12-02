@@ -151,11 +151,9 @@ controlplane:
   ## @extra controlplane.attestations Attestation processing configuration
   ## @param controlplane.attestations.workflowRunExpirationWindow Maximum age of an unfinished workflow run before it is marked as expired. Use seconds with an "s" suffix, for example "3600s". Units such as "1h" are not supported
   ## @param controlplane.attestations.workflowRunExpirationCheckInterval Interval between checks for unfinished workflow runs. Use seconds with an "s" suffix, for example "60s". Units such as "1m" are not supported
-  ## @param controlplane.attestations.workflowRunEventsRetention Age after which workflow run events are deleted. Use seconds with an "s" suffix, for example "7776000s"
   attestations:
     workflowRunExpirationWindow: "3600s"
     workflowRunExpirationCheckInterval: "60s"
-    workflowRunEventsRetention: "7776000s"
 
   ## @param controlplane.containerPorts.http controlplane HTTP container port
   ## @param controlplane.containerPorts.grpc controlplane gRPC container port

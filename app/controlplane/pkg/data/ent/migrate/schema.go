@@ -1027,11 +1027,6 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{WorkflowRunEventsColumns[8], WorkflowRunEventsColumns[1]},
 			},
-			{
-				Name:    "workflowrunevent_created_at",
-				Unique:  false,
-				Columns: []*schema.Column{WorkflowRunEventsColumns[1]},
-			},
 		},
 	}
 	// ReferrerWorkflowsColumns holds the columns for the "referrer_workflows" table.
