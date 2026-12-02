@@ -199,6 +199,8 @@ const (
 	WorkflowRunEvent_STATUS_SUCCEEDED   WorkflowRunEvent_Status = 2
 	WorkflowRunEvent_STATUS_FAILED      WorkflowRunEvent_Status = 3
 	WorkflowRunEvent_STATUS_CANCELED    WorkflowRunEvent_Status = 4
+	// The step did not run. Only custom events accept it.
+	WorkflowRunEvent_STATUS_SKIPPED WorkflowRunEvent_Status = 5
 )
 
 // Enum value maps for WorkflowRunEvent_Status.
@@ -209,6 +211,7 @@ var (
 		2: "STATUS_SUCCEEDED",
 		3: "STATUS_FAILED",
 		4: "STATUS_CANCELED",
+		5: "STATUS_SKIPPED",
 	}
 	WorkflowRunEvent_Status_value = map[string]int32{
 		"STATUS_UNSPECIFIED": 0,
@@ -216,6 +219,7 @@ var (
 		"STATUS_SUCCEEDED":   2,
 		"STATUS_FAILED":      3,
 		"STATUS_CANCELED":    4,
+		"STATUS_SKIPPED":     5,
 	}
 )
 
@@ -3015,7 +3019,7 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"$AttestationServiceRecordEventRequest\x120\n" +
 	"\x0fworkflow_run_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\rworkflowRunId\x12?\n" +
 	"\x05event\x18\x02 \x01(\v2!.controlplane.v1.WorkflowRunEventB\x06\xbaH\x03\xc8\x01\x01R\x05event\"'\n" +
-	"%AttestationServiceRecordEventResponse\"\xe7\x0f\n" +
+	"%AttestationServiceRecordEventResponse\"\xfc\x0f\n" +
 	"\x10WorkflowRunEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x129\n" +
 	"\n" +
@@ -3071,13 +3075,14 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TYPE_ATTESTATION\x10\x01\x12\x11\n" +
 	"\rTYPE_MATERIAL\x10\x02\x12\x0f\n" +
-	"\vTYPE_CUSTOM\x10\x04\"\x04\b\x03\x10\x03*\tTYPE_PUSH\"r\n" +
+	"\vTYPE_CUSTOM\x10\x04\"\x04\b\x03\x10\x03*\tTYPE_PUSH\"\x86\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_STARTED\x10\x01\x12\x14\n" +
 	"\x10STATUS_SUCCEEDED\x10\x02\x12\x11\n" +
 	"\rSTATUS_FAILED\x10\x03\x12\x13\n" +
-	"\x0fSTATUS_CANCELED\x10\x04B\f\n" +
+	"\x0fSTATUS_CANCELED\x10\x04\x12\x12\n" +
+	"\x0eSTATUS_SKIPPED\x10\x05B\f\n" +
 	"\n" +
 	"attributesJ\x04\b\f\x10\rR\x04push\"\x83\b\n" +
 	"\x1dWorkflowRunServiceListRequest\x12\xac\x01\n" +

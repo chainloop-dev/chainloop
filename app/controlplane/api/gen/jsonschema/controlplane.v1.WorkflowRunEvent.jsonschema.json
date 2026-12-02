@@ -59,7 +59,8 @@
             "STATUS_STARTED",
             "STATUS_SUCCEEDED",
             "STATUS_FAILED",
-            "STATUS_CANCELED"
+            "STATUS_CANCELED",
+            "STATUS_SKIPPED"
           ],
           "title": "Status",
           "type": "string"

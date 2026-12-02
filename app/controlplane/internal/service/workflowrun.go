@@ -662,12 +662,14 @@ var (
 		pb.WorkflowRunEvent_STATUS_SUCCEEDED: biz.WorkflowRunEventStatusSucceeded,
 		pb.WorkflowRunEvent_STATUS_FAILED:    biz.WorkflowRunEventStatusFailed,
 		pb.WorkflowRunEvent_STATUS_CANCELED:  biz.WorkflowRunEventStatusCanceled,
+		pb.WorkflowRunEvent_STATUS_SKIPPED:   biz.WorkflowRunEventStatusSkipped,
 	}
 	bizToPbRunEventStatus = map[biz.WorkflowRunEventStatus]pb.WorkflowRunEvent_Status{
 		biz.WorkflowRunEventStatusStarted:   pb.WorkflowRunEvent_STATUS_STARTED,
 		biz.WorkflowRunEventStatusSucceeded: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
 		biz.WorkflowRunEventStatusFailed:    pb.WorkflowRunEvent_STATUS_FAILED,
 		biz.WorkflowRunEventStatusCanceled:  pb.WorkflowRunEvent_STATUS_CANCELED,
+		biz.WorkflowRunEventStatusSkipped:   pb.WorkflowRunEvent_STATUS_SKIPPED,
 	}
 	bizToPbRunEventSource = map[biz.WorkflowRunEventSource]pb.WorkflowRunEvent_Source{
 		biz.WorkflowRunEventSourceCLI:          pb.WorkflowRunEvent_SOURCE_CLI,

@@ -35,17 +35,19 @@ const (
 	RunEventStatusSucceeded = "succeeded"
 	RunEventStatusFailed    = "failed"
 	RunEventStatusCanceled  = "canceled"
+	RunEventStatusSkipped   = "skipped"
 )
 
 // RunEventStatuses are the statuses that a custom run event accepts
-var RunEventStatuses = []string{RunEventStatusStarted, RunEventStatusSucceeded, RunEventStatusFailed, RunEventStatusCanceled}
+var RunEventStatuses = []string{RunEventStatusStarted, RunEventStatusSucceeded, RunEventStatusFailed, RunEventStatusCanceled, RunEventStatusSkipped}
 
-// runEventStatusToPb limits the statuses that the CLI accepts to the ones of the spec (R-009)
+// runEventStatusToPb limits the statuses that the CLI accepts to the ones of the spec (R-013)
 var runEventStatusToPb = map[string]pb.WorkflowRunEvent_Status{
 	RunEventStatusStarted:   pb.WorkflowRunEvent_STATUS_STARTED,
 	RunEventStatusSucceeded: pb.WorkflowRunEvent_STATUS_SUCCEEDED,
 	RunEventStatusFailed:    pb.WorkflowRunEvent_STATUS_FAILED,
 	RunEventStatusCanceled:  pb.WorkflowRunEvent_STATUS_CANCELED,
+	RunEventStatusSkipped:   pb.WorkflowRunEvent_STATUS_SKIPPED,
 }
 
 // ParseRunEventStatus returns the API status of a custom run event

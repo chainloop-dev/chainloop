@@ -345,6 +345,8 @@ export enum WorkflowRunEvent_Status {
   STATUS_SUCCEEDED = 2,
   STATUS_FAILED = 3,
   STATUS_CANCELED = 4,
+  /** STATUS_SKIPPED - The step did not run. Only custom events accept it. */
+  STATUS_SKIPPED = 5,
   UNRECOGNIZED = -1,
 }
 
@@ -365,6 +367,9 @@ export function workflowRunEvent_StatusFromJSON(object: any): WorkflowRunEvent_S
     case 4:
     case "STATUS_CANCELED":
       return WorkflowRunEvent_Status.STATUS_CANCELED;
+    case 5:
+    case "STATUS_SKIPPED":
+      return WorkflowRunEvent_Status.STATUS_SKIPPED;
     case -1:
     case "UNRECOGNIZED":
     default:
@@ -384,6 +389,8 @@ export function workflowRunEvent_StatusToJSON(object: WorkflowRunEvent_Status): 
       return "STATUS_FAILED";
     case WorkflowRunEvent_Status.STATUS_CANCELED:
       return "STATUS_CANCELED";
+    case WorkflowRunEvent_Status.STATUS_SKIPPED:
+      return "STATUS_SKIPPED";
     case WorkflowRunEvent_Status.UNRECOGNIZED:
     default:
       return "UNRECOGNIZED";

@@ -37,7 +37,10 @@ The name uses letters, digits, "_" and "-", up to 64 characters. Events with the
 If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.`,
 		Example: `  # Record the start and the end of a step
   chainloop attestation event --name sast-scan --status started --message "Semgrep, ruleset p/ci"
-  chainloop attestation event --name sast-scan --status succeeded`,
+  chainloop attestation event --name sast-scan --status succeeded
+
+  # Record a step that did not run
+  chainloop attestation event --name dast-scan --status skipped --message "no web target"`,
 		// the arguments are checked in RunE, so that a wrong call is a warning too
 		Args: cobra.ArbitraryArgs,
 		Annotations: map[string]string{
@@ -45,7 +48,7 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 			supportsFederatedAuthAnnotation: trueString,
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// a progress signal never breaks the pipeline (spec R-009), so every
+			// a progress signal never breaks the pipeline (spec R-013), so every
 			// failure, also a wrong call, is a warning and the command exits with success
 			if len(args) > 0 {
 				logger.Warn().Msgf("the event was not recorded: unexpected arguments %q, set the step with --name", args)

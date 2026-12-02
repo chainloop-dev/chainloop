@@ -55,6 +55,7 @@ func TestAttestationEvent(t *testing.T) {
 		{name: "succeeded", initialized: true, status: RunEventStatusSucceeded, wantStatus: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
 		{name: "failed", initialized: true, status: RunEventStatusFailed, wantStatus: pb.WorkflowRunEvent_STATUS_FAILED},
 		{name: "canceled", initialized: true, status: RunEventStatusCanceled, wantStatus: pb.WorkflowRunEvent_STATUS_CANCELED},
+		{name: "skipped", initialized: true, status: RunEventStatusSkipped, wantStatus: pb.WorkflowRunEvent_STATUS_SKIPPED},
 		{name: "no attestation in progress", status: RunEventStatusStarted, wantErr: ErrAttestationNotInitialized},
 		// remote state needs no local state: the control plane checks that the run is in progress
 		{name: "remote state", attestationID: testRunID, status: RunEventStatusSucceeded, wantStatus: pb.WorkflowRunEvent_STATUS_SUCCEEDED},
