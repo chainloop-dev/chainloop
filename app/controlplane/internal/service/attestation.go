@@ -532,6 +532,12 @@ func (s *AttestationService) GetUploadCreds(ctx context.Context, req *cpAPI.Atte
 		return nil, errors.NotFound("not found", "workflow run not found")
 	}
 
+	// Workflow-scoped API tokens and legacy robot accounts may only get credentials for runs of
+	// their own workflow.
+	if err := checkCallerWorkflowScope(ctx, wRun.Workflow); err != nil {
+		return nil, err
+	}
+
 	// Apply RBAC on the project
 	if _, err = s.userHasPermissionOnProject(ctx, robotAccount.OrgID, &cpAPI.IdentityReference{Name: &wRun.Workflow.Project}, authz.PolicyWorkflowRunCreate); err != nil {
 		return nil, err
@@ -791,10 +797,22 @@ func (s *AttestationService) findWorkflowFromTokenOrNameOrRunID(ctx context.Cont
 		return nil, biz.NewErrValidationStr("workflowName or workflowRunId must be provided")
 	}
 
+	if err := checkCallerWorkflowScope(ctx, wf); err != nil {
+		return nil, err
+	}
+
+	return wf, nil
+}
+
+// checkCallerWorkflowScope rejects callers pinned to a different workflow than wf. Every
+// AttestationService handler that resolves a workflow from the request must call it, because the
+// attestation endpoints skip the authz middleware and project-level RBAC can't tell apart two
+// workflows of the same project.
+func checkCallerWorkflowScope(ctx context.Context, wf *biz.Workflow) error {
 	// Workflow-scoped API tokens may only operate on their own workflow.
 	if apiToken := entities.CurrentAPIToken(ctx); apiToken != nil && apiToken.WorkflowID != nil {
 		if wf.ID != *apiToken.WorkflowID {
-			return nil, errors.Forbidden("forbidden", "API token is scoped to a different workflow")
+			return errors.Forbidden("forbidden", "API token is scoped to a different workflow")
 		}
 	}
 
@@ -803,11 +821,15 @@ func (s *AttestationService) findWorkflowFromTokenOrNameOrRunID(ctx context.Cont
 	// only a populated one identifies a robot account and constrains the caller.
 	if robotAccount := usercontext.CurrentRobotAccount(ctx); robotAccount != nil && robotAccount.WorkflowID != "" {
 		if wf.ID.String() != robotAccount.WorkflowID {
-			return nil, errors.Forbidden("forbidden", "robot account is scoped to a different workflow")
+			return errRobotAccountOtherWorkflow()
 		}
 	}
 
-	return wf, nil
+	return nil
+}
+
+func errRobotAccountOtherWorkflow() error {
+	return errors.Forbidden("forbidden", "robot account is scoped to a different workflow")
 }
 
 func checkAuthRequirements(attToken *usercontext.RobotAccount, workflowName string) error {
@@ -832,6 +854,22 @@ func (s *AttestationService) FindOrCreateWorkflow(ctx context.Context, req *cpAP
 	// Workflow-scoped API tokens may only target their own workflow.
 	if token := entities.CurrentAPIToken(ctx); token != nil && token.WorkflowName != nil && *token.WorkflowName != req.GetWorkflowName() {
 		return nil, errors.Forbidden("forbidden", "API token is workflow-scoped and cannot create or look up other workflows")
+	}
+
+	// Legacy robot accounts are pinned to an existing workflow: they may only look it up or update
+	// its contract, never reach or create another one.
+	if apiToken.WorkflowID != "" {
+		wf, err := s.workflowUseCase.FindByNameInOrg(ctx, apiToken.OrgID, req.GetProjectName(), req.GetWorkflowName())
+		if err != nil {
+			if biz.IsNotFound(err) {
+				return nil, errRobotAccountOtherWorkflow()
+			}
+			return nil, handleUseCaseErr(ctx, err, s.log)
+		}
+
+		if err := checkCallerWorkflowScope(ctx, wf); err != nil {
+			return nil, err
+		}
 	}
 
 	// try to load project and apply RBAC if needed
