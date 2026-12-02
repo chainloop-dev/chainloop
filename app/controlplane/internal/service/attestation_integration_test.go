@@ -260,6 +260,12 @@ func TestGetContractRBACIntegration(t *testing.T) {
 	suite.Run(t, new(getContractRBACIntegrationSuite))
 }
 
+// Names of the binding cases that every handler test repeats.
+const (
+	caseOrgTokenUnaffected  = "org-scoped API token is unaffected by the binding"
+	caseFederatedUnaffected = "federated credential is unaffected by the binding"
+)
+
 // Regression tests for the legacy robot-account credential: a robot account is scoped to a single
 // workflow, but findWorkflowFromTokenOrNameOrRunID resolved the workflow purely from the request,
 // so any robot account could reach every workflow in its organization. Robot accounts can no longer
@@ -390,12 +396,12 @@ func (s *robotAccountWorkflowBindingIntegrationSuite) TestGetUploadCredsWorkflow
 			wantForbidden: true,
 		},
 		{
-			name: "org-scoped API token is unaffected by the binding",
+			name: caseOrgTokenUnaffected,
 			ctx:  func() context.Context { return s.ctxForOrgAPIToken() },
 			run:  func() *biz.WorkflowRun { return s.runB },
 		},
 		{
-			name: "federated credential is unaffected by the binding",
+			name: caseFederatedUnaffected,
 			ctx:  func() context.Context { return s.ctxForFederated() },
 			run:  func() *biz.WorkflowRun { return s.runB },
 		},
@@ -416,6 +422,79 @@ func (s *robotAccountWorkflowBindingIntegrationSuite) TestGetUploadCredsWorkflow
 
 			s.Require().NoError(err)
 			s.NotNil(resp.GetResult().GetBackend())
+		})
+	}
+}
+
+// FindOrCreateWorkflow resolves the workflow from the request name and can update its contract or
+// create a new workflow. A legacy robot account skips project-level RBAC, so the handler must bind
+// it to its own workflow.
+func (s *robotAccountWorkflowBindingIntegrationSuite) TestFindOrCreateWorkflowWorkflowBinding() {
+	testCases := []struct {
+		name          string
+		ctx           func() context.Context
+		project       string
+		workflow      string
+		wantForbidden bool
+	}{
+		{
+			name:     "legacy robot account reaches the workflow it is bound to",
+			ctx:      func() context.Context { return s.ctxForRobotAccount(s.workflowA) },
+			project:  s.workflowA.Project,
+			workflow: s.workflowA.Name,
+		},
+		{
+			name:          "legacy robot account cannot reach another workflow in the same project",
+			ctx:           func() context.Context { return s.ctxForRobotAccount(s.workflowA) },
+			project:       s.workflowA2.Project,
+			workflow:      s.workflowA2.Name,
+			wantForbidden: true,
+		},
+		{
+			name:          "legacy robot account cannot reach a workflow in another project",
+			ctx:           func() context.Context { return s.ctxForRobotAccount(s.workflowA) },
+			project:       s.workflowB.Project,
+			workflow:      s.workflowB.Name,
+			wantForbidden: true,
+		},
+		{
+			name:          "legacy robot account cannot create a new workflow",
+			ctx:           func() context.Context { return s.ctxForRobotAccount(s.workflowA) },
+			project:       s.projectA.Name,
+			workflow:      "new-workflow",
+			wantForbidden: true,
+		},
+		{
+			name:     caseOrgTokenUnaffected,
+			ctx:      func() context.Context { return s.ctxForOrgAPIToken() },
+			project:  s.workflowB.Project,
+			workflow: s.workflowB.Name,
+		},
+		{
+			name:     caseFederatedUnaffected,
+			ctx:      func() context.Context { return s.ctxForFederated() },
+			project:  s.workflowB.Project,
+			workflow: s.workflowB.Name,
+		},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			_, err := s.svc.FindOrCreateWorkflow(tc.ctx(), &pb.FindOrCreateWorkflowRequest{
+				ProjectName:   tc.project,
+				WorkflowName:  tc.workflow,
+				ContractBytes: []byte("schemaVersion: v1"),
+			})
+
+			s.Require().Error(err)
+			if tc.wantForbidden {
+				s.True(kerrors.IsForbidden(err), "expected forbidden, got %v", err)
+				return
+			}
+
+			// The request carries no transport, so an allowed caller stops later, when the
+			// handler reads the raw bearer token. Reaching that point means the binding passed.
+			s.False(kerrors.IsForbidden(err), "expected the binding to pass, got %v", err)
 		})
 	}
 }
@@ -441,12 +520,12 @@ func (s *robotAccountWorkflowBindingIntegrationSuite) TestGetContractWorkflowBin
 			wantForbidden: true,
 		},
 		{
-			name:         "org-scoped API token is unaffected by the binding",
+			name:         caseOrgTokenUnaffected,
 			ctx:          func() context.Context { return s.ctxForOrgAPIToken() },
 			wantWorkflow: s.workflowB,
 		},
 		{
-			name:         "federated credential is unaffected by the binding",
+			name:         caseFederatedUnaffected,
 			ctx:          func() context.Context { return s.ctxForFederated() },
 			wantWorkflow: s.workflowB,
 		},

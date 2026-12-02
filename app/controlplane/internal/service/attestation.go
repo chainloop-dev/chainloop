@@ -821,11 +821,15 @@ func checkCallerWorkflowScope(ctx context.Context, wf *biz.Workflow) error {
 	// only a populated one identifies a robot account and constrains the caller.
 	if robotAccount := usercontext.CurrentRobotAccount(ctx); robotAccount != nil && robotAccount.WorkflowID != "" {
 		if wf.ID.String() != robotAccount.WorkflowID {
-			return errors.Forbidden("forbidden", "robot account is scoped to a different workflow")
+			return errRobotAccountOtherWorkflow()
 		}
 	}
 
 	return nil
+}
+
+func errRobotAccountOtherWorkflow() error {
+	return errors.Forbidden("forbidden", "robot account is scoped to a different workflow")
 }
 
 func checkAuthRequirements(attToken *usercontext.RobotAccount, workflowName string) error {
@@ -850,6 +854,22 @@ func (s *AttestationService) FindOrCreateWorkflow(ctx context.Context, req *cpAP
 	// Workflow-scoped API tokens may only target their own workflow.
 	if token := entities.CurrentAPIToken(ctx); token != nil && token.WorkflowName != nil && *token.WorkflowName != req.GetWorkflowName() {
 		return nil, errors.Forbidden("forbidden", "API token is workflow-scoped and cannot create or look up other workflows")
+	}
+
+	// Legacy robot accounts are pinned to an existing workflow: they may only look it up or update
+	// its contract, never reach or create another one.
+	if apiToken.WorkflowID != "" {
+		wf, err := s.workflowUseCase.FindByNameInOrg(ctx, apiToken.OrgID, req.GetProjectName(), req.GetWorkflowName())
+		if err != nil {
+			if biz.IsNotFound(err) {
+				return nil, errRobotAccountOtherWorkflow()
+			}
+			return nil, handleUseCaseErr(ctx, err, s.log)
+		}
+
+		if err := checkCallerWorkflowScope(ctx, wf); err != nil {
+			return nil, err
+		}
 	}
 
 	// try to load project and apply RBAC if needed
