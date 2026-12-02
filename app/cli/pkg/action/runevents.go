@@ -64,14 +64,19 @@ const (
 	runEventKeyMaterialPrefix = runEventKeyMaterial + "."
 )
 
-// validateRunEventStepKey checks a step with the rules of the control plane for the step
-// of a material event: the format and the limit of a custom key
-func validateRunEventStepKey(step string) error {
-	return protovalidate.Validate(&pb.WorkflowRunEvent_MaterialAttributes{Step: step})
+// ValidateRunEventStep checks a step with the rules of the control plane for the step
+// of a material event: the format and the limit of a custom key. The rule is the one of
+// the API, so the CLI does not keep its own copy.
+func ValidateRunEventStep(step string) error {
+	if err := protovalidate.Validate(&pb.WorkflowRunEvent_MaterialAttributes{Step: step}); err != nil {
+		return fmt.Errorf("invalid step %q, it must contain only letters, digits, _ and -, up to 64 characters", step)
+	}
+
+	return nil
 }
 
-// validateRunEventProgress checks the progress of a custom event with the rules of the control plane
-func validateRunEventProgress(p *pb.WorkflowRunEvent_Progress) error {
+// ValidateRunEventProgress checks the progress of a custom event with the rules of the control plane
+func ValidateRunEventProgress(p *pb.WorkflowRunEvent_Progress) error {
 	if err := protovalidate.Validate(p); err != nil {
 		return fmt.Errorf("invalid progress: %w", err)
 	}
@@ -99,7 +104,7 @@ func (r *runEventRecorder) withStep(step string) *runEventRecorder {
 	if step == "" {
 		return r
 	}
-	if err := validateRunEventStepKey(step); err != nil {
+	if err := ValidateRunEventStep(step); err != nil {
 		r.logger.Warn().Err(err).Str("step", step).Msg("the material is added with no step")
 		return r
 	}
