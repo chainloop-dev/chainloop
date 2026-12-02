@@ -50,8 +50,10 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 			supportsFederatedAuthAnnotation: trueString,
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// a progress signal never breaks the pipeline (spec issue-3825 R-013), so every
-			// failure, also a wrong call, is a warning and the command exits with success
+			// a progress signal never breaks the pipeline (spec issue-3825 R-013), so a failure to
+			// record the event, and a wrong argument or flag value, is a warning and the command
+			// exits with success. An unknown flag, as the removed --name, fails in cobra before
+			// RunE (spec issue-3878 R-003).
 			if len(args) > 0 {
 				logger.Warn().Msgf("the event was not recorded: unexpected arguments %q, set the step with --step", args)
 				return nil
