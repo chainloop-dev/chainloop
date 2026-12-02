@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/testhelpers"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/organization"
@@ -245,4 +246,66 @@ func sortIDs(ids []uuid.UUID) []uuid.UUID {
 	out := append([]uuid.UUID(nil), ids...)
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
 	return out
+}
+
+func (s *referrerVisibilityIntegrationTestSuite) TestDeletedWorkflowsNeverGrantProjectVisibility() {
+	ctx := context.Background()
+	client := s.Data.DB
+	live := client.Workflow.Query().Where(workflow.Name("live-allowed")).OnlyX(ctx)
+	otherLive := client.Workflow.Query().Where(workflow.Name("live-allowed-2")).OnlyX(ctx)
+	deleted := client.Workflow.Query().Where(workflow.Name("deleted-allowed")).OnlyX(ctx)
+	// This root is visible through otherLive even when live's project is hidden.
+	root := client.Referrer.GetX(ctx, s.twoLiveInAllowed)
+	client.Referrer.UpdateOneID(root.ID).
+		AddReferenceIDs(s.deletedAndLiveInAllowed, s.deletedAllowedLiveOther).ExecX(ctx)
+
+	for _, tc := range []struct {
+		name           string
+		orgs           []uuid.UUID
+		projects       map[uuid.UUID][]uuid.UUID
+		hidden         uuid.UUID
+		wantReferences []uuid.UUID
+	}{
+		{
+			name:     "deleted workflow in a granted project",
+			orgs:     []uuid.UUID{s.orgAllowed},
+			projects: map[uuid.UUID][]uuid.UUID{s.orgAllowed: {otherLive.ProjectID, deleted.ProjectID}},
+			hidden:   s.deletedAndLiveInAllowed,
+		},
+		{
+			name:           "deleted workflow in an unrestricted organization",
+			orgs:           []uuid.UUID{s.orgAllowed, s.orgOther},
+			projects:       map[uuid.UUID][]uuid.UUID{s.orgOther: {}},
+			hidden:         s.deletedAllowedLiveOther,
+			wantReferences: []uuid.UUID{s.deletedAndLiveInAllowed},
+		},
+	} {
+		s.Run(tc.name, func() {
+			filters := []biz.GetFromRootFilter{biz.WithVisibleProjectIDs(tc.projects)}
+			hidden := client.Referrer.GetX(ctx, tc.hidden)
+			got, cursor, err := s.Repos.Referrer.GetFromRoot(ctx, hidden.Digest, tc.orgs, nil, filters...)
+			s.Require().NoError(err)
+			s.Nil(got, "deleted workflows must not grant root visibility")
+			s.Empty(cursor)
+
+			got, _, err = s.Repos.Referrer.GetFromRoot(ctx, root.Digest, tc.orgs, nil, filters...)
+			s.Require().NoError(err)
+			s.Require().NotNil(got)
+			var ids []uuid.UUID
+			for _, ref := range got.References {
+				ids = append(ids, ref.ID)
+			}
+			s.ElementsMatch(tc.wantReferences, ids, "deleted workflows must not grant reference visibility")
+		})
+	}
+
+	// A live workflow in a granted project still grants access, even beside a deleted one.
+	got, _, err := s.Repos.Referrer.GetFromRoot(ctx,
+		client.Referrer.GetX(ctx, s.deletedAndLiveInAllowed).Digest, []uuid.UUID{s.orgAllowed}, nil,
+		biz.WithVisibleProjectIDs(map[uuid.UUID][]uuid.UUID{s.orgAllowed: {live.ProjectID}}))
+	s.Require().NoError(err)
+	s.Require().NotNil(got)
+	s.Equal([]uuid.UUID{live.ID}, got.WorkflowIDs)
+	s.Equal([]uuid.UUID{live.ProjectID}, got.ProjectIDs)
+	s.Equal([]uuid.UUID{s.orgAllowed}, got.OrgIDs)
 }
