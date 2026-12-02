@@ -55,7 +55,7 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 - Done when: `add --step sast-scan` records `sast-scan` on its material event, also when the `add` fails. An `add` with a step of 65 characters adds the material, shows a warning, and records the material event with no step.
 
 ### R-002: `describe` shows the evidence in its step
-`chainloop workflow run describe` MUST show a material in the custom step that its event names, in time order with the events of the step. A material shows as a top-level row, as today, when no custom event has the key of its step. The events of one material can have different steps. Then the material shows in the step of the event that its row shows. That is the last `add` that succeeded, else the last event. An `add` does not end its step (D-001).
+`chainloop workflow run describe` MUST show a material in the custom step that its event names, in time order with the events of the step. A material shows as a top-level row, as today, when no custom event has the key of its step. The events of one material can have different steps. Then the material shows in the step of the event that its row shows. That is the last `add` that succeeded, else the last event.
 - Done when: in `describe`, the material of `add --name sast-report --step sast-scan` shows in the `sast-scan` step, between the started and the succeeded events of the step.
 
 ### R-003: The event command names its step with `--step`
@@ -66,7 +66,7 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 
 - Compatibility: an older control plane does not know the step. It stores the material event without it, and the material shows as a top-level row.
 - Compatibility: an older CLI sends no step. Its runs show as today.
-- Data: the step is a key that the user chooses. R-005 of spec issue-3825 allows names and keys in automatic events, so the step is allowed data.
+- Data: the step is a key that the user chooses. R-005 of spec issue-3825 allows names in automatic events, and the step is the name of a step, so it is allowed data.
 
 ## Proposal
 
