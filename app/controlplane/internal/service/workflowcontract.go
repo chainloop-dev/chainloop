@@ -523,25 +523,6 @@ func bizWorkFlowContractVersionToPb(schema *biz.WorkflowContractVersion, contrac
 	return item
 }
 
-// checkContractAccess checks if the current user can manage a contract
-// if the contract is global it makes sure that the user is an admin
-// if the contract is scoped to a project it makes sure that the user has permission in the project
-func (s *WorkflowContractService) checkContractAccess(ctx context.Context, contract *biz.WorkflowContract, policy *authz.Policy, allowGlobalAccess bool) error {
-	// 1 - Only admins can manage global contracts unless allowGlobalAccess is true
-	if contract.IsGlobalScoped() && rbacEnabled(ctx) && !allowGlobalAccess {
-		return errors.BadRequest("invalid", "you can not manage a global contract")
-	}
-
-	// 2 - If the contract is scoped to a project, make sure the user has permission to read it
-	if contract.IsProjectScoped() {
-		if err := s.authorizeResource(ctx, policy, authz.ResourceTypeProject, contract.ScopedEntity.ID); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 // validateAndExtractName validates and extracts a name from either
 // an explicit name parameter OR from metadata.name in the v2 contract.
 // Returns error when:

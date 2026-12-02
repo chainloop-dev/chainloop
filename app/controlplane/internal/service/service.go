@@ -183,6 +183,25 @@ func withForceRBAC() AuthorizeResourceOpt {
 // For a user, it goes through all the memberships of the user, direct memberships and indirect memberships (Groups)
 // and checks if the user has any role that allows the operation on the resourceType and resourceID.
 // An API token has no role: it passes only for a project it reaches.
+// checkContractAccess checks if the current user can manage a contract
+// if the contract is global it makes sure that the user is an admin
+// if the contract is scoped to a project it makes sure that the user has permission in the project
+func (s *service) checkContractAccess(ctx context.Context, contract *biz.WorkflowContract, policy *authz.Policy, allowGlobalAccess bool) error {
+	// 1 - Only admins can manage global contracts unless allowGlobalAccess is true
+	if contract.IsGlobalScoped() && rbacEnabled(ctx) && !allowGlobalAccess {
+		return errors.BadRequest("invalid", "you can not manage a global contract")
+	}
+
+	// 2 - If the contract is scoped to a project, make sure the user has permission to read it
+	if contract.IsProjectScoped() {
+		if err := s.authorizeResource(ctx, policy, authz.ResourceTypeProject, contract.ScopedEntity.ID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (s *service) authorizeResource(ctx context.Context, op *authz.Policy, resourceType authz.ResourceType, resourceID uuid.UUID, opts ...AuthorizeResourceOpt) error {
 	options := &authorizeResourceOpts{}
 	for _, opt := range opts {

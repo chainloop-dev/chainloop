@@ -846,25 +846,41 @@ func (s *AttestationService) FindOrCreateWorkflow(ctx context.Context, req *cpAP
 		}
 	}
 
-	// we need this token to forward it to the provider service next
-	token, err := entities.GetRawToken(ctx)
-	if err != nil {
-		return nil, err
+	// Check if the workflow already exists, if it does we might just need to update the contract
+	wf, err := s.workflowUseCase.FindByNameInOrg(ctx, apiToken.OrgID, req.GetProjectName(), req.GetWorkflowName())
+	if err != nil && !biz.IsNotFound(err) {
+		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
 
-	// contract validation
 	if req.GetContractBytes() != nil {
+		// Updating the contract of an existing workflow needs the same access to the contract as
+		// WorkflowContractService/Update. This endpoint is skipped by the authz middleware, and a
+		// caller confined to projects must not rewrite an organization-level contract (SEC-612).
+		if wf != nil {
+			contract, err := s.workflowContractUseCase.FindByNameInOrg(ctx, apiToken.OrgID, wf.ContractName, biz.WithoutReferences())
+			if err != nil {
+				return nil, handleUseCaseErr(ctx, err, s.log)
+			} else if contract == nil {
+				return nil, errors.NotFound("not found", "contract not found")
+			}
+
+			if err := s.checkContractAccess(ctx, contract, authz.PolicyWorkflowContractUpdate, false); err != nil {
+				return nil, err
+			}
+		}
+
+		// we need this token to forward it to the provider service next
+		token, err := entities.GetRawToken(ctx)
+		if err != nil {
+			return nil, err
+		}
+
 		if err = s.workflowContractUseCase.ValidateContractPolicies(ctx, req.GetContractBytes(), token, nil, nil, nil); err != nil {
 			return nil, handleUseCaseErr(ctx, err, s.log)
 		}
 	}
 
-	// Check if the workflow already exists, if it does we might just need to update the contract
-	if wf, err := s.workflowUseCase.FindByNameInOrg(ctx, apiToken.OrgID, req.GetProjectName(), req.GetWorkflowName()); err != nil {
-		if !biz.IsNotFound(err) {
-			return nil, handleUseCaseErr(ctx, err, s.log)
-		}
-	} else if wf != nil {
+	if wf != nil {
 		// We might need to update the contract
 		if req.GetContractBytes() != nil {
 			if _, err := s.workflowContractUseCase.Update(ctx, apiToken.OrgID, wf.ContractName, &biz.WorkflowContractUpdateOpts{
@@ -910,7 +926,7 @@ func (s *AttestationService) FindOrCreateWorkflow(ctx context.Context, req *cpAP
 		createOpts.UserIsOrgAdmin = isUserOrgAdmin(ctx)
 	}
 
-	wf, err := s.workflowUseCase.Create(ctx, createOpts)
+	wf, err = s.workflowUseCase.Create(ctx, createOpts)
 	if err != nil {
 		if errors.Is(err, biz.ErrImplicitWorkflowCreationDisabled) {
 			return nil, errors.Forbidden("forbidden", "creating workflows during the attestation process is disabled for this organization. Please create them in advance or contact your administrator")
