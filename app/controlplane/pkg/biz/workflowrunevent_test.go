@@ -20,6 +20,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"buf.build/go/protovalidate"
+	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -218,6 +220,43 @@ func TestTruncateBytes(t *testing.T) {
 			got := truncateBytes(tc.in, tc.n)
 			assert.Equal(t, tc.want, got)
 			assert.True(t, utf8.ValidString(got))
+		})
+	}
+}
+
+// The step of a material event names a custom step, so it MUST validate exactly as the key
+// of a custom event that the record API takes (spec issue-3878 R-001). The CLI checks the step
+// with the proto rule before it sends it, so the proto rule must agree too.
+func TestMaterialStepValidatesAsCustomEventKey(t *testing.T) {
+	testCases := []struct {
+		name    string
+		key     string
+		wantErr bool
+	}{
+		{name: "letters, digits, _ and -", key: "sast_scan-2"},
+		{name: "at the limit", key: strings.Repeat("a", MaxWorkflowRunEventCustomKeyChars)},
+		{name: "over the limit", key: strings.Repeat("a", MaxWorkflowRunEventCustomKeyChars+1), wantErr: true},
+		{name: "a dot", key: "chainloop.attestation", wantErr: true},
+		{name: "a space", key: "sast scan", wantErr: true},
+		{name: "a slash", key: "sast/scan", wantErr: true},
+		{name: "a non-ASCII letter", key: "análisis", wantErr: true},
+		{name: "a new line", key: "sast\n", wantErr: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			customErr := validateWorkflowRunEvent(&WorkflowRunEvent{
+				Type: WorkflowRunEventTypeCustom, Key: tc.key, Status: WorkflowRunEventStatusStarted,
+			})
+			stepErr := validateWorkflowRunEvent(&WorkflowRunEvent{
+				Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Status: WorkflowRunEventStatusSucceeded,
+				Attributes: &WorkflowRunEventAttributes{Material: &WorkflowRunEventMaterialAttributes{Name: "sbom", Step: tc.key}},
+			})
+			protoErr := protovalidate.Validate(&pb.WorkflowRunEvent_MaterialAttributes{Step: tc.key})
+
+			assert.Equal(t, tc.wantErr, customErr != nil, "custom event key: %v", customErr)
+			assert.Equal(t, tc.wantErr, stepErr != nil, "material step: %v", stepErr)
+			assert.Equal(t, tc.wantErr, protoErr != nil, "proto rule of the material step: %v", protoErr)
 		})
 	}
 }

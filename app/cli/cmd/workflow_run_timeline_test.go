@@ -178,7 +178,7 @@ func TestRenderRunTimeline(t *testing.T) {
 				"│  └─ 10:01:04  ✗ failed\n" +
 				"├─ 10:01:12  ✓ step `scan-b`          took 2s\n" +
 				"│  ├─ 10:01:12  ● started\n" +
-				"│  ├─ 10:01:03  ✓ added evidence `report`  1 failed attempt\n" +
+				"│  ├─ 10:01:13  ✓ added evidence `report`  1 failed attempt\n" +
 				"│  │  ├─ 10:01:03  ✗ invalid report\n" +
 				"│  │  └─ 10:01:13  ✓ succeeded\n" +
 				"│  └─ 10:01:14  ✓ succeeded\n" +

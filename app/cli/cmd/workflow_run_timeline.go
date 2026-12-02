@@ -92,7 +92,11 @@ func renderRunTimeline(w io.Writer, events []*action.RunEvent, progress *action.
 			continue
 		}
 		inStep[key] = true
-		nested[shown.Material.Step] = append(nested[shown.Material.Step], timedNode{at: shown.CreatedAt, node: timelineStep(key, evs, shown, materials)})
+		// the line is the event that names the step, so it shows and sorts at the time of
+		// that event, not of an earlier attempt that can be before the step started
+		node := timelineStep(key, evs, shown, materials)
+		node.at = timelineTime(shown.CreatedAt)
+		nested[shown.Material.Step] = append(nested[shown.Material.Step], timedNode{at: shown.CreatedAt, node: node})
 	}
 
 	var nodes []*timelineNode

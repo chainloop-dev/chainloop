@@ -91,7 +91,7 @@ func (r *runEventRecorder) withStep(step string) *runEventRecorder {
 		return r
 	}
 	if err := validateRunEventStepKey(step); err != nil {
-		r.logger.Warn().Err(err).Msg("the material is added with no step")
+		r.logger.Warn().Err(err).Str("step", step).Msg("the material is added with no step")
 		return r
 	}
 
