@@ -37,13 +37,11 @@ type AttestationStateService struct {
 	*service
 
 	attestationStateUseCase *biz.AttestationStateUseCase
-	workflowUseCase         *biz.WorkflowUseCase
 	wrUseCase               *biz.WorkflowRunUseCase
 }
 
 type NewAttestationStateServiceOpt struct {
 	AttestationStateUseCase *biz.AttestationStateUseCase
-	WorkflowUseCase         *biz.WorkflowUseCase
 	WorkflowRunUseCase      *biz.WorkflowRunUseCase
 	Opts                    []NewOpt
 }
@@ -52,7 +50,6 @@ func NewAttestationStateService(opts *NewAttestationStateServiceOpt) *Attestatio
 	return &AttestationStateService{
 		service:                 newService(opts.Opts...),
 		attestationStateUseCase: opts.AttestationStateUseCase,
-		workflowUseCase:         opts.WorkflowUseCase,
 		wrUseCase:               opts.WorkflowRunUseCase,
 	}
 }
@@ -63,7 +60,7 @@ func (s *AttestationStateService) Initialized(ctx context.Context, req *cpAPI.At
 		return nil, errors.NotFound("not found", "robot account not found")
 	}
 
-	wf, err := s.findWorkflowFromTokenOrRunID(ctx, robotAccount.OrgID, robotAccount.WorkflowID, req.GetWorkflowRunId())
+	wf, err := s.findWorkflowFromRunID(ctx, robotAccount.OrgID, req.GetWorkflowRunId())
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
@@ -90,7 +87,7 @@ func (s *AttestationStateService) Save(ctx context.Context, req *cpAPI.Attestati
 		return nil, errors.NotFound("not found", "robot account not found")
 	}
 
-	wf, err := s.findWorkflowFromTokenOrRunID(ctx, robotAccount.OrgID, robotAccount.WorkflowID, req.GetWorkflowRunId())
+	wf, err := s.findWorkflowFromRunID(ctx, robotAccount.OrgID, req.GetWorkflowRunId())
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
@@ -123,7 +120,7 @@ func (s *AttestationStateService) Read(ctx context.Context, req *cpAPI.Attestati
 		return nil, errors.NotFound("not found", "robot account not found")
 	}
 
-	wf, err := s.findWorkflowFromTokenOrRunID(ctx, robotAccount.OrgID, robotAccount.WorkflowID, req.GetWorkflowRunId())
+	wf, err := s.findWorkflowFromRunID(ctx, robotAccount.OrgID, req.GetWorkflowRunId())
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
@@ -157,7 +154,7 @@ func (s *AttestationStateService) Reset(ctx context.Context, req *cpAPI.Attestat
 		return nil, errors.NotFound("not found", "robot account not found")
 	}
 
-	wf, err := s.findWorkflowFromTokenOrRunID(ctx, robotAccount.OrgID, robotAccount.WorkflowID, req.GetWorkflowRunId())
+	wf, err := s.findWorkflowFromRunID(ctx, robotAccount.OrgID, req.GetWorkflowRunId())
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
@@ -204,26 +201,25 @@ func encryptionPassphrase(ctx context.Context) (string, error) {
 	return hex.EncodeToString(hash[:]), nil
 }
 
-// Cascade-based way of retrieving the workflow from the robot-account or the run_ID
-func (s *AttestationStateService) findWorkflowFromTokenOrRunID(ctx context.Context, orgID string, workflowID, runID string) (*biz.Workflow, error) {
+// findWorkflowFromRunID returns the workflow of the run, and denies access when the caller's
+// credential is pinned to a different workflow.
+func (s *AttestationStateService) findWorkflowFromRunID(ctx context.Context, orgID, runID string) (*biz.Workflow, error) {
 	if orgID == "" {
 		return nil, biz.NewErrValidationStr("orgID must be provided")
 	}
 
-	// This is the case of the workflowID encoded in the robot account
-	if workflowID != "" {
-		return s.workflowUseCase.FindByIDInOrg(ctx, orgID, workflowID)
+	if runID == "" {
+		return nil, biz.NewErrValidationStr("workflowRunId must be provided")
 	}
 
-	// This is the case when the workflow is found by its reference to the run
-	if runID != "" {
-		run, err := s.wrUseCase.GetByIDInOrg(ctx, orgID, runID)
-		if err != nil {
-			return nil, fmt.Errorf("error retrieving the workflow run: %w", err)
-		}
-
-		return run.Workflow, nil
+	run, err := s.wrUseCase.GetByIDInOrg(ctx, orgID, runID)
+	if err != nil {
+		return nil, fmt.Errorf("error retrieving the workflow run: %w", err)
 	}
 
-	return nil, biz.NewErrValidationStr("workflowRunId must be provided")
+	if err := checkCallerWorkflowScope(ctx, run.Workflow); err != nil {
+		return nil, err
+	}
+
+	return run.Workflow, nil
 }
