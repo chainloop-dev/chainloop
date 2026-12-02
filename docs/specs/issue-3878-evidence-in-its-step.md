@@ -59,8 +59,8 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 - Done when: in `describe`, the material of `add --name sast-report --step sast-scan` shows in the `sast-scan` step, between the started and the succeeded events of the step.
 
 ### R-003: The event command names its step with `--step`
-`chainloop attestation event --step <key> --status <status> --message <text>` MUST record a custom event, with the behavior of R-013 of spec issue-3825. The command takes the key with `--step`, not with `--name` (D-002). A call with `--name` is a wrong call: the command shows a warning and exits with success, as for any wrong call.
-- Done when: `chainloop attestation event --step sast-scan --status started` shows the step in `describe`. `--name sast-scan` shows a warning that names `--step`, and exits with 0.
+`chainloop attestation event --step <key> --status <status> --message <text>` MUST record a custom event, with the behavior of R-013 of spec issue-3825. The command takes the key with `--step`, and has no `--name` flag (D-002). A call with `--name` fails as an unknown flag, with a non-zero exit.
+- Done when: `chainloop attestation event --step sast-scan --status started` shows the step in `describe`. `--name sast-scan` fails with an unknown flag error.
 
 ## Constraints
 
@@ -103,11 +103,12 @@ An `add` links to a step only through its `--step` flag. The CLI does not link a
 - Source: drafting
 
 ### D-002: `--step` replaces `--name` on the event command, with no alias
-Replaces the flag name of R-013 of spec issue-3825. No hidden alias keeps `--name` working.
-- Why: the key of a custom event is the name of its step, and `add --step` refers to it (R-001). One word for one thing keeps the scripts clear. The command shipped a short time before, so few pipelines use `--name`.
+Replaces the flag name of R-013 of spec issue-3825. No hidden `--name` flag stays.
+- Why: the key of a custom event is the name of its step, and `add --step` refers to it (R-001). One word for one thing keeps the scripts clear. The command shipped a short time before, and no known pipeline uses `--name`. So a hidden flag that only warns has no user, and a failed call shows a wrong script at once.
 - Alternatives considered:
   - Keep `--name`: two flag names for the same key, `event --name X` and `add --step X`.
   - `--step` with `--name` as a hidden alias: old scripts keep their events, but the command keeps two names.
+  - A hidden `--name` that only shows a warning and exits with 0: no known pipeline uses `--name`, so the flag has no user.
 - Source: drafting
 
 ## Open Questions
@@ -118,5 +119,5 @@ None.
 
 | Risk | Mitigation |
 |------|------------|
-| A pipeline that uses `event --name` from an earlier release stops recording its steps, with only a warning. | The release notes name the change. The warning names `--step`. |
+| A pipeline that uses `event --name` from an earlier release fails. | No known pipeline uses it. The release notes name the change. |
 | A step key with a typo shows the material as a top-level row. | Accepted. The material is still in the timeline and in the progress. |

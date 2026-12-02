@@ -60,8 +60,8 @@ func (f *eventsControlPlane) received() []*pb.AttestationServiceRecordEventReque
 	return append([]*pb.AttestationServiceRecordEventRequest(nil), f.events...)
 }
 
-// A progress signal never breaks the pipeline (spec issue-3825 R-013, issue-3878 R-003): every failure of
-// chainloop attestation event is a warning, and the command exits with success.
+// The failures of chainloop attestation event are warnings, and the command exits with success.
+// The command has no --name flag, so a call with it fails as an unknown flag (spec issue-3878 R-003).
 func TestAttestationEventCmd(t *testing.T) {
 	const (
 		runID         = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
@@ -82,6 +82,7 @@ func TestAttestationEventCmd(t *testing.T) {
 		wantKey  string
 		wantWarn string
 		wantInfo string
+		wantErr  string
 	}{
 		{
 			name: "recorded", args: remote(stepFlag, sastScan, statusFlag, started, "--message", "Semgrep"),
@@ -99,7 +100,7 @@ func TestAttestationEventCmd(t *testing.T) {
 		{name: "invalid status", args: remote(stepFlag, sastScan, statusFlag, "done"), wantWarn: invalidStatus},
 		{name: "missing status", args: remote(stepFlag, sastScan), wantWarn: invalidStatus},
 		{name: "missing step", args: remote(statusFlag, started), wantWarn: "--step is required"},
-		{name: "the removed --name flag", args: remote("--name", sastScan, statusFlag, started), wantWarn: "--name was replaced by --step"},
+		{name: "the removed --name flag", args: remote("--name", sastScan, statusFlag, started), wantErr: "unknown flag: --name"},
 		{name: "positional argument", args: remote(sastScan, statusFlag, started), wantWarn: "unexpected arguments"},
 	}
 
@@ -113,7 +114,12 @@ func TestAttestationEventCmd(t *testing.T) {
 			cmd.SetArgs(tc.args)
 			cmd.SetOut(io.Discard)
 			cmd.SetErr(io.Discard)
-			require.NoError(t, cmd.Execute())
+			err := cmd.Execute()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
 
 			got := fake.received()
 			if !tc.wantSent {
