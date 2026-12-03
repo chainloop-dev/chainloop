@@ -18,7 +18,6 @@ package data_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/testhelpers"
@@ -205,44 +204,6 @@ func (s *workflowRunEventIntegrationTestSuite) TestRunDeleteCascades() {
 	n, err := s.Data.DB.WorkflowRunEvent.Query().Where(workflowrunevent.WorkflowRunID(runID)).Count(ctx)
 	s.Require().NoError(err)
 	s.Zero(n)
-}
-
-func (s *workflowRunEventIntegrationTestSuite) TestDeleteOlderThan() {
-	ctx := context.Background()
-	runID := s.newRun()
-	now := time.Now()
-
-	create := func(createdAt time.Time) uuid.UUID {
-		return s.Data.DB.WorkflowRunEvent.Create().
-			SetWorkflowRunID(runID).
-			SetSource(biz.WorkflowRunEventSourceCLI).
-			SetType(biz.WorkflowRunEventTypeMaterial).
-			SetKey("chainloop.material.a").
-			SetStatus(biz.WorkflowRunEventStatusSucceeded).
-			SetCreatedAt(createdAt).
-			SaveX(ctx).ID
-	}
-
-	for range 3 {
-		create(now.Add(-100 * 24 * time.Hour))
-	}
-	recent := create(now.Add(-time.Hour))
-
-	// batches of 2 delete the three old events
-	n, err := s.Repos.WorkflowRunEvent.DeleteOlderThan(ctx, now.Add(-90*24*time.Hour), 2)
-	s.Require().NoError(err)
-	s.Equal(2, n)
-	n, err = s.Repos.WorkflowRunEvent.DeleteOlderThan(ctx, now.Add(-90*24*time.Hour), 2)
-	s.Require().NoError(err)
-	s.Equal(1, n)
-
-	left, err := s.Data.DB.WorkflowRunEvent.Query().IDs(ctx)
-	s.Require().NoError(err)
-	s.Equal([]uuid.UUID{recent}, left)
-
-	// the run stays
-	_, err = s.Data.DB.WorkflowRun.Get(ctx, runID)
-	s.NoError(err)
 }
 
 // The run closes its timeline when it is stored, canceled, failed, or expired (R-006)

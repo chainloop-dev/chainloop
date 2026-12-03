@@ -27,7 +27,6 @@ func TestResolveWorkflowRunExpirerOpts(t *testing.T) {
 		opts                 *WorkflowRunExpirerOpts
 		wantExpirationWindow time.Duration
 		wantCheckInterval    time.Duration
-		wantEventsRetention  time.Duration
 	}{
 		{
 			name:                 "nil options use defaults",
@@ -72,17 +71,9 @@ func TestResolveWorkflowRunExpirerOpts(t *testing.T) {
 			opts: &WorkflowRunExpirerOpts{
 				ExpirationWindow: 2 * time.Hour,
 				CheckInterval:    5 * time.Minute,
-				EventsRetention:  24 * time.Hour,
 			},
 			wantExpirationWindow: 2 * time.Hour,
 			wantCheckInterval:    5 * time.Minute,
-			wantEventsRetention:  24 * time.Hour,
-		},
-		{
-			name:                 "non-positive events retention uses the default",
-			opts:                 &WorkflowRunExpirerOpts{EventsRetention: -time.Hour},
-			wantExpirationWindow: time.Hour,
-			wantCheckInterval:    time.Minute,
 		},
 	}
 
@@ -91,11 +82,6 @@ func TestResolveWorkflowRunExpirerOpts(t *testing.T) {
 			got := resolveWorkflowRunExpirerOpts(tt.opts)
 			assert.Equal(t, tt.wantExpirationWindow, got.ExpirationWindow)
 			assert.Equal(t, tt.wantCheckInterval, got.CheckInterval)
-			wantRetention := tt.wantEventsRetention
-			if wantRetention == 0 {
-				wantRetention = 90 * 24 * time.Hour
-			}
-			assert.Equal(t, wantRetention, got.EventsRetention)
 		})
 	}
 }

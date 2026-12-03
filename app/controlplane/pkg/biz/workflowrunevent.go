@@ -168,8 +168,6 @@ type WorkflowRunEventRepo interface {
 	Create(ctx context.Context, event *WorkflowRunEvent, maxEvents int) (*WorkflowRunEvent, error)
 	// List returns the events of a run, oldest first
 	List(ctx context.Context, runID uuid.UUID) ([]*WorkflowRunEvent, error)
-	// DeleteOlderThan deletes up to limit events created before t, and returns how many it deleted.
-	DeleteOlderThan(ctx context.Context, t time.Time, limit int) (int, error)
 }
 
 type WorkflowRunEventUseCase struct {
@@ -290,26 +288,6 @@ func (uc *WorkflowRunEventUseCase) List(ctx context.Context, runID string) ([]*W
 	}
 
 	return uc.repo.List(ctx, runUUID)
-}
-
-// DeleteOlderThan deletes the events created before t, in batches of batchSize.
-// It returns the number of deleted events.
-func (uc *WorkflowRunEventUseCase) DeleteOlderThan(ctx context.Context, t time.Time, batchSize int) (int, error) {
-	ctx, span := otelx.Start(ctx, workflowRunEventTracer, "WorkflowRunEventUseCase.DeleteOlderThan")
-	defer span.End()
-
-	var total int
-	for {
-		n, err := uc.repo.DeleteOlderThan(ctx, t, batchSize)
-		if err != nil {
-			return total, fmt.Errorf("deleting workflow run events: %w", err)
-		}
-		total += n
-
-		if n < batchSize {
-			return total, nil
-		}
-	}
 }
 
 // ClosingWorkflowRunEvent returns the event that closes the timeline of a run when it

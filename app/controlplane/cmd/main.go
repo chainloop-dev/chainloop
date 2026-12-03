@@ -221,9 +221,6 @@ func workflowRunExpirerOpts(c *conf.Bootstrap) *biz.WorkflowRunExpirerOpts {
 	if configured := c.GetAttestations().GetWorkflowRunExpirationCheckInterval(); configured != nil {
 		opts.CheckInterval = configured.AsDuration()
 	}
-	if configured := c.GetAttestations().GetWorkflowRunEventsRetention(); configured != nil {
-		opts.EventsRetention = configured.AsDuration()
-	}
 
 	return opts
 }

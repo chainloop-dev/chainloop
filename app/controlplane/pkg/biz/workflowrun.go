@@ -178,16 +178,12 @@ type PromObservable interface {
 type WorkflowRunExpirerUseCase struct {
 	wfRunRepo      WorkflowRunRepo
 	PromObservable PromObservable
-	runEvents      *WorkflowRunEventUseCase
 	logger         *log.Helper
 }
 
 const (
 	defaultWorkflowRunExpirationWindow        = time.Hour
 	defaultWorkflowRunExpirationCheckInterval = time.Minute
-	defaultWorkflowRunEventsRetention         = 90 * 24 * time.Hour
-	// number of old run events deleted in each batch of a sweep
-	workflowRunEventsDeleteBatchSize = 1000
 )
 
 type WorkflowRunExpirerOpts struct {
@@ -195,20 +191,17 @@ type WorkflowRunExpirerOpts struct {
 	ExpirationWindow time.Duration
 	// Interval between expiration sweeps. Defaults to 1 minute.
 	CheckInterval time.Duration
-	// Age after which the progress events of the runs are deleted. Defaults to 90 days.
-	EventsRetention time.Duration
 }
 
-func NewWorkflowRunExpirerUseCase(wfrRepo WorkflowRunRepo, po PromObservable, runEvents *WorkflowRunEventUseCase, logger log.Logger) *WorkflowRunExpirerUseCase {
+func NewWorkflowRunExpirerUseCase(wfrRepo WorkflowRunRepo, po PromObservable, logger log.Logger) *WorkflowRunExpirerUseCase {
 	logger = log.With(logger, "component", "biz.WorkflowRunExpirer")
-	return &WorkflowRunExpirerUseCase{wfRunRepo: wfrRepo, PromObservable: po, runEvents: runEvents, logger: log.NewHelper(logger)}
+	return &WorkflowRunExpirerUseCase{wfRunRepo: wfrRepo, PromObservable: po, logger: log.NewHelper(logger)}
 }
 
 func resolveWorkflowRunExpirerOpts(opts *WorkflowRunExpirerOpts) WorkflowRunExpirerOpts {
 	resolved := WorkflowRunExpirerOpts{
 		ExpirationWindow: defaultWorkflowRunExpirationWindow,
 		CheckInterval:    defaultWorkflowRunExpirationCheckInterval,
-		EventsRetention:  defaultWorkflowRunEventsRetention,
 	}
 	if opts == nil {
 		return resolved
@@ -218,9 +211,6 @@ func resolveWorkflowRunExpirerOpts(opts *WorkflowRunExpirerOpts) WorkflowRunExpi
 	}
 	if opts.CheckInterval > 0 {
 		resolved.CheckInterval = opts.CheckInterval
-	}
-	if opts.EventsRetention > 0 {
-		resolved.EventsRetention = opts.EventsRetention
 	}
 
 	return resolved
@@ -242,38 +232,13 @@ func (uc *WorkflowRunExpirerUseCase) Run(ctx context.Context, opts *WorkflowRunE
 				if err := uc.ExpirationSweep(ctx, threshold); err != nil {
 					uc.logger.Error(err)
 				}
-
-				if err := uc.EventsRetentionSweep(ctx, time.Now().Add(-resolvedOpts.EventsRetention)); err != nil {
-					uc.logger.Error(err)
-				}
 			}
 
 			timer.Reset(resolvedOpts.CheckInterval)
 		}
 	}()
 
-	uc.logger.Infof("periodic check enabled. interval=%s, expirationWindow=%s, eventsRetention=%s", resolvedOpts.CheckInterval, resolvedOpts.ExpirationWindow, resolvedOpts.EventsRetention)
-}
-
-// EventsRetentionSweep deletes the progress events created before olderThan. The runs stay.
-func (uc *WorkflowRunExpirerUseCase) EventsRetentionSweep(ctx context.Context, olderThan time.Time) error {
-	ctx, span := otelx.Start(ctx, workflowRunTracer, "WorkflowRunExpirerUseCase.EventsRetentionSweep")
-	defer span.End()
-
-	if uc.runEvents == nil {
-		return nil
-	}
-
-	n, err := uc.runEvents.DeleteOlderThan(ctx, olderThan, workflowRunEventsDeleteBatchSize)
-	if err != nil {
-		return err
-	}
-
-	if n > 0 {
-		uc.logger.Debugf("deleted %d workflow run events older than %s", n, olderThan.Format(time.RFC822))
-	}
-
-	return nil
+	uc.logger.Infof("periodic check enabled. interval=%s, expirationWindow=%s", resolvedOpts.CheckInterval, resolvedOpts.ExpirationWindow)
 }
 
 // ExpirationSweep looks for runs older than the provider time and marks them as expired
