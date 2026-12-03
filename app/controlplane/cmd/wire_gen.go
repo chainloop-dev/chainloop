@@ -313,7 +313,6 @@ func wireApp(contextContext context.Context, bootstrap *conf.Bootstrap, readerWr
 	}
 	newAttestationStateServiceOpt := &service.NewAttestationStateServiceOpt{
 		AttestationStateUseCase: attestationStateUseCase,
-		WorkflowUseCase:         workflowUseCase,
 		WorkflowRunUseCase:      workflowRunUseCase,
 		Opts:                    v5,
 	}
