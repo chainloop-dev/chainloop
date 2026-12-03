@@ -33,6 +33,8 @@ const (
 	FieldMessage = "message"
 	// FieldAttributes holds the string denoting the attributes field in the database.
 	FieldAttributes = "attributes"
+	// FieldProgress holds the string denoting the progress field in the database.
+	FieldProgress = "progress"
 	// EdgeWorkflowRun holds the string denoting the workflow_run edge name in mutations.
 	EdgeWorkflowRun = "workflow_run"
 	// Table holds the table name of the workflowrunevent in the database.
@@ -57,6 +59,7 @@ var Columns = []string{
 	FieldStatus,
 	FieldMessage,
 	FieldAttributes,
+	FieldProgress,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

@@ -90,6 +90,9 @@ func createWorkflowRunEvent(ctx context.Context, client *ent.Client, event *biz.
 	if event.Attributes != nil {
 		q.SetAttributes(event.Attributes)
 	}
+	if event.Progress != nil {
+		q.SetProgress(event.Progress)
+	}
 
 	ev, err := q.Save(ctx)
 	if err != nil {
@@ -129,5 +132,6 @@ func entWorkflowRunEventToBiz(e *ent.WorkflowRunEvent) *biz.WorkflowRunEvent {
 		Status:        e.Status,
 		Message:       e.Message,
 		Attributes:    e.Attributes,
+		Progress:      e.Progress,
 	}
 }

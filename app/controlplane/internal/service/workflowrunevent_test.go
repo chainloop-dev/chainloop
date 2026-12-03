@@ -54,3 +54,37 @@ func TestWorkflowRunEventMaterialStepRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// The progress of an event goes to the control plane and back (spec issue-3825 R-015)
+func TestWorkflowRunEventProgressRoundTrip(t *testing.T) {
+	testCases := []struct {
+		name     string
+		progress *pb.WorkflowRunEvent_Progress
+	}{
+		{name: "progress", progress: &pb.WorkflowRunEvent_Progress{Current: 240, Total: 500}},
+		{name: "progress at zero", progress: &pb.WorkflowRunEvent_Progress{Current: 0, Total: 500}},
+		{name: "no progress"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev, err := pbWorkflowRunEventToBiz(&pb.WorkflowRunEvent{
+				Type:     pb.WorkflowRunEvent_TYPE_CUSTOM,
+				Key:      "classify-commits",
+				Status:   pb.WorkflowRunEvent_STATUS_STARTED,
+				Progress: tc.progress,
+			})
+			require.NoError(t, err)
+
+			out := bizWorkflowRunEventToPb(ev)
+			assert.Nil(t, out.GetAttributes())
+			if tc.progress == nil {
+				assert.Nil(t, out.GetProgress())
+				return
+			}
+			require.NotNil(t, out.GetProgress())
+			assert.Equal(t, tc.progress.GetCurrent(), out.GetProgress().GetCurrent())
+			assert.Equal(t, tc.progress.GetTotal(), out.GetProgress().GetTotal())
+		})
+	}
+}

@@ -238,6 +238,9 @@ message WorkflowRunEvent {
     defined_only: true
   }];
   string message = 7 [(buf.validate.field).string.max_bytes = 1024];
+  // Progress of the step, for example 240 of 500 commits. A step reports its progress with
+  // repeated started events. Optional. Today only custom events accept it.
+  Progress progress = 8;
 
   oneof attributes {
     AttestationAttributes attestation = 10;
@@ -259,7 +262,7 @@ message WorkflowRunEvent {
     reserved 3;
     reserved "TYPE_PUSH";
     // A step that the pipeline records with chainloop attestation event. It has no attributes,
-    // and its key has the format of an annotation name, up to 64 characters.
+    // and it can have a progress. Its key has the format of an annotation name, up to 64 characters.
     TYPE_CUSTOM = 4;
   }
 
@@ -310,6 +313,17 @@ message WorkflowRunEvent {
       max_len: 64
       pattern: "^[\\w-]*$"
     }];
+  }
+
+  message Progress {
+    int64 current = 1 [(buf.validate.field).int64.gte = 0];
+    int64 total = 2 [(buf.validate.field).int64.gt = 0];
+
+    option (buf.validate.message).cel = {
+      id: "progress_current_lte_total"
+      expression: "this.current <= this.total"
+      message: "current must not be greater than total"
+    };
   }
 
   message PolicyCounts {

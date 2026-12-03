@@ -63,7 +63,8 @@ type WorkflowRunEventType string
 const (
 	WorkflowRunEventTypeAttestation WorkflowRunEventType = "attestation"
 	WorkflowRunEventTypeMaterial    WorkflowRunEventType = "material"
-	// WorkflowRunEventTypeCustom is a step that the pipeline records. It has no attributes.
+	// WorkflowRunEventTypeCustom is a step that the pipeline records. It has no attributes, and
+	// it can have a progress.
 	WorkflowRunEventTypeCustom WorkflowRunEventType = "custom"
 )
 
@@ -111,6 +112,8 @@ type WorkflowRunEvent struct {
 	Status     WorkflowRunEventStatus
 	Message    string
 	Attributes *WorkflowRunEventAttributes
+	// Progress of the step. Optional. Today only custom events accept it.
+	Progress *WorkflowRunEventProgress
 }
 
 // WorkflowRunEventAttributes holds the typed attributes of an event. Only the field
@@ -118,6 +121,14 @@ type WorkflowRunEvent struct {
 type WorkflowRunEventAttributes struct {
 	Attestation *WorkflowRunEventAttestationAttributes `json:"attestation,omitempty"`
 	Material    *WorkflowRunEventMaterialAttributes    `json:"material,omitempty"`
+}
+
+// WorkflowRunEventProgress is the progress of a step, for example 240 of 500 commits. A step
+// reports its progress with repeated started events. Current is at least 0 and at most Total,
+// and Total is more than 0.
+type WorkflowRunEventProgress struct {
+	Current int64 `json:"current"`
+	Total   int64 `json:"total"`
 }
 
 type WorkflowRunEventAttestationAttributes struct {
@@ -242,6 +253,15 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 	if m := ev.Attributes; m != nil && m.Material != nil && m.Material.Step != "" {
 		if err := validateWorkflowRunEventCustomKey("material step", m.Material.Step); err != nil {
 			return err
+		}
+	}
+
+	if p := ev.Progress; p != nil {
+		if ev.Type != WorkflowRunEventTypeCustom {
+			return NewErrValidationStr("only custom events can have a progress")
+		}
+		if p.Current < 0 || p.Total <= 0 || p.Current > p.Total {
+			return NewErrValidationStr(fmt.Sprintf("invalid progress %d/%d: current must be from 0 to total, and total more than 0", p.Current, p.Total))
 		}
 	}
 

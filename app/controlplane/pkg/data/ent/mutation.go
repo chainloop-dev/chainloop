@@ -22516,6 +22516,7 @@ type WorkflowRunEventMutation struct {
 	status              *biz.WorkflowRunEventStatus
 	message             *string
 	attributes          **biz.WorkflowRunEventAttributes
+	progress            **biz.WorkflowRunEventProgress
 	clearedFields       map[string]struct{}
 	workflow_run        *uuid.UUID
 	clearedworkflow_run bool
@@ -22942,6 +22943,55 @@ func (m *WorkflowRunEventMutation) ResetAttributes() {
 	delete(m.clearedFields, workflowrunevent.FieldAttributes)
 }
 
+// SetProgress sets the "progress" field.
+func (m *WorkflowRunEventMutation) SetProgress(brep *biz.WorkflowRunEventProgress) {
+	m.progress = &brep
+}
+
+// Progress returns the value of the "progress" field in the mutation.
+func (m *WorkflowRunEventMutation) Progress() (r *biz.WorkflowRunEventProgress, exists bool) {
+	v := m.progress
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProgress returns the old "progress" field's value of the WorkflowRunEvent entity.
+// If the WorkflowRunEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunEventMutation) OldProgress(ctx context.Context) (v *biz.WorkflowRunEventProgress, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProgress is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProgress requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProgress: %w", err)
+	}
+	return oldValue.Progress, nil
+}
+
+// ClearProgress clears the value of the "progress" field.
+func (m *WorkflowRunEventMutation) ClearProgress() {
+	m.progress = nil
+	m.clearedFields[workflowrunevent.FieldProgress] = struct{}{}
+}
+
+// ProgressCleared returns if the "progress" field was cleared in this mutation.
+func (m *WorkflowRunEventMutation) ProgressCleared() bool {
+	_, ok := m.clearedFields[workflowrunevent.FieldProgress]
+	return ok
+}
+
+// ResetProgress resets all changes to the "progress" field.
+func (m *WorkflowRunEventMutation) ResetProgress() {
+	m.progress = nil
+	delete(m.clearedFields, workflowrunevent.FieldProgress)
+}
+
 // ClearWorkflowRun clears the "workflow_run" edge to the WorkflowRun entity.
 func (m *WorkflowRunEventMutation) ClearWorkflowRun() {
 	m.clearedworkflow_run = true
@@ -23003,7 +23053,7 @@ func (m *WorkflowRunEventMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkflowRunEventMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.workflow_run != nil {
 		fields = append(fields, workflowrunevent.FieldWorkflowRunID)
 	}
@@ -23027,6 +23077,9 @@ func (m *WorkflowRunEventMutation) Fields() []string {
 	}
 	if m.attributes != nil {
 		fields = append(fields, workflowrunevent.FieldAttributes)
+	}
+	if m.progress != nil {
+		fields = append(fields, workflowrunevent.FieldProgress)
 	}
 	return fields
 }
@@ -23052,6 +23105,8 @@ func (m *WorkflowRunEventMutation) Field(name string) (ent.Value, bool) {
 		return m.Message()
 	case workflowrunevent.FieldAttributes:
 		return m.Attributes()
+	case workflowrunevent.FieldProgress:
+		return m.Progress()
 	}
 	return nil, false
 }
@@ -23077,6 +23132,8 @@ func (m *WorkflowRunEventMutation) OldField(ctx context.Context, name string) (e
 		return m.OldMessage(ctx)
 	case workflowrunevent.FieldAttributes:
 		return m.OldAttributes(ctx)
+	case workflowrunevent.FieldProgress:
+		return m.OldProgress(ctx)
 	}
 	return nil, fmt.Errorf("unknown WorkflowRunEvent field %s", name)
 }
@@ -23142,6 +23199,13 @@ func (m *WorkflowRunEventMutation) SetField(name string, value ent.Value) error 
 		}
 		m.SetAttributes(v)
 		return nil
+	case workflowrunevent.FieldProgress:
+		v, ok := value.(*biz.WorkflowRunEventProgress)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProgress(v)
+		return nil
 	}
 	return fmt.Errorf("unknown WorkflowRunEvent field %s", name)
 }
@@ -23178,6 +23242,9 @@ func (m *WorkflowRunEventMutation) ClearedFields() []string {
 	if m.FieldCleared(workflowrunevent.FieldAttributes) {
 		fields = append(fields, workflowrunevent.FieldAttributes)
 	}
+	if m.FieldCleared(workflowrunevent.FieldProgress) {
+		fields = append(fields, workflowrunevent.FieldProgress)
+	}
 	return fields
 }
 
@@ -23197,6 +23264,9 @@ func (m *WorkflowRunEventMutation) ClearField(name string) error {
 		return nil
 	case workflowrunevent.FieldAttributes:
 		m.ClearAttributes()
+		return nil
+	case workflowrunevent.FieldProgress:
+		m.ClearProgress()
 		return nil
 	}
 	return fmt.Errorf("unknown WorkflowRunEvent nullable field %s", name)
@@ -23229,6 +23299,9 @@ func (m *WorkflowRunEventMutation) ResetField(name string) error {
 		return nil
 	case workflowrunevent.FieldAttributes:
 		m.ResetAttributes()
+		return nil
+	case workflowrunevent.FieldProgress:
+		m.ResetProgress()
 		return nil
 	}
 	return fmt.Errorf("unknown WorkflowRunEvent field %s", name)

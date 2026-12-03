@@ -377,6 +377,16 @@ func AttributesNotNil() predicate.WorkflowRunEvent {
 	return predicate.WorkflowRunEvent(sql.FieldNotNull(FieldAttributes))
 }
 
+// ProgressIsNil applies the IsNil predicate on the "progress" field.
+func ProgressIsNil() predicate.WorkflowRunEvent {
+	return predicate.WorkflowRunEvent(sql.FieldIsNull(FieldProgress))
+}
+
+// ProgressNotNil applies the NotNil predicate on the "progress" field.
+func ProgressNotNil() predicate.WorkflowRunEvent {
+	return predicate.WorkflowRunEvent(sql.FieldNotNull(FieldProgress))
+}
+
 // HasWorkflowRun applies the HasEdge predicate on the "workflow_run" edge.
 func HasWorkflowRun() predicate.WorkflowRunEvent {
 	return predicate.WorkflowRunEvent(func(s *sql.Selector) {

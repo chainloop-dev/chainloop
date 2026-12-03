@@ -91,3 +91,43 @@ func TestAttestationServiceRecordEventRequestLimits(t *testing.T) {
 		})
 	}
 }
+
+// The progress values of a custom step (spec issue-3825 R-015)
+func TestWorkflowRunEventCustomProgress(t *testing.T) {
+	progress := func(current, total int64) *v1.WorkflowRunEvent_Progress {
+		return &v1.WorkflowRunEvent_Progress{Current: current, Total: total}
+	}
+
+	testCases := []struct {
+		desc     string
+		progress *v1.WorkflowRunEvent_Progress
+		wantErr  bool
+	}{
+		{desc: "no attributes"},
+		{desc: "progress in the middle", progress: progress(240, 500)},
+		{desc: "progress at zero", progress: progress(0, 500)},
+		{desc: "progress at the total", progress: progress(500, 500)},
+		{desc: "negative current", progress: progress(-1, 500), wantErr: true},
+		{desc: "zero total", progress: progress(0, 0), wantErr: true},
+		{desc: "negative total", progress: progress(0, -1), wantErr: true},
+		{desc: "current over total", progress: progress(501, 500), wantErr: true},
+		// the control plane checks that only custom events have a progress
+	}
+
+	validator, err := protovalidate.New()
+	require.NoError(t, err)
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			ev := &v1.WorkflowRunEvent{Type: v1.WorkflowRunEvent_TYPE_CUSTOM, Key: "classify-commits", Status: v1.WorkflowRunEvent_STATUS_STARTED}
+			ev.Progress = tc.progress
+
+			err := validator.Validate(ev)
+			if tc.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}

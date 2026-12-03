@@ -70,6 +70,9 @@ func TestAttestationEventCmd(t *testing.T) {
 		statusFlag    = "--status"
 		started       = "started"
 		sastScan      = "sast-scan"
+		currentFlag   = "--current"
+		totalFlag     = "--total"
+		bothFlags     = "set both --current and --total, or neither"
 	)
 	// remote selects remote state, so no local state is needed
 	remote := func(args ...string) []string { return append(args, "--attestation-id", runID) }
@@ -80,9 +83,11 @@ func TestAttestationEventCmd(t *testing.T) {
 		cpErr    error
 		wantSent bool
 		wantKey  string
-		wantWarn string
-		wantInfo string
-		wantErr  string
+		// wantProgress is the current and total of the sent event, nil for no progress
+		wantProgress []int64
+		wantWarn     string
+		wantInfo     string
+		wantErr      string
 	}{
 		{
 			name: "recorded", args: remote(stepFlag, sastScan, statusFlag, started, "--message", "Semgrep"),
@@ -102,6 +107,22 @@ func TestAttestationEventCmd(t *testing.T) {
 		{name: "missing step", args: remote(statusFlag, started), wantWarn: "--step is required"},
 		{name: "the removed --name flag", args: remote("--name", sastScan, statusFlag, started), wantErr: "unknown flag: --name"},
 		{name: "positional argument", args: remote(sastScan, statusFlag, started), wantWarn: "unexpected arguments"},
+		{
+			name: "progress", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "240", totalFlag, "500"),
+			wantSent: true, wantKey: sastScan, wantProgress: []int64{240, 500}, wantInfo: "event recorded",
+		},
+		{
+			name: "progress at zero", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "0", totalFlag, "500"),
+			wantSent: true, wantKey: sastScan, wantProgress: []int64{0, 500}, wantInfo: "event recorded",
+		},
+		{name: "empty current and total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag+"=", totalFlag+"="), wantWarn: "invalid --current"},
+		{name: "current with no total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "240"), wantWarn: bothFlags},
+		{name: "total with no current", args: remote(stepFlag, sastScan, statusFlag, started, totalFlag, "500"), wantWarn: bothFlags},
+		{name: "current that is not a number", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "many", totalFlag, "500"), wantWarn: "invalid --current"},
+		{name: "total that is not a number", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "1", totalFlag, "1.5"), wantWarn: "invalid --total"},
+		{name: "current over total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "501", totalFlag, "500"), wantWarn: "current must not be greater than total"},
+		{name: "zero total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "0", totalFlag, "0"), wantWarn: "invalid progress"},
+		{name: "negative current", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "-1", totalFlag, "500"), wantWarn: "invalid progress"},
 	}
 
 	for _, tc := range testCases {
@@ -129,6 +150,14 @@ func TestAttestationEventCmd(t *testing.T) {
 				assert.Equal(t, runID, got[0].GetWorkflowRunId())
 				assert.Equal(t, pb.WorkflowRunEvent_TYPE_CUSTOM, got[0].GetEvent().GetType())
 				assert.Equal(t, tc.wantKey, got[0].GetEvent().GetKey())
+				assert.Nil(t, got[0].GetEvent().GetAttributes())
+				if tc.wantProgress == nil {
+					assert.Nil(t, got[0].GetEvent().GetProgress())
+				} else {
+					p := got[0].GetEvent().GetProgress()
+					require.NotNil(t, p)
+					assert.Equal(t, tc.wantProgress, []int64{p.GetCurrent(), p.GetTotal()})
+				}
 			}
 
 			if tc.wantWarn != "" {

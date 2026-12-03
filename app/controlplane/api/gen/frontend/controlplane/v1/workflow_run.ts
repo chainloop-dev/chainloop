@@ -1,6 +1,7 @@
 /* eslint-disable */
 import { grpc } from "@improbable-eng/grpc-web";
 import { BrowserHeaders } from "browser-headers";
+import Long from "long";
 import _m0 from "protobufjs/minimal";
 import { Timestamp } from "../../google/protobuf/timestamp";
 import {
@@ -247,6 +248,11 @@ export interface WorkflowRunEvent {
   key: string;
   status: WorkflowRunEvent_Status;
   message: string;
+  /**
+   * Progress of the step, for example 240 of 500 commits. A step reports its progress with
+   * repeated started events. Optional. Today only custom events accept it.
+   */
+  progress?: WorkflowRunEvent_Progress;
   attestation?: WorkflowRunEvent_AttestationAttributes | undefined;
   material?: WorkflowRunEvent_MaterialAttributes | undefined;
 }
@@ -296,7 +302,7 @@ export enum WorkflowRunEvent_Type {
   TYPE_MATERIAL = 2,
   /**
    * TYPE_CUSTOM - A step that the pipeline records with chainloop attestation event. It has no attributes,
-   * and its key has the format of an annotation name, up to 64 characters.
+   * and it can have a progress. Its key has the format of an annotation name, up to 64 characters.
    */
   TYPE_CUSTOM = 4,
   UNRECOGNIZED = -1,
@@ -435,6 +441,11 @@ export interface WorkflowRunEvent_MaterialAttributes {
    * It has the format of a custom key: letters, digits, _ and -, up to 64 characters.
    */
   step: string;
+}
+
+export interface WorkflowRunEvent_Progress {
+  current: number;
+  total: number;
 }
 
 export interface WorkflowRunEvent_PolicyCounts {
@@ -2459,6 +2470,7 @@ function createBaseWorkflowRunEvent(): WorkflowRunEvent {
     key: "",
     status: 0,
     message: "",
+    progress: undefined,
     attestation: undefined,
     material: undefined,
   };
@@ -2486,6 +2498,9 @@ export const WorkflowRunEvent = {
     }
     if (message.message !== "") {
       writer.uint32(58).string(message.message);
+    }
+    if (message.progress !== undefined) {
+      WorkflowRunEvent_Progress.encode(message.progress, writer.uint32(66).fork()).ldelim();
     }
     if (message.attestation !== undefined) {
       WorkflowRunEvent_AttestationAttributes.encode(message.attestation, writer.uint32(82).fork()).ldelim();
@@ -2552,6 +2567,13 @@ export const WorkflowRunEvent = {
 
           message.message = reader.string();
           continue;
+        case 8:
+          if (tag !== 66) {
+            break;
+          }
+
+          message.progress = WorkflowRunEvent_Progress.decode(reader, reader.uint32());
+          continue;
         case 10:
           if (tag !== 82) {
             break;
@@ -2584,6 +2606,7 @@ export const WorkflowRunEvent = {
       key: isSet(object.key) ? String(object.key) : "",
       status: isSet(object.status) ? workflowRunEvent_StatusFromJSON(object.status) : 0,
       message: isSet(object.message) ? String(object.message) : "",
+      progress: isSet(object.progress) ? WorkflowRunEvent_Progress.fromJSON(object.progress) : undefined,
       attestation: isSet(object.attestation)
         ? WorkflowRunEvent_AttestationAttributes.fromJSON(object.attestation)
         : undefined,
@@ -2600,6 +2623,8 @@ export const WorkflowRunEvent = {
     message.key !== undefined && (obj.key = message.key);
     message.status !== undefined && (obj.status = workflowRunEvent_StatusToJSON(message.status));
     message.message !== undefined && (obj.message = message.message);
+    message.progress !== undefined &&
+      (obj.progress = message.progress ? WorkflowRunEvent_Progress.toJSON(message.progress) : undefined);
     message.attestation !== undefined && (obj.attestation = message.attestation
       ? WorkflowRunEvent_AttestationAttributes.toJSON(message.attestation)
       : undefined);
@@ -2621,6 +2646,9 @@ export const WorkflowRunEvent = {
     message.key = object.key ?? "";
     message.status = object.status ?? 0;
     message.message = object.message ?? "";
+    message.progress = (object.progress !== undefined && object.progress !== null)
+      ? WorkflowRunEvent_Progress.fromPartial(object.progress)
+      : undefined;
     message.attestation = (object.attestation !== undefined && object.attestation !== null)
       ? WorkflowRunEvent_AttestationAttributes.fromPartial(object.attestation)
       : undefined;
@@ -3067,6 +3095,77 @@ export const WorkflowRunEvent_MaterialAttributes = {
       ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
       : undefined;
     message.step = object.step ?? "";
+    return message;
+  },
+};
+
+function createBaseWorkflowRunEvent_Progress(): WorkflowRunEvent_Progress {
+  return { current: 0, total: 0 };
+}
+
+export const WorkflowRunEvent_Progress = {
+  encode(message: WorkflowRunEvent_Progress, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
+    if (message.current !== 0) {
+      writer.uint32(8).int64(message.current);
+    }
+    if (message.total !== 0) {
+      writer.uint32(16).int64(message.total);
+    }
+    return writer;
+  },
+
+  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunEvent_Progress {
+    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
+    let end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseWorkflowRunEvent_Progress();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1:
+          if (tag !== 8) {
+            break;
+          }
+
+          message.current = longToNumber(reader.int64() as Long);
+          continue;
+        case 2:
+          if (tag !== 16) {
+            break;
+          }
+
+          message.total = longToNumber(reader.int64() as Long);
+          continue;
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skipType(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): WorkflowRunEvent_Progress {
+    return {
+      current: isSet(object.current) ? Number(object.current) : 0,
+      total: isSet(object.total) ? Number(object.total) : 0,
+    };
+  },
+
+  toJSON(message: WorkflowRunEvent_Progress): unknown {
+    const obj: any = {};
+    message.current !== undefined && (obj.current = Math.round(message.current));
+    message.total !== undefined && (obj.total = Math.round(message.total));
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<WorkflowRunEvent_Progress>, I>>(base?: I): WorkflowRunEvent_Progress {
+    return WorkflowRunEvent_Progress.fromPartial(base ?? {});
+  },
+
+  fromPartial<I extends Exact<DeepPartial<WorkflowRunEvent_Progress>, I>>(object: I): WorkflowRunEvent_Progress {
+    const message = createBaseWorkflowRunEvent_Progress();
+    message.current = object.current ?? 0;
+    message.total = object.total ?? 0;
     return message;
   },
 };
@@ -5047,6 +5146,18 @@ function fromJsonTimestamp(o: any): Date {
   } else {
     return fromTimestamp(Timestamp.fromJSON(o));
   }
+}
+
+function longToNumber(long: Long): number {
+  if (long.gt(Number.MAX_SAFE_INTEGER)) {
+    throw new tsProtoGlobalThis.Error("Value is larger than Number.MAX_SAFE_INTEGER");
+  }
+  return long.toNumber();
+}
+
+if (_m0.util.Long !== Long) {
+  _m0.util.Long = Long as any;
+  _m0.configure();
 }
 
 function isSet(value: any): boolean {

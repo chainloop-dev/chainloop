@@ -75,10 +75,24 @@ func NewAttestationEvent(cfg *AttestationEventOpts) *AttestationEvent {
 	return &AttestationEvent{ActionsOpts: cfg.ActionsOpts, localStatePath: cfg.LocalStatePath}
 }
 
-// Run records the event. It returns false, with no error, when the attestation is a dry run,
-// which has no run in the control plane. The event is informational only: the caller must
-// not fail the pipeline on its error.
-func (action *AttestationEvent) Run(ctx context.Context, attestationID, key string, st pb.WorkflowRunEvent_Status, message string) (bool, error) {
+// Run records the event, with the progress of the step when it is not nil. It returns false,
+// with no error, when the attestation is a dry run, which has no run in the control plane.
+// The event is informational only: the caller must not fail the pipeline on its error.
+func (action *AttestationEvent) Run(ctx context.Context, attestationID, key string, st pb.WorkflowRunEvent_Status, message string, progress *pb.WorkflowRunEvent_Progress) (bool, error) {
+	event := &pb.WorkflowRunEvent{
+		Type:    pb.WorkflowRunEvent_TYPE_CUSTOM,
+		Key:     key,
+		Status:  st,
+		Message: message,
+	}
+	if progress != nil {
+		// check the values before anything else, with the rules of the control plane
+		if err := validateRunEventProgress(progress); err != nil {
+			return false, err
+		}
+		event.Progress = progress
+	}
+
 	// the caller reports the error, so the recorder does not log it again
 	var recorder *runEventRecorder
 	if attestationID != "" {
@@ -96,12 +110,7 @@ func (action *AttestationEvent) Run(ctx context.Context, attestationID, key stri
 		recorder = newRunEventRecorderFromState(action.CPConnection, state, zerolog.Nop())
 	}
 
-	if err := recorder.Record(ctx, &pb.WorkflowRunEvent{
-		Type:    pb.WorkflowRunEvent_TYPE_CUSTOM,
-		Key:     key,
-		Status:  st,
-		Message: message,
-	}); err != nil {
+	if err := recorder.Record(ctx, event); err != nil {
 		return false, err
 	}
 

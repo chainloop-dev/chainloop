@@ -725,6 +725,10 @@ func pbWorkflowRunEventToBiz(in *pb.WorkflowRunEvent) (*biz.WorkflowRunEvent, er
 		}}
 	}
 
+	if p := in.GetProgress(); p != nil {
+		out.Progress = &biz.WorkflowRunEventProgress{Current: p.GetCurrent(), Total: p.GetTotal()}
+	}
+
 	return out, nil
 }
 
@@ -797,6 +801,10 @@ func bizWorkflowRunEventToPb(in *biz.WorkflowRunEvent) *pb.WorkflowRunEvent {
 			Policies:         bizPolicyCountsToPb(m.Policies),
 			Step:             m.Step,
 		}}
+	}
+
+	if p := in.Progress; p != nil {
+		out.Progress = &pb.WorkflowRunEvent_Progress{Current: p.Current, Total: p.Total}
 	}
 
 	return out

@@ -536,6 +536,14 @@ type RunEvent struct {
 	Message     string               `json:"message,omitempty"`
 	Attestation *RunEventAttestation `json:"attestation,omitempty"`
 	Material    *RunEventMaterial    `json:"material,omitempty"`
+	// Progress of the step, from repeated started events
+	Progress *RunEventProgress `json:"progress,omitempty"`
+}
+
+// RunEventProgress is the progress of a step, for example 240 of 500 commits
+type RunEventProgress struct {
+	Current int64 `json:"current"`
+	Total   int64 `json:"total"`
 }
 
 type RunEventAttestation struct {
@@ -638,6 +646,10 @@ func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
 			InContract: m.GetInContract(), AddedByCollector: m.GetAddedByCollector(), Policies: pbRunEventPolicyCountToAction(m.GetPolicies()),
 			Step: m.GetStep(),
 		}
+	}
+
+	if p := in.GetProgress(); p != nil {
+		out.Progress = &RunEventProgress{Current: p.GetCurrent(), Total: p.GetTotal()}
 	}
 
 	return out

@@ -33,6 +33,10 @@
       "maxLength": 1024,
       "type": "string"
     },
+    "progress": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.Progress.schema.json",
+      "description": "Progress of the step, for example 240 of 500 commits. A step reports its progress with\n repeated started events. Optional. Today only custom events accept it."
+    },
     "source": {
       "anyOf": [
         {

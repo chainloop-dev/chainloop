@@ -70,6 +70,15 @@ func validateRunEventStepKey(step string) error {
 	return protovalidate.Validate(&pb.WorkflowRunEvent_MaterialAttributes{Step: step})
 }
 
+// validateRunEventProgress checks the progress of a custom event with the rules of the control plane
+func validateRunEventProgress(p *pb.WorkflowRunEvent_Progress) error {
+	if err := protovalidate.Validate(p); err != nil {
+		return fmt.Errorf("invalid progress: %w", err)
+	}
+
+	return nil
+}
+
 // runEventRecorder sends progress events of an attestation to the control plane.
 // Events are informational only: callers must never stop the attestation on its error.
 // It turns itself off for the rest of the command when the control plane does not know the call.
