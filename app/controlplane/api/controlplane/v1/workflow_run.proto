@@ -138,6 +138,9 @@ message AttestationServiceInitRequest {
   // false: skip latest promotion.
   // Mutually exclusive with use_latest_version.
   optional bool mark_as_latest = 9;
+  // Optional identity token that the Chainloop platform gives to a Chainloop sandbox.
+  // The control plane verifies it only for the CHAINLOOP_SANDBOX runner.
+  string sandbox_identity = 10;
 }
 
 message AttestationServiceInitResponse {
@@ -162,6 +165,15 @@ message AttestationServiceInitResponse {
     // Names of the environment variables whose values the CLI replaces with "[REDACTED]".
     // The control plane resolves them from the org setting and enforces the same list at push.
     repeated string redacted_env_vars = 10;
+    // The result of the verification of the sandbox identity, when the request has one
+    SandboxIdentityResult sandbox_identity = 11;
+  }
+
+  message SandboxIdentityResult {
+    // Whether the control plane verified the identity and recorded it on the workflow run
+    bool verified = 1;
+    // Why the identity did not verify
+    string reason = 2;
   }
 
   message SigningOptions {
