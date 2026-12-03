@@ -139,8 +139,12 @@ func TestValidateAttestationContractEnforcesSandboxIdentity(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := repoM.NewWorkflowRunRepo(t)
-			uc, err := biz.NewWorkflowRunUseCase(&biz.WorkflowRunUseCaseOpts{WfrRepo: repo, SigningUC: signing})
+			orgRepo := repoM.NewOrganizationRepo(t)
+			uc, err := biz.NewWorkflowRunUseCase(&biz.WorkflowRunUseCaseOpts{WfrRepo: repo, OrgRepo: orgRepo, SigningUC: signing})
 			require.NoError(t, err)
+
+			// an attestation that passes the sandbox check loads the run organization
+			orgRepo.On("FindByID", mock.Anything, orgID).Return(&biz.Organization{ID: orgID.String()}, nil).Maybe()
 
 			runID := uuid.New()
 			run := &biz.WorkflowRun{ID: runID, Workflow: &biz.Workflow{OrgID: orgID}, RunnerType: schemaapi.CraftingSchema_Runner_CHAINLOOP_SANDBOX.String(), SandboxIdentity: tc.identity}
