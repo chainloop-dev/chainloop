@@ -1,0 +1,13 @@
+{
+  "$id": "controlplane.v1.WorkflowRunEvent.CustomAttributes.jsonschema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "progress": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.Progress.jsonschema.json",
+      "description": "progress of the step, for example 240 of 500 commits. A step reports its progress\n with repeated started events."
+    }
+  },
+  "title": "Custom Attributes",
+  "type": "object"
+}

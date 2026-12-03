@@ -17,6 +17,9 @@
       "$ref": "google.protobuf.Timestamp.jsonschema.json",
       "description": "Time the control plane received the event"
     },
+    "custom": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.CustomAttributes.jsonschema.json"
+    },
     "id": {
       "type": "string"
     },

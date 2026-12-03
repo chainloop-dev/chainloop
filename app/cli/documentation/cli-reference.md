@@ -319,6 +319,7 @@ The step shows in "chainloop workflow run describe" while the attestation is in 
 Events are progress information only. They are not part of the signed attestation.
 The step uses letters, digits, "_" and "-", up to 64 characters. Events with the same step are one step of the timeline.
 To show a material in the step that adds it, use the same step in "chainloop attestation add --step".
+A long step can report its progress with --current and --total, for example 240 of 500 commits, in repeated started events.
 If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.
 
 ```
@@ -333,6 +334,10 @@ chainloop attestation event --step sast-scan --status started --message "Semgrep
 chainloop attestation add --name sast-report --value report.sarif --step sast-scan
 chainloop attestation event --step sast-scan --status succeeded
 
+Report the progress of a long step with repeated started events
+chainloop attestation event --step classify-commits --status started --current 0 --total 500
+chainloop attestation event --step classify-commits --status started --current 240 --total 500
+
 Record a step that did not run
 chainloop attestation event --step dast-scan --status skipped --message "no web target"
 ```
@@ -341,10 +346,12 @@ Options
 
 ```
 --attestation-id string   Unique identifier of the in-progress attestation
+--current string          progress of the step: the work done so far, from 0 to --total. Requires --total
 -h, --help[=true|false]       help for event
 --message string          message of the event, up to 1 KB
 --status string           status of the step (required), valid options are started, succeeded, failed, canceled, skipped
 --step string             key of the step (required), with letters, digits, _ and -, up to 64 characters
+--total string            progress of the step: the total work, more than 0. Requires --current
 ```
 
 Options inherited from parent commands

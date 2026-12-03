@@ -54,3 +54,42 @@ func TestWorkflowRunEventMaterialStepRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// The progress of a custom event goes to the control plane and back (spec issue-3825 R-015)
+func TestWorkflowRunEventCustomProgressRoundTrip(t *testing.T) {
+	testCases := []struct {
+		name  string
+		attrs *pb.WorkflowRunEvent_CustomAttributes
+	}{
+		{name: "custom event with progress", attrs: &pb.WorkflowRunEvent_CustomAttributes{Progress: &pb.WorkflowRunEvent_Progress{Current: 240, Total: 500}}},
+		{name: "custom event with progress at zero", attrs: &pb.WorkflowRunEvent_CustomAttributes{Progress: &pb.WorkflowRunEvent_Progress{Current: 0, Total: 500}}},
+		{name: "custom attributes with no progress", attrs: &pb.WorkflowRunEvent_CustomAttributes{}},
+		{name: "custom event with no attributes"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := &pb.WorkflowRunEvent{
+				Type:   pb.WorkflowRunEvent_TYPE_CUSTOM,
+				Key:    "classify-commits",
+				Status: pb.WorkflowRunEvent_STATUS_STARTED,
+			}
+			if tc.attrs != nil {
+				in.Attributes = &pb.WorkflowRunEvent_Custom{Custom: tc.attrs}
+			}
+
+			ev, err := pbWorkflowRunEventToBiz(in)
+			require.NoError(t, err)
+
+			out := bizWorkflowRunEventToPb(ev)
+			if tc.attrs == nil {
+				assert.Nil(t, out.GetAttributes())
+				return
+			}
+			require.NotNil(t, out.GetCustom())
+			assert.Equal(t, tc.attrs.GetProgress().GetCurrent(), out.GetCustom().GetProgress().GetCurrent())
+			assert.Equal(t, tc.attrs.GetProgress().GetTotal(), out.GetCustom().GetProgress().GetTotal())
+			assert.Equal(t, tc.attrs.GetProgress() == nil, out.GetCustom().GetProgress() == nil)
+		})
+	}
+}

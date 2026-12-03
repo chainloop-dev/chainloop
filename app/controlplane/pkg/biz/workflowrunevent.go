@@ -63,7 +63,8 @@ type WorkflowRunEventType string
 const (
 	WorkflowRunEventTypeAttestation WorkflowRunEventType = "attestation"
 	WorkflowRunEventTypeMaterial    WorkflowRunEventType = "material"
-	// WorkflowRunEventTypeCustom is a step that the pipeline records. It has no attributes.
+	// WorkflowRunEventTypeCustom is a step that the pipeline records. Its only attributes are
+	// WorkflowRunEventCustomAttributes.
 	WorkflowRunEventTypeCustom WorkflowRunEventType = "custom"
 )
 
@@ -118,6 +119,20 @@ type WorkflowRunEvent struct {
 type WorkflowRunEventAttributes struct {
 	Attestation *WorkflowRunEventAttestationAttributes `json:"attestation,omitempty"`
 	Material    *WorkflowRunEventMaterialAttributes    `json:"material,omitempty"`
+	Custom      *WorkflowRunEventCustomAttributes      `json:"custom,omitempty"`
+}
+
+// WorkflowRunEventCustomAttributes holds the attributes of a custom step
+type WorkflowRunEventCustomAttributes struct {
+	// Progress of the step. A step reports its progress with repeated started events.
+	Progress *WorkflowRunEventProgress `json:"progress,omitempty"`
+}
+
+// WorkflowRunEventProgress is the progress of a step, for example 240 of 500 commits.
+// Current is at least 0 and at most Total, and Total is more than 0.
+type WorkflowRunEventProgress struct {
+	Current int64 `json:"current"`
+	Total   int64 `json:"total"`
 }
 
 type WorkflowRunEventAttestationAttributes struct {
@@ -232,6 +247,9 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 		if attrs.Material != nil {
 			set = append(set, WorkflowRunEventTypeMaterial)
 		}
+		if attrs.Custom != nil {
+			set = append(set, WorkflowRunEventTypeCustom)
+		}
 	}
 
 	if len(set) > 1 || (len(set) == 1 && set[0] != ev.Type) {
@@ -242,6 +260,12 @@ func validateWorkflowRunEvent(ev *WorkflowRunEvent) error {
 	if m := ev.Attributes; m != nil && m.Material != nil && m.Material.Step != "" {
 		if err := validateWorkflowRunEventCustomKey("material step", m.Material.Step); err != nil {
 			return err
+		}
+	}
+
+	if c := ev.Attributes; c != nil && c.Custom != nil && c.Custom.Progress != nil {
+		if p := c.Custom.Progress; p.Current < 0 || p.Total <= 0 || p.Current > p.Total {
+			return NewErrValidationStr(fmt.Sprintf("invalid progress %d/%d: current must be from 0 to total, and total more than 0", p.Current, p.Total))
 		}
 	}
 

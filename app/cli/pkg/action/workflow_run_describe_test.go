@@ -253,3 +253,31 @@ func TestWorkflowRunDescribeEvents(t *testing.T) {
 		})
 	}
 }
+
+// The progress of a custom step reaches the describe output (spec issue-3825 R-015)
+func TestPBRunEventToActionCustomProgress(t *testing.T) {
+	testCases := []struct {
+		name  string
+		attrs *pb.WorkflowRunEvent_CustomAttributes
+		want  *RunEventProgress
+	}{
+		{name: "no attributes"},
+		{name: "custom attributes with no progress", attrs: &pb.WorkflowRunEvent_CustomAttributes{}},
+		{
+			name:  "progress",
+			attrs: &pb.WorkflowRunEvent_CustomAttributes{Progress: &pb.WorkflowRunEvent_Progress{Current: 240, Total: 500}},
+			want:  &RunEventProgress{Current: 240, Total: 500},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := &pb.WorkflowRunEvent{Type: pb.WorkflowRunEvent_TYPE_CUSTOM, Key: "classify-commits", Status: pb.WorkflowRunEvent_STATUS_STARTED}
+			if tc.attrs != nil {
+				in.Attributes = &pb.WorkflowRunEvent_Custom{Custom: tc.attrs}
+			}
+
+			assert.Equal(t, tc.want, pbRunEventToAction(in).Progress)
+		})
+	}
+}

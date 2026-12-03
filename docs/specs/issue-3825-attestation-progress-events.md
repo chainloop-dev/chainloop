@@ -48,7 +48,7 @@ While an attestation is in progress, the control plane knows only that its workf
 - Non-goal: an audit-grade record of a run. Run events are unsigned, ~~deletable after the retention period,~~ kept for the life of the run (R-014), and readable by run viewers. The signed attestation and the existing audit log stay the audit record.
 - Non-goal: send run events to the audit log, the event bus, or a SIEM. The volume is high, and the ticket does not ask for it.
 - Non-goal: identify the caller on each event. The attestation already records who authenticated, and all events of a run come from the same attestation.
-- Non-goal: custom attributes on custom events. A custom event has a key, a status, and a message only.
+- ~~Non-goal: custom attributes on custom events. A custom event has a key, a status, and a message only.~~ Superseded by D-015: a custom event can also have progress values (R-015).
 - Non-goal: streaming or push updates. The control plane rejects streaming calls, so clients poll.
 - In scope: the custom event command (R-009). It can ship after the automatic events, but it uses the same event model. One spec decides that model once, so that the custom events fit it.
 
@@ -128,6 +128,10 @@ Supersedes R-012. `chainloop attestation event --name <key> --status <status> --
 ### R-014: Run events are kept for the life of the run
 Supersedes R-007. The control plane MUST keep the events of a run for as long as it keeps the run. It deletes the events only when it deletes the run. No periodic job deletes events, and the control plane configuration has no retention setting (D-014). A configuration that still sets the removed `workflow_run_events_retention` MUST load, so that an upgrade does not break the control plane.
 - Done when: the events of a run that finished more than 90 days ago are still returned by the read call (R-011). A control plane with `workflow_run_events_retention` in its configuration starts.
+
+### R-015: Progress values on custom events
+A custom event MAY have progress values: a current value and a total, for example 240 of 500 commits. `chainloop attestation event --current <n> --total <n>` MUST record them in the custom attributes of the event (D-015). The command needs both flags or neither. The control plane and the CLI MUST reject progress values unless the current value is from 0 to the total, and the total is more than 0. Only custom events accept progress values. A long step reports its progress with repeated `started` events of its key. There is no new status. A wrong value is a wrong call: the command shows a warning, sends nothing, and exits with success (R-013). When the last event of a custom step has progress values, `chainloop workflow run describe` MUST show them on the row of the step as `<current>/<total>`. Below the step, it shows only the last of consecutive progress updates. A progress update is a `started` event with progress values that is not the first event of the step.
+- Done when: `chainloop attestation event --step classify-commits --status started --current 240 --total 500` shows the step row ``step `classify-commits`  running for 1m20s · 240/500`` in `describe`. `--current 501 --total 500`, or `--current 1` with no `--total`, shows a warning, records nothing, and exits with 0.
 
 ## Constraints
 
@@ -288,6 +292,15 @@ Run events have no retention period. They stay with the run, and they go only wh
   - A total quota of events, or a policy that deletes old runs: a new mechanism for a growth that runs and attestations already have. The limit for each run (R-008) bounds a run to 1,000 client events, plus the closing event of the control plane (R-006). The events of all runs grow with the number of runs, and this is accepted.
 - Source: product decision after #3865
 
+### D-015: Progress values are typed custom attributes, and progress updates are `started` events
+Supersedes the Non-goal "custom attributes on custom events". A custom event can have custom attributes, with an optional progress of a current value and a total (R-015). The control plane stores them in the attributes of the event, as the other typed attributes (D-006). A step reports its progress with repeated `started` events, with no new status.
+- Why: some pipeline steps run for minutes to hours, for example a task that classifies thousands of commits. A step with only a start and an end shows no progress between them. Typed values let the CLI and the UI draw a progress bar, and the control plane can check them. A progress update has the status of the step, which is still running, so `started` is correct. A new status would change the meaning of the status, which describes the step (D-004).
+- Alternatives considered:
+  - Progress in the message, for example "240/500": no check, and each client must parse the text.
+  - A new `progress` status: a second status for a running step, and each client must handle it as `started`.
+  - A free key-value map on custom events: no check of the content (D-006).
+- Source: PFM-8434
+
 ## Open Questions
 
 None.
@@ -295,7 +308,7 @@ None.
 ## Milestones
 
 1. **Automatic progress.** Automatic events (R-001, R-002, R-005, R-006), the read call (R-003), `describe` for runs in progress (R-004), retention (R-007), and limits (R-008). R-010 supersedes R-001, R-011 supersedes R-003, and R-014 supersedes R-007.
-2. **Custom events.** `chainloop attestation event` (R-009). R-012 supersedes R-009.
+2. **Custom events.** `chainloop attestation event` (R-009). R-012 supersedes R-009. R-015 adds progress values.
 
 ## Risks
 

@@ -91,3 +91,48 @@ func TestAttestationServiceRecordEventRequestLimits(t *testing.T) {
 		})
 	}
 }
+
+// The progress values of a custom step (spec issue-3825 R-015)
+func TestWorkflowRunEventCustomProgress(t *testing.T) {
+	custom := func(current, total int64) *v1.WorkflowRunEvent_Custom {
+		return &v1.WorkflowRunEvent_Custom{Custom: &v1.WorkflowRunEvent_CustomAttributes{
+			Progress: &v1.WorkflowRunEvent_Progress{Current: current, Total: total},
+		}}
+	}
+
+	testCases := []struct {
+		desc    string
+		attrs   *v1.WorkflowRunEvent_Custom
+		wantErr bool
+	}{
+		{desc: "no attributes"},
+		{desc: "custom attributes with no progress", attrs: &v1.WorkflowRunEvent_Custom{Custom: &v1.WorkflowRunEvent_CustomAttributes{}}},
+		{desc: "progress in the middle", attrs: custom(240, 500)},
+		{desc: "progress at zero", attrs: custom(0, 500)},
+		{desc: "progress at the total", attrs: custom(500, 500)},
+		{desc: "negative current", attrs: custom(-1, 500), wantErr: true},
+		{desc: "zero total", attrs: custom(0, 0), wantErr: true},
+		{desc: "negative total", attrs: custom(0, -1), wantErr: true},
+		{desc: "current over total", attrs: custom(501, 500), wantErr: true},
+		// the control plane checks that the attributes match the type, for all types
+	}
+
+	validator, err := protovalidate.New()
+	require.NoError(t, err)
+
+	for _, tc := range testCases {
+		t.Run(tc.desc, func(t *testing.T) {
+			ev := &v1.WorkflowRunEvent{Type: v1.WorkflowRunEvent_TYPE_CUSTOM, Key: "classify-commits", Status: v1.WorkflowRunEvent_STATUS_STARTED}
+			if tc.attrs != nil {
+				ev.Attributes = tc.attrs
+			}
+
+			err := validator.Validate(ev)
+			if tc.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
+}

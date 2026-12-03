@@ -85,7 +85,7 @@ func TestAttestationEvent(t *testing.T) {
 
 			st, err := ParseRunEventStatus(tc.status)
 			require.NoError(t, err)
-			recorded, err := a.Run(context.Background(), tc.attestationID, key, st, message)
+			recorded, err := a.Run(context.Background(), tc.attestationID, key, st, message, nil)
 			switch {
 			case tc.wantErr != nil:
 				require.ErrorIs(t, err, tc.wantErr)
@@ -114,6 +114,54 @@ func TestAttestationEvent(t *testing.T) {
 	}
 }
 
+// The progress values of a custom step go in its custom attributes. Wrong values are not
+// sent (spec issue-3825 R-015).
+func TestAttestationEventProgress(t *testing.T) {
+	testCases := []struct {
+		name     string
+		progress *pb.WorkflowRunEvent_Progress
+		wantErr  string
+	}{
+		{name: "no progress"},
+		{name: "progress", progress: &pb.WorkflowRunEvent_Progress{Current: 240, Total: 500}},
+		{name: "progress at zero", progress: &pb.WorkflowRunEvent_Progress{Current: 0, Total: 500}},
+		{name: "progress at the total", progress: &pb.WorkflowRunEvent_Progress{Current: 500, Total: 500}},
+		{name: "negative current", progress: &pb.WorkflowRunEvent_Progress{Current: -1, Total: 500}, wantErr: "current"},
+		{name: "zero total", progress: &pb.WorkflowRunEvent_Progress{Current: 0, Total: 0}, wantErr: "total"},
+		{name: "current over total", progress: &pb.WorkflowRunEvent_Progress{Current: 501, Total: 500}, wantErr: "current must not be greater than total"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeEventsControlPlane{}
+			conn := newFakeEventsConn(t, fake)
+			a := NewAttestationEvent(&AttestationEventOpts{ActionsOpts: &ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()}})
+
+			// remote state, so no local state is needed
+			recorded, err := a.Run(context.Background(), testRunID, "classify-commits", pb.WorkflowRunEvent_STATUS_STARTED, "", tc.progress)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assert.False(t, recorded)
+				assert.Empty(t, fake.received())
+				return
+			}
+
+			require.NoError(t, err)
+			assert.True(t, recorded)
+			got := fake.received()
+			require.Len(t, got, 1)
+			if tc.progress == nil {
+				assert.Nil(t, got[0].GetEvent().GetAttributes())
+				return
+			}
+			p := got[0].GetEvent().GetCustom().GetProgress()
+			require.NotNil(t, p)
+			assert.Equal(t, tc.progress.GetCurrent(), p.GetCurrent())
+			assert.Equal(t, tc.progress.GetTotal(), p.GetTotal())
+		})
+	}
+}
+
 // A dry run has no run in the control plane, so nothing is sent
 func TestAttestationEventDryRun(t *testing.T) {
 	fake := &fakeEventsControlPlane{}
@@ -131,7 +179,7 @@ func TestAttestationEventDryRun(t *testing.T) {
 	}))
 
 	a := NewAttestationEvent(&AttestationEventOpts{ActionsOpts: &ActionsOpts{CPConnection: conn, Logger: zerolog.Nop()}, LocalStatePath: statePath})
-	recorded, err := a.Run(context.Background(), "", "sast-scan", pb.WorkflowRunEvent_STATUS_STARTED, "")
+	recorded, err := a.Run(context.Background(), "", "sast-scan", pb.WorkflowRunEvent_STATUS_STARTED, "", nil)
 	require.NoError(t, err)
 	assert.False(t, recorded)
 	assert.Empty(t, fake.received())

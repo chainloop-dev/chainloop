@@ -339,6 +339,11 @@ func timelineCustomStep(key string, evs []*action.RunEvent, materials []timedNod
 		node.details = append(node.details, "took "+timelineDuration(*first.CreatedAt, *last.CreatedAt))
 	}
 
+	if p := timelineProgress(last); p != "" {
+		node.details = append(node.details, p)
+	}
+
+	evs = timelineFoldProgressUpdates(evs)
 	if len(materials) == 0 {
 		timelineFoldEvents(node, evs)
 		return node
@@ -378,9 +383,49 @@ func timelineFoldEvents(node *timelineNode, evs []*action.RunEvent) {
 	}
 }
 
-// timelineEventNode is the line of one event of a step
+// timelineEventNode is the line of one event of a step: its message and its progress, or its
+// status when it has neither
 func timelineEventNode(e *action.RunEvent) *timelineNode {
-	return &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(e.Status), name: timelineMessage(e)}
+	var parts []string
+	if e.Message != "" {
+		parts = append(parts, timelineMessage(e))
+	}
+	if p := timelineProgress(e); p != "" {
+		parts = append(parts, p)
+	}
+	if len(parts) == 0 {
+		parts = append(parts, e.Status)
+	}
+
+	return &timelineNode{at: timelineTime(e.CreatedAt), symbol: timelineSymbol(e.Status), name: strings.Join(parts, " · ")}
+}
+
+// timelineProgress is the progress of an event as "current/total", or empty
+func timelineProgress(e *action.RunEvent) string {
+	if e.Progress == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("%d/%d", e.Progress.Current, e.Progress.Total)
+}
+
+// timelineFoldProgressUpdates keeps the last of each series of progress updates of a step.
+// A progress update is a started event with progress that is not the first event of the step.
+// A long step sends one every few seconds, so a step can have hundreds of them.
+func timelineFoldProgressUpdates(evs []*action.RunEvent) []*action.RunEvent {
+	isUpdate := func(i int) bool {
+		return i > 0 && evs[i].Status == timelineStarted && evs[i].Progress != nil
+	}
+
+	out := make([]*action.RunEvent, 0, len(evs))
+	for i, e := range evs {
+		if isUpdate(i) && i+1 < len(evs) && isUpdate(i+1) {
+			continue
+		}
+		out = append(out, e)
+	}
+
+	return out
 }
 
 func timelineDuration(from, to time.Time) string {

@@ -47,6 +47,10 @@ func TestRenderRunTimeline(t *testing.T) {
 		e.Material.Step = step
 		return e
 	}
+	withProgress := func(e *action.RunEvent, current, total int64) *action.RunEvent {
+		e.Progress = &action.RunEventProgress{Current: current, Total: total}
+		return e
+	}
 
 	testCases := []struct {
 		name     string
@@ -184,6 +188,33 @@ func TestRenderRunTimeline(t *testing.T) {
 				"│  └─ 10:01:14  ✓ succeeded\n" +
 				"├─ 10:01:22  ✓ added evidence `sbom`\n" +
 				"└─ 10:02:02  ✓ pushed and stored\n",
+		},
+		{
+			// spec issue-3825 R-015: the step row shows the progress of its last event, and the
+			// progress updates in a row fold into the last one
+			name: "run in progress, with progress of custom steps",
+			events: []*action.RunEvent{
+				started,
+				withProgress(custom(60*time.Second, "classify-commits", "started", "Classifying 500 commits"), 0, 500),
+				withProgress(custom(70*time.Second, "classify-commits", "started", ""), 120, 500),
+				withProgress(custom(80*time.Second, "classify-commits", "started", ""), 240, 500),
+				withProgress(custom(90*time.Second, "single", "started", ""), 3, 10),
+				withProgress(custom(100*time.Second, "analyze", "started", ""), 0, 10),
+				withProgress(custom(110*time.Second, "analyze", "started", ""), 10, 10),
+				custom(120*time.Second, "analyze", "succeeded", ""),
+			},
+			progress: &action.RunProgress{},
+			want: "Timeline (reported progress) · started 10:00:02 · running for 5m43s · 0 of 0 required provided\n" +
+				"├─ 10:00:02  ✓ initialized              policies: 2 passed\n" +
+				"├─ 10:01:02  ● step `classify-commits`  running for 4m43s · 240/500\n" +
+				"│  ├─ 10:01:02  ● Classifying 500 commits · 0/500\n" +
+				"│  └─ 10:01:22  ● 240/500\n" +
+				"├─ 10:01:32  ● step `single`            running for 4m13s · 3/10\n" +
+				"├─ 10:01:42  ✓ step `analyze`           took 20s\n" +
+				"│  ├─ 10:01:42  ● 0/10\n" +
+				"│  ├─ 10:01:52  ● 10/10\n" +
+				"│  └─ 10:02:02  ✓ succeeded\n" +
+				"└─           ● waiting for push\n",
 		},
 		{
 			name: "stored run, with a custom step that never ended",
