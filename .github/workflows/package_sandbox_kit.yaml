@@ -9,6 +9,10 @@ on:
     paths:
       - devel/sandbox-kit/*/spec.yaml
 
+# CI runs of the chainloop CLI are not product usage: do not send telemetry.
+env:
+  DO_NOT_TRACK: "1"
+
 permissions: read-all
 
 jobs:

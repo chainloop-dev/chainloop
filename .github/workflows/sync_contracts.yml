@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: "0 0 * * *" # daily at midnight
 
+# CI runs of the chainloop CLI are not product usage: do not send telemetry.
+env:
+  DO_NOT_TRACK: "1"
+
 # Declare default permissions as read only.
 permissions: read-all
 
