@@ -536,7 +536,7 @@ type RunEvent struct {
 	Message     string               `json:"message,omitempty"`
 	Attestation *RunEventAttestation `json:"attestation,omitempty"`
 	Material    *RunEventMaterial    `json:"material,omitempty"`
-	// Progress of a custom step, from repeated started events
+	// Progress of the step, from repeated started events
 	Progress *RunEventProgress `json:"progress,omitempty"`
 }
 
@@ -648,7 +648,7 @@ func pbRunEventToAction(in *pb.WorkflowRunEvent) *RunEvent {
 		}
 	}
 
-	if p := in.GetCustom().GetProgress(); p != nil {
+	if p := in.GetProgress(); p != nil {
 		out.Progress = &RunEventProgress{Current: p.GetCurrent(), Total: p.GetTotal()}
 	}
 

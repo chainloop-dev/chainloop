@@ -1006,6 +1006,7 @@ var (
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"started", "succeeded", "failed", "canceled", "skipped"}},
 		{Name: "message", Type: field.TypeString, Nullable: true, Size: 2147483647},
 		{Name: "attributes", Type: field.TypeJSON, Nullable: true},
+		{Name: "progress", Type: field.TypeJSON, Nullable: true},
 		{Name: "workflow_run_id", Type: field.TypeUUID},
 	}
 	// WorkflowRunEventsTable holds the schema information for the "workflow_run_events" table.
@@ -1016,7 +1017,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "workflow_run_events_workflow_runs_events",
-				Columns:    []*schema.Column{WorkflowRunEventsColumns[8]},
+				Columns:    []*schema.Column{WorkflowRunEventsColumns[9]},
 				RefColumns: []*schema.Column{WorkflowRunsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -1025,7 +1026,7 @@ var (
 			{
 				Name:    "workflowrunevent_workflow_run_id_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{WorkflowRunEventsColumns[8], WorkflowRunEventsColumns[1]},
+				Columns: []*schema.Column{WorkflowRunEventsColumns[9], WorkflowRunEventsColumns[1]},
 			},
 		},
 	}

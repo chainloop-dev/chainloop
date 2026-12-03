@@ -41,10 +41,8 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 		return &WorkflowRunEventAttributes{Material: &WorkflowRunEventMaterialAttributes{Name: "sbom", Step: step}}
 	}
 	attestation := &WorkflowRunEventAttributes{Attestation: &WorkflowRunEventAttestationAttributes{ContractName: "build"}}
-	progress := func(current, total int64) *WorkflowRunEventAttributes {
-		return &WorkflowRunEventAttributes{Custom: &WorkflowRunEventCustomAttributes{
-			Progress: &WorkflowRunEventProgress{Current: current, Total: total},
-		}}
+	progress := func(current, total int64) *WorkflowRunEventProgress {
+		return &WorkflowRunEventProgress{Current: current, Total: total}
 	}
 
 	testCases := []struct {
@@ -151,44 +149,40 @@ func TestValidateWorkflowRunEvent(t *testing.T) {
 		},
 		{
 			name:  "custom event with progress",
-			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Attributes: progress(240, 500)},
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Progress: progress(240, 500)},
 		},
 		{
 			name:  "custom event with progress at zero",
-			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Attributes: progress(0, 500)},
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Progress: progress(0, 500)},
 		},
 		{
 			name:  "custom event with progress at the total",
-			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Attributes: progress(500, 500)},
-		},
-		{
-			name:  "custom attributes with no progress",
-			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Attributes: &WorkflowRunEventAttributes{Custom: &WorkflowRunEventCustomAttributes{}}},
+			event: &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Progress: progress(500, 500)},
 		},
 		{
 			name:    "progress with a negative current",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Attributes: progress(-1, 500)},
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Progress: progress(-1, 500)},
 			wantErr: errProgress,
 		},
 		{
 			name:    "progress with a zero total",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Attributes: progress(0, 0)},
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Progress: progress(0, 0)},
 			wantErr: errProgress,
 		},
 		{
 			name:    "progress with current over total",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Attributes: progress(501, 500)},
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeCustom, Key: classifyKey, Progress: progress(501, 500)},
 			wantErr: errProgress,
 		},
 		{
 			name:    "progress on a material event",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Attributes: progress(1, 2)},
-			wantErr: "do not match",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeMaterial, Key: sbomKey, Progress: progress(1, 2)},
+			wantErr: "only custom events",
 		},
 		{
 			name:    "progress on an attestation event",
-			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeAttestation, Key: WorkflowRunEventKeyAttestation, Attributes: progress(1, 2)},
-			wantErr: "do not match",
+			event:   &WorkflowRunEvent{Type: WorkflowRunEventTypeAttestation, Key: WorkflowRunEventKeyAttestation, Progress: progress(1, 2)},
+			wantErr: "only custom events",
 		},
 	}
 

@@ -17,9 +17,6 @@
       "$ref": "google.protobuf.Timestamp.jsonschema.json",
       "description": "Time the control plane received the event"
     },
-    "custom": {
-      "$ref": "controlplane.v1.WorkflowRunEvent.CustomAttributes.jsonschema.json"
-    },
     "id": {
       "type": "string"
     },
@@ -35,6 +32,10 @@
     "message": {
       "maxLength": 1024,
       "type": "string"
+    },
+    "progress": {
+      "$ref": "controlplane.v1.WorkflowRunEvent.Progress.jsonschema.json",
+      "description": "Progress of the step, for example 240 of 500 commits. A step reports its progress with\n repeated started events. Optional. Today only custom events accept it."
     },
     "source": {
       "anyOf": [

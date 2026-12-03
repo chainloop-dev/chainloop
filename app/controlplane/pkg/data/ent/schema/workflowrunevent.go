@@ -48,6 +48,8 @@ func (WorkflowRunEvent) Fields() []ent.Field {
 		field.Enum("status").GoType(biz.WorkflowRunEventStatus("")).Immutable(),
 		field.Text("message").Optional().Immutable(),
 		field.JSON("attributes", &biz.WorkflowRunEventAttributes{}).Optional().Immutable(),
+		// Progress of the step, for any event type
+		field.JSON("progress", &biz.WorkflowRunEventProgress{}).Optional().Immutable(),
 	}
 }
 

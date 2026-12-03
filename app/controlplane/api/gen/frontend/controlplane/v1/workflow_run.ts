@@ -248,9 +248,13 @@ export interface WorkflowRunEvent {
   key: string;
   status: WorkflowRunEvent_Status;
   message: string;
+  /**
+   * Progress of the step, for example 240 of 500 commits. A step reports its progress with
+   * repeated started events. Optional. Today only custom events accept it.
+   */
+  progress?: WorkflowRunEvent_Progress;
   attestation?: WorkflowRunEvent_AttestationAttributes | undefined;
   material?: WorkflowRunEvent_MaterialAttributes | undefined;
-  custom?: WorkflowRunEvent_CustomAttributes | undefined;
 }
 
 export enum WorkflowRunEvent_Source {
@@ -297,8 +301,8 @@ export enum WorkflowRunEvent_Type {
   TYPE_ATTESTATION = 1,
   TYPE_MATERIAL = 2,
   /**
-   * TYPE_CUSTOM - A step that the pipeline records with chainloop attestation event. Its only attributes are
-   * CustomAttributes, and its key has the format of an annotation name, up to 64 characters.
+   * TYPE_CUSTOM - A step that the pipeline records with chainloop attestation event. It has no attributes,
+   * and it can have a progress. Its key has the format of an annotation name, up to 64 characters.
    */
   TYPE_CUSTOM = 4,
   UNRECOGNIZED = -1,
@@ -437,14 +441,6 @@ export interface WorkflowRunEvent_MaterialAttributes {
    * It has the format of a custom key: letters, digits, _ and -, up to 64 characters.
    */
   step: string;
-}
-
-export interface WorkflowRunEvent_CustomAttributes {
-  /**
-   * progress of the step, for example 240 of 500 commits. A step reports its progress
-   * with repeated started events.
-   */
-  progress?: WorkflowRunEvent_Progress;
 }
 
 export interface WorkflowRunEvent_Progress {
@@ -2474,9 +2470,9 @@ function createBaseWorkflowRunEvent(): WorkflowRunEvent {
     key: "",
     status: 0,
     message: "",
+    progress: undefined,
     attestation: undefined,
     material: undefined,
-    custom: undefined,
   };
 }
 
@@ -2503,14 +2499,14 @@ export const WorkflowRunEvent = {
     if (message.message !== "") {
       writer.uint32(58).string(message.message);
     }
+    if (message.progress !== undefined) {
+      WorkflowRunEvent_Progress.encode(message.progress, writer.uint32(66).fork()).ldelim();
+    }
     if (message.attestation !== undefined) {
       WorkflowRunEvent_AttestationAttributes.encode(message.attestation, writer.uint32(82).fork()).ldelim();
     }
     if (message.material !== undefined) {
       WorkflowRunEvent_MaterialAttributes.encode(message.material, writer.uint32(90).fork()).ldelim();
-    }
-    if (message.custom !== undefined) {
-      WorkflowRunEvent_CustomAttributes.encode(message.custom, writer.uint32(106).fork()).ldelim();
     }
     return writer;
   },
@@ -2571,6 +2567,13 @@ export const WorkflowRunEvent = {
 
           message.message = reader.string();
           continue;
+        case 8:
+          if (tag !== 66) {
+            break;
+          }
+
+          message.progress = WorkflowRunEvent_Progress.decode(reader, reader.uint32());
+          continue;
         case 10:
           if (tag !== 82) {
             break;
@@ -2584,13 +2587,6 @@ export const WorkflowRunEvent = {
           }
 
           message.material = WorkflowRunEvent_MaterialAttributes.decode(reader, reader.uint32());
-          continue;
-        case 13:
-          if (tag !== 106) {
-            break;
-          }
-
-          message.custom = WorkflowRunEvent_CustomAttributes.decode(reader, reader.uint32());
           continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
@@ -2610,11 +2606,11 @@ export const WorkflowRunEvent = {
       key: isSet(object.key) ? String(object.key) : "",
       status: isSet(object.status) ? workflowRunEvent_StatusFromJSON(object.status) : 0,
       message: isSet(object.message) ? String(object.message) : "",
+      progress: isSet(object.progress) ? WorkflowRunEvent_Progress.fromJSON(object.progress) : undefined,
       attestation: isSet(object.attestation)
         ? WorkflowRunEvent_AttestationAttributes.fromJSON(object.attestation)
         : undefined,
       material: isSet(object.material) ? WorkflowRunEvent_MaterialAttributes.fromJSON(object.material) : undefined,
-      custom: isSet(object.custom) ? WorkflowRunEvent_CustomAttributes.fromJSON(object.custom) : undefined,
     };
   },
 
@@ -2627,13 +2623,13 @@ export const WorkflowRunEvent = {
     message.key !== undefined && (obj.key = message.key);
     message.status !== undefined && (obj.status = workflowRunEvent_StatusToJSON(message.status));
     message.message !== undefined && (obj.message = message.message);
+    message.progress !== undefined &&
+      (obj.progress = message.progress ? WorkflowRunEvent_Progress.toJSON(message.progress) : undefined);
     message.attestation !== undefined && (obj.attestation = message.attestation
       ? WorkflowRunEvent_AttestationAttributes.toJSON(message.attestation)
       : undefined);
     message.material !== undefined &&
       (obj.material = message.material ? WorkflowRunEvent_MaterialAttributes.toJSON(message.material) : undefined);
-    message.custom !== undefined &&
-      (obj.custom = message.custom ? WorkflowRunEvent_CustomAttributes.toJSON(message.custom) : undefined);
     return obj;
   },
 
@@ -2650,14 +2646,14 @@ export const WorkflowRunEvent = {
     message.key = object.key ?? "";
     message.status = object.status ?? 0;
     message.message = object.message ?? "";
+    message.progress = (object.progress !== undefined && object.progress !== null)
+      ? WorkflowRunEvent_Progress.fromPartial(object.progress)
+      : undefined;
     message.attestation = (object.attestation !== undefined && object.attestation !== null)
       ? WorkflowRunEvent_AttestationAttributes.fromPartial(object.attestation)
       : undefined;
     message.material = (object.material !== undefined && object.material !== null)
       ? WorkflowRunEvent_MaterialAttributes.fromPartial(object.material)
-      : undefined;
-    message.custom = (object.custom !== undefined && object.custom !== null)
-      ? WorkflowRunEvent_CustomAttributes.fromPartial(object.custom)
       : undefined;
     return message;
   },
@@ -3099,69 +3095,6 @@ export const WorkflowRunEvent_MaterialAttributes = {
       ? WorkflowRunEvent_PolicyCounts.fromPartial(object.policies)
       : undefined;
     message.step = object.step ?? "";
-    return message;
-  },
-};
-
-function createBaseWorkflowRunEvent_CustomAttributes(): WorkflowRunEvent_CustomAttributes {
-  return { progress: undefined };
-}
-
-export const WorkflowRunEvent_CustomAttributes = {
-  encode(message: WorkflowRunEvent_CustomAttributes, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
-    if (message.progress !== undefined) {
-      WorkflowRunEvent_Progress.encode(message.progress, writer.uint32(10).fork()).ldelim();
-    }
-    return writer;
-  },
-
-  decode(input: _m0.Reader | Uint8Array, length?: number): WorkflowRunEvent_CustomAttributes {
-    const reader = input instanceof _m0.Reader ? input : _m0.Reader.create(input);
-    let end = length === undefined ? reader.len : reader.pos + length;
-    const message = createBaseWorkflowRunEvent_CustomAttributes();
-    while (reader.pos < end) {
-      const tag = reader.uint32();
-      switch (tag >>> 3) {
-        case 1:
-          if (tag !== 10) {
-            break;
-          }
-
-          message.progress = WorkflowRunEvent_Progress.decode(reader, reader.uint32());
-          continue;
-      }
-      if ((tag & 7) === 4 || tag === 0) {
-        break;
-      }
-      reader.skipType(tag & 7);
-    }
-    return message;
-  },
-
-  fromJSON(object: any): WorkflowRunEvent_CustomAttributes {
-    return { progress: isSet(object.progress) ? WorkflowRunEvent_Progress.fromJSON(object.progress) : undefined };
-  },
-
-  toJSON(message: WorkflowRunEvent_CustomAttributes): unknown {
-    const obj: any = {};
-    message.progress !== undefined &&
-      (obj.progress = message.progress ? WorkflowRunEvent_Progress.toJSON(message.progress) : undefined);
-    return obj;
-  },
-
-  create<I extends Exact<DeepPartial<WorkflowRunEvent_CustomAttributes>, I>>(
-    base?: I,
-  ): WorkflowRunEvent_CustomAttributes {
-    return WorkflowRunEvent_CustomAttributes.fromPartial(base ?? {});
-  },
-
-  fromPartial<I extends Exact<DeepPartial<WorkflowRunEvent_CustomAttributes>, I>>(
-    object: I,
-  ): WorkflowRunEvent_CustomAttributes {
-    const message = createBaseWorkflowRunEvent_CustomAttributes();
-    message.progress = (object.progress !== undefined && object.progress !== null)
-      ? WorkflowRunEvent_Progress.fromPartial(object.progress)
-      : undefined;
     return message;
   },
 };

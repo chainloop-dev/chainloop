@@ -90,6 +90,12 @@ func (_c *WorkflowRunEventCreate) SetAttributes(v *biz.WorkflowRunEventAttribute
 	return _c
 }
 
+// SetProgress sets the "progress" field.
+func (_c *WorkflowRunEventCreate) SetProgress(v *biz.WorkflowRunEventProgress) *WorkflowRunEventCreate {
+	_c.mutation.SetProgress(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *WorkflowRunEventCreate) SetID(v uuid.UUID) *WorkflowRunEventCreate {
 	_c.mutation.SetID(v)
@@ -256,6 +262,10 @@ func (_c *WorkflowRunEventCreate) createSpec() (*WorkflowRunEvent, *sqlgraph.Cre
 		_spec.SetField(workflowrunevent.FieldAttributes, field.TypeJSON, value)
 		_node.Attributes = value
 	}
+	if value, ok := _c.mutation.Progress(); ok {
+		_spec.SetField(workflowrunevent.FieldProgress, field.TypeJSON, value)
+		_node.Progress = value
+	}
 	if nodes := _c.mutation.WorkflowRunIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
@@ -365,6 +375,9 @@ func (u *WorkflowRunEventUpsertOne) UpdateNewValues() *WorkflowRunEventUpsertOne
 		}
 		if _, exists := u.create.mutation.Attributes(); exists {
 			s.SetIgnore(workflowrunevent.FieldAttributes)
+		}
+		if _, exists := u.create.mutation.Progress(); exists {
+			s.SetIgnore(workflowrunevent.FieldProgress)
 		}
 	}))
 	return u
@@ -603,6 +616,9 @@ func (u *WorkflowRunEventUpsertBulk) UpdateNewValues() *WorkflowRunEventUpsertBu
 			}
 			if _, exists := b.mutation.Attributes(); exists {
 				s.SetIgnore(workflowrunevent.FieldAttributes)
+			}
+			if _, exists := b.mutation.Progress(); exists {
+				s.SetIgnore(workflowrunevent.FieldProgress)
 			}
 		}
 	}))

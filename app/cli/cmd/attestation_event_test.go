@@ -115,6 +115,7 @@ func TestAttestationEventCmd(t *testing.T) {
 			name: "progress at zero", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "0", totalFlag, "500"),
 			wantSent: true, wantKey: sastScan, wantProgress: []int64{0, 500}, wantInfo: "event recorded",
 		},
+		{name: "empty current and total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag+"=", totalFlag+"="), wantWarn: "invalid --current"},
 		{name: "current with no total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "240"), wantWarn: bothFlags},
 		{name: "total with no current", args: remote(stepFlag, sastScan, statusFlag, started, totalFlag, "500"), wantWarn: bothFlags},
 		{name: "current that is not a number", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "many", totalFlag, "500"), wantWarn: "invalid --current"},
@@ -149,10 +150,11 @@ func TestAttestationEventCmd(t *testing.T) {
 				assert.Equal(t, runID, got[0].GetWorkflowRunId())
 				assert.Equal(t, pb.WorkflowRunEvent_TYPE_CUSTOM, got[0].GetEvent().GetType())
 				assert.Equal(t, tc.wantKey, got[0].GetEvent().GetKey())
+				assert.Nil(t, got[0].GetEvent().GetAttributes())
 				if tc.wantProgress == nil {
-					assert.Nil(t, got[0].GetEvent().GetAttributes())
+					assert.Nil(t, got[0].GetEvent().GetProgress())
 				} else {
-					p := got[0].GetEvent().GetCustom().GetProgress()
+					p := got[0].GetEvent().GetProgress()
 					require.NotNil(t, p)
 					assert.Equal(t, tc.wantProgress, []int64{p.GetCurrent(), p.GetTotal()})
 				}

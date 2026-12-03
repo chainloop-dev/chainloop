@@ -114,7 +114,7 @@ func TestAttestationEvent(t *testing.T) {
 	}
 }
 
-// The progress values of a custom step go in its custom attributes. Wrong values are not
+// The progress values of a custom step go in the progress of its event. Wrong values are not
 // sent (spec issue-3825 R-015).
 func TestAttestationEventProgress(t *testing.T) {
 	testCases := []struct {
@@ -150,11 +150,12 @@ func TestAttestationEventProgress(t *testing.T) {
 			assert.True(t, recorded)
 			got := fake.received()
 			require.Len(t, got, 1)
+			assert.Nil(t, got[0].GetEvent().GetAttributes())
 			if tc.progress == nil {
-				assert.Nil(t, got[0].GetEvent().GetAttributes())
+				assert.Nil(t, got[0].GetEvent().GetProgress())
 				return
 			}
-			p := got[0].GetEvent().GetCustom().GetProgress()
+			p := got[0].GetEvent().GetProgress()
 			require.NotNil(t, p)
 			assert.Equal(t, tc.progress.GetCurrent(), p.GetCurrent())
 			assert.Equal(t, tc.progress.GetTotal(), p.GetTotal())

@@ -90,7 +90,7 @@ func (action *AttestationEvent) Run(ctx context.Context, attestationID, key stri
 		if err := validateRunEventProgress(progress); err != nil {
 			return false, err
 		}
-		event.Attributes = &pb.WorkflowRunEvent_Custom{Custom: &pb.WorkflowRunEvent_CustomAttributes{Progress: progress}}
+		event.Progress = progress
 	}
 
 	// the caller reports the error, so the recorder does not log it again

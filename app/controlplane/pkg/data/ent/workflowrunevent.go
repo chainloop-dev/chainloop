@@ -37,6 +37,8 @@ type WorkflowRunEvent struct {
 	Message string `json:"message,omitempty"`
 	// Attributes holds the value of the "attributes" field.
 	Attributes *biz.WorkflowRunEventAttributes `json:"attributes,omitempty"`
+	// Progress holds the value of the "progress" field.
+	Progress *biz.WorkflowRunEventProgress `json:"progress,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the WorkflowRunEventQuery when eager-loading is set.
 	Edges        WorkflowRunEventEdges `json:"edges"`
@@ -68,7 +70,7 @@ func (*WorkflowRunEvent) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case workflowrunevent.FieldAttributes:
+		case workflowrunevent.FieldAttributes, workflowrunevent.FieldProgress:
 			values[i] = new([]byte)
 		case workflowrunevent.FieldSource, workflowrunevent.FieldType, workflowrunevent.FieldKey, workflowrunevent.FieldStatus, workflowrunevent.FieldMessage:
 			values[i] = new(sql.NullString)
@@ -147,6 +149,14 @@ func (_m *WorkflowRunEvent) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field attributes: %w", err)
 				}
 			}
+		case workflowrunevent.FieldProgress:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field progress", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Progress); err != nil {
+					return fmt.Errorf("unmarshal field progress: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -211,6 +221,9 @@ func (_m *WorkflowRunEvent) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("attributes=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Attributes))
+	builder.WriteString(", ")
+	builder.WriteString("progress=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Progress))
 	builder.WriteByte(')')
 	return builder.String()
 }

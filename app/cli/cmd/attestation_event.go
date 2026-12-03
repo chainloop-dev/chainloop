@@ -77,7 +77,7 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 				return nil
 			}
 
-			progress, err := parseRunEventProgress(current, total)
+			progress, err := parseRunEventProgress(cmd.Flags().Changed("current"), cmd.Flags().Changed("total"), current, total)
 			if err != nil {
 				logger.Warn().Err(err).Msg("the event was not recorded")
 				return nil
@@ -109,13 +109,14 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 	return cmd
 }
 
-// parseRunEventProgress returns the progress of the flags, or nil when neither is set.
-// The action checks the values with the rules of the control plane.
-func parseRunEventProgress(current, total string) (*pb.WorkflowRunEvent_Progress, error) {
-	if current == "" && total == "" {
+// parseRunEventProgress returns the progress of the flags, or nil when neither is set. A flag
+// that is set with an empty value is set, so its value is wrong. The action checks the values
+// with the rules of the control plane.
+func parseRunEventProgress(currentSet, totalSet bool, current, total string) (*pb.WorkflowRunEvent_Progress, error) {
+	if !currentSet && !totalSet {
 		return nil, nil
 	}
-	if current == "" || total == "" {
+	if !currentSet || !totalSet {
 		return nil, errors.New("set both --current and --total, or neither")
 	}
 

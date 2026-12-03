@@ -92,6 +92,9 @@ func (_u *WorkflowRunEventUpdate) sqlSave(ctx context.Context) (_node int, err e
 	if _u.mutation.AttributesCleared() {
 		_spec.ClearField(workflowrunevent.FieldAttributes, field.TypeJSON)
 	}
+	if _u.mutation.ProgressCleared() {
+		_spec.ClearField(workflowrunevent.FieldProgress, field.TypeJSON)
+	}
 	_spec.AddModifiers(_u.modifiers...)
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -207,6 +210,9 @@ func (_u *WorkflowRunEventUpdateOne) sqlSave(ctx context.Context) (_node *Workfl
 	}
 	if _u.mutation.AttributesCleared() {
 		_spec.ClearField(workflowrunevent.FieldAttributes, field.TypeJSON)
+	}
+	if _u.mutation.ProgressCleared() {
+		_spec.ClearField(workflowrunevent.FieldProgress, field.TypeJSON)
 	}
 	_spec.AddModifiers(_u.modifiers...)
 	_node = &WorkflowRunEvent{config: _u.config}

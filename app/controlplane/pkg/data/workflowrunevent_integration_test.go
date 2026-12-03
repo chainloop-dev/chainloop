@@ -150,7 +150,7 @@ func (s *workflowRunEventIntegrationTestSuite) TestCreate() {
 	}
 }
 
-// The progress of a custom step is stored in the attributes column and read back
+// The progress of a custom step is stored in its column and read back
 // (spec issue-3825 R-015)
 func (s *workflowRunEventIntegrationTestSuite) TestCustomProgressStored() {
 	ctx := context.Background()
@@ -162,17 +162,15 @@ func (s *workflowRunEventIntegrationTestSuite) TestCustomProgressStored() {
 		Type:          biz.WorkflowRunEventTypeCustom,
 		Key:           "classify-commits",
 		Status:        biz.WorkflowRunEventStatusStarted,
-		Attributes: &biz.WorkflowRunEventAttributes{
-			Custom: &biz.WorkflowRunEventCustomAttributes{Progress: &biz.WorkflowRunEventProgress{Current: 0, Total: 500}},
-		},
+		Progress:      &biz.WorkflowRunEventProgress{Current: 0, Total: 500},
 	}, 10)
 	s.Require().NoError(err)
 
 	got, err := s.Repos.WorkflowRunEvent.List(ctx, runID)
 	s.Require().NoError(err)
 	s.Require().Len(got, 1)
-	s.Require().NotNil(got[0].Attributes.Custom)
-	s.Equal(&biz.WorkflowRunEventProgress{Current: 0, Total: 500}, got[0].Attributes.Custom.Progress)
+	s.Equal(&biz.WorkflowRunEventProgress{Current: 0, Total: 500}, got[0].Progress)
+	s.Nil(got[0].Attributes)
 }
 
 func (s *workflowRunEventIntegrationTestSuite) TestList() {
