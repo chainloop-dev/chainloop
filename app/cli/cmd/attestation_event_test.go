@@ -18,9 +18,11 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -60,19 +62,22 @@ func (f *eventsControlPlane) received() []*pb.AttestationServiceRecordEventReque
 	return append([]*pb.AttestationServiceRecordEventRequest(nil), f.events...)
 }
 
-// The failures of chainloop attestation event are warnings, and the command exits with success.
-// The command has no --name flag, so a call with it fails as an unknown flag (spec issue-3878 R-003).
+// chainloop attestation event fails like the other attestation commands (spec issue-3825 R-014).
+// A wrong call is a usage error. A failure to record the event is a graceful error, so
+// --graceful-exit can turn it into exit 0. The command has no --name flag, so a call with it
+// fails as an unknown flag (spec issue-3878 R-003).
 func TestAttestationEventCmd(t *testing.T) {
 	const (
 		runID         = "4f8d2b7e-8c1b-4b1e-9f3a-2a6f1b2c3d4e"
-		invalidStatus = "invalid status"
 		stepFlag      = "--step"
 		statusFlag    = "--status"
 		started       = "started"
 		sastScan      = "sast-scan"
+		invalidKey    = "it must contain only letters, digits, _ and -, up to 64 characters"
 		currentFlag   = "--current"
 		totalFlag     = "--total"
-		bothFlags     = "set both --current and --total, or neither"
+		eventRecorded = "event recorded"
+		bothFlags     = "if any flags in the group [current total] are set they must all be set"
 	)
 	// remote selects remote state, so no local state is needed
 	remote := func(args ...string) []string { return append(args, "--attestation-id", runID) }
@@ -82,47 +87,58 @@ func TestAttestationEventCmd(t *testing.T) {
 		args     []string
 		cpErr    error
 		wantSent bool
-		wantKey  string
 		// wantProgress is the current and total of the sent event, nil for no progress
 		wantProgress []int64
-		wantWarn     string
 		wantInfo     string
 		wantErr      string
+		wantGraceful bool
 	}{
 		{
 			name: "recorded", args: remote(stepFlag, sastScan, statusFlag, started, "--message", "Semgrep"),
-			wantSent: true, wantKey: sastScan, wantInfo: "event recorded",
+			wantSent: true, wantInfo: eventRecorded,
 		},
+		{name: "skipped", args: remote(stepFlag, sastScan, statusFlag, "skipped"), wantSent: true, wantInfo: eventRecorded},
+		// a failure to record the event is a graceful error, as in the other attestation commands
 		{
-			name: "rejected by the control plane", args: remote(stepFlag, "sast.scan", statusFlag, started),
-			cpErr: status.Error(codes.InvalidArgument, "custom event key"), wantSent: true, wantKey: "sast.scan", wantWarn: "custom event key",
+			name: "rejected by the control plane", args: remote(stepFlag, sastScan, statusFlag, started),
+			cpErr: status.Error(codes.InvalidArgument, "too many events"), wantSent: true,
+			wantErr: "too many events", wantGraceful: true,
 		},
 		{
 			name: "control plane without custom events", args: remote(stepFlag, sastScan, statusFlag, started),
-			cpErr: status.Error(codes.Unimplemented, "unknown method"), wantSent: true, wantKey: sastScan, wantWarn: "unknown method",
+			cpErr: status.Error(codes.Unimplemented, "unknown method"), wantSent: true,
+			wantErr: "unknown method", wantGraceful: true,
 		},
-		{name: "no attestation in progress", args: []string{stepFlag, sastScan, statusFlag, started}, wantWarn: "not yet initialized"},
-		{name: "invalid status", args: remote(stepFlag, sastScan, statusFlag, "done"), wantWarn: invalidStatus},
-		{name: "missing status", args: remote(stepFlag, sastScan), wantWarn: invalidStatus},
-		{name: "missing step", args: remote(statusFlag, started), wantWarn: "--step is required"},
+		{
+			name: "no attestation in progress", args: []string{stepFlag, sastScan, statusFlag, started},
+			wantErr: "not yet initialized", wantGraceful: true,
+		},
+		// a wrong call is a usage error, as in the other commands
+		{name: "invalid status", args: remote(stepFlag, sastScan, statusFlag, "done"), wantErr: `invalid status "done", valid options are`},
+		{name: "missing status", args: remote(stepFlag, sastScan), wantErr: `required flag(s) "status" not set`},
+		{name: "missing step", args: remote(statusFlag, started), wantErr: `required flag(s) "step" not set`},
+		{name: "missing step and status", args: remote(), wantErr: `required flag(s) "status", "step" not set`},
+		{name: "invalid step", args: remote(stepFlag, "sast.scan", statusFlag, started), wantErr: `invalid step "sast.scan", ` + invalidKey},
+		{name: "step too long", args: remote(stepFlag, strings.Repeat("a", 65), statusFlag, started), wantErr: invalidKey},
 		{name: "the removed --name flag", args: remote("--name", sastScan, statusFlag, started), wantErr: "unknown flag: --name"},
-		{name: "positional argument", args: remote(sastScan, statusFlag, started), wantWarn: "unexpected arguments"},
+		{name: "positional argument", args: remote(sastScan, stepFlag, sastScan, statusFlag, started), wantErr: `unknown command "sast-scan"`},
 		{
 			name: "progress", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "240", totalFlag, "500"),
-			wantSent: true, wantKey: sastScan, wantProgress: []int64{240, 500}, wantInfo: "event recorded",
+			wantSent: true, wantProgress: []int64{240, 500}, wantInfo: eventRecorded,
 		},
 		{
 			name: "progress at zero", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "0", totalFlag, "500"),
-			wantSent: true, wantKey: sastScan, wantProgress: []int64{0, 500}, wantInfo: "event recorded",
+			wantSent: true, wantProgress: []int64{0, 500}, wantInfo: eventRecorded,
 		},
-		{name: "empty current and total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag+"=", totalFlag+"="), wantWarn: "invalid --current"},
-		{name: "current with no total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "240"), wantWarn: bothFlags},
-		{name: "total with no current", args: remote(stepFlag, sastScan, statusFlag, started, totalFlag, "500"), wantWarn: bothFlags},
-		{name: "current that is not a number", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "many", totalFlag, "500"), wantWarn: "invalid --current"},
-		{name: "total that is not a number", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "1", totalFlag, "1.5"), wantWarn: "invalid --total"},
-		{name: "current over total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "501", totalFlag, "500"), wantWarn: "current must not be greater than total"},
-		{name: "zero total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "0", totalFlag, "0"), wantWarn: "invalid progress"},
-		{name: "negative current", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "-1", totalFlag, "500"), wantWarn: "invalid progress"},
+		// a wrong progress is a usage error too
+		{name: "empty current and total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag+"=", totalFlag+"="), wantErr: `invalid argument "" for "--current"`},
+		{name: "current with no total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "240"), wantErr: bothFlags},
+		{name: "total with no current", args: remote(stepFlag, sastScan, statusFlag, started, totalFlag, "500"), wantErr: bothFlags},
+		{name: "current that is not a number", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "many", totalFlag, "500"), wantErr: `invalid argument "many" for "--current"`},
+		{name: "total that is not a number", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "1", totalFlag, "1.5"), wantErr: `invalid argument "1.5" for "--total"`},
+		{name: "current over total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "501", totalFlag, "500"), wantErr: "current must not be greater than total"},
+		{name: "zero total", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "0", totalFlag, "0"), wantErr: "invalid progress"},
+		{name: "negative current", args: remote(stepFlag, sastScan, statusFlag, started, currentFlag, "-1", totalFlag, "500"), wantErr: "invalid progress"},
 	}
 
 	for _, tc := range testCases {
@@ -138,6 +154,7 @@ func TestAttestationEventCmd(t *testing.T) {
 			err := cmd.Execute()
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
+				assert.Equal(t, tc.wantGraceful, errors.As(err, &GracefulError{}), "graceful error")
 			} else {
 				require.NoError(t, err)
 			}
@@ -149,7 +166,7 @@ func TestAttestationEventCmd(t *testing.T) {
 				require.Len(t, got, 1)
 				assert.Equal(t, runID, got[0].GetWorkflowRunId())
 				assert.Equal(t, pb.WorkflowRunEvent_TYPE_CUSTOM, got[0].GetEvent().GetType())
-				assert.Equal(t, tc.wantKey, got[0].GetEvent().GetKey())
+				assert.Equal(t, sastScan, got[0].GetEvent().GetKey())
 				assert.Nil(t, got[0].GetEvent().GetAttributes())
 				if tc.wantProgress == nil {
 					assert.Nil(t, got[0].GetEvent().GetProgress())
@@ -160,12 +177,7 @@ func TestAttestationEventCmd(t *testing.T) {
 				}
 			}
 
-			if tc.wantWarn != "" {
-				assert.Contains(t, out.String(), `"level":"warn"`)
-				assert.Contains(t, out.String(), tc.wantWarn)
-			}
 			if tc.wantInfo != "" {
-				assert.NotContains(t, out.String(), `"level":"warn"`)
 				assert.Contains(t, out.String(), tc.wantInfo)
 			}
 		})

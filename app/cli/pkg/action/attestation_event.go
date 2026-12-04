@@ -77,7 +77,7 @@ func NewAttestationEvent(cfg *AttestationEventOpts) *AttestationEvent {
 
 // Run records the event, with the progress of the step when it is not nil. It returns false,
 // with no error, when the attestation is a dry run, which has no run in the control plane.
-// The event is informational only: the caller must not fail the pipeline on its error.
+// The command returns the error to the user, see spec issue-3825 R-016.
 func (action *AttestationEvent) Run(ctx context.Context, attestationID, key string, st pb.WorkflowRunEvent_Status, message string, progress *pb.WorkflowRunEvent_Progress) (bool, error) {
 	event := &pb.WorkflowRunEvent{
 		Type:    pb.WorkflowRunEvent_TYPE_CUSTOM,
@@ -87,7 +87,7 @@ func (action *AttestationEvent) Run(ctx context.Context, attestationID, key stri
 	}
 	if progress != nil {
 		// check the values before anything else, with the rules of the control plane
-		if err := validateRunEventProgress(progress); err != nil {
+		if err := ValidateRunEventProgress(progress); err != nil {
 			return false, err
 		}
 		event.Progress = progress
