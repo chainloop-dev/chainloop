@@ -162,6 +162,9 @@ message AttestationServiceInitResponse {
     // Names of the environment variables whose values the CLI replaces with "[REDACTED]".
     // The control plane resolves them from the org setting and enforces the same list at push.
     repeated string redacted_env_vars = 10;
+    // Replace the head commit author and the PR/MR author and reviewer logins with "[REDACTED]".
+    // The control plane enforces it at push.
+    bool pii_redaction = 11;
   }
 
   message SigningOptions {

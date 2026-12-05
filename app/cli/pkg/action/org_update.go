@@ -46,6 +46,8 @@ type NewOrgUpdateOpts struct {
 	SkipRunnerEnvVars *bool
 	// EnvVarRedaction sets the redaction of env var values in new attestations. nil means no change
 	EnvVarRedaction *pb.EnvVarRedaction
+	// PIIRedaction sets the redaction of personal data in new attestations. nil means no change
+	PIIRedaction *bool
 }
 
 func (action *OrgUpdate) Run(ctx context.Context, name string, opts *NewOrgUpdateOpts) (*OrgItem, error) {
@@ -60,6 +62,7 @@ func (action *OrgUpdate) Run(ctx context.Context, name string, opts *NewOrgUpdat
 		BlockAttestationsOnReleasedVersions: opts.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   opts.SkipRunnerEnvVars,
 		EnvVarRedaction:                     opts.EnvVarRedaction,
+		PiiRedaction:                        opts.PIIRedaction,
 	}
 
 	if opts.PoliciesAllowedHostnames != nil {

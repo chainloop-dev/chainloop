@@ -457,9 +457,13 @@ type OrganizationServiceUpdateRequest struct {
 	// Opt out of storing the environment variables automatically discovered by the CI runner in the attestation
 	SkipRunnerEnvVars *bool `protobuf:"varint,10,opt,name=skip_runner_env_vars,json=skipRunnerEnvVars,proto3,oneof" json:"skip_runner_env_vars,omitempty"`
 	// Redaction of environment variable values in new attestations. Not set means no change.
+	// TYPE_KNOWN_IDENTITY is deprecated: the control plane turns it into pii_redaction = true.
 	EnvVarRedaction *EnvVarRedaction `protobuf:"bytes,11,opt,name=env_var_redaction,json=envVarRedaction,proto3" json:"env_var_redaction,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Replace personal data with "[REDACTED]" in new attestations: the known identity env vars,
+	// the head commit author, and the PR/MR author and reviewer logins. Not set means no change.
+	PiiRedaction  *bool `protobuf:"varint,12,opt,name=pii_redaction,json=piiRedaction,proto3,oneof" json:"pii_redaction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OrganizationServiceUpdateRequest) Reset() {
@@ -567,6 +571,13 @@ func (x *OrganizationServiceUpdateRequest) GetEnvVarRedaction() *EnvVarRedaction
 		return x.EnvVarRedaction
 	}
 	return nil
+}
+
+func (x *OrganizationServiceUpdateRequest) GetPiiRedaction() bool {
+	if x != nil && x.PiiRedaction != nil {
+		return *x.PiiRedaction
+	}
+	return false
 }
 
 type OrganizationServiceUpdateResponse struct {
@@ -727,7 +738,7 @@ const file_controlplane_v1_organization_proto_rawDesc = "" +
 	" OrganizationServiceCreateRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\"U\n" +
 	"!OrganizationServiceCreateResponse\x120\n" +
-	"\x06result\x18\x01 \x01(\v2\x18.controlplane.v1.OrgItemR\x06result\"\x8d\b\n" +
+	"\x06result\x18\x01 \x01(\v2\x18.controlplane.v1.OrgItemR\x06result\"\xc9\b\n" +
 	" OrganizationServiceUpdateRequest\x12\x1b\n" +
 	"\x04name\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04name\x12>\n" +
 	"\x19block_on_policy_violation\x18\x02 \x01(\bH\x00R\x16blockOnPolicyViolation\x88\x01\x01\x12<\n" +
@@ -740,14 +751,16 @@ const file_controlplane_v1_organization_proto_rawDesc = "" +
 	"'block_attestations_on_released_versions\x18\t \x01(\bH\x05R#blockAttestationsOnReleasedVersions\x88\x01\x01\x124\n" +
 	"\x14skip_runner_env_vars\x18\n" +
 	" \x01(\bH\x06R\x11skipRunnerEnvVars\x88\x01\x01\x12L\n" +
-	"\x11env_var_redaction\x18\v \x01(\v2 .controlplane.v1.EnvVarRedactionR\x0fenvVarRedactionB\x1c\n" +
+	"\x11env_var_redaction\x18\v \x01(\v2 .controlplane.v1.EnvVarRedactionR\x0fenvVarRedaction\x12(\n" +
+	"\rpii_redaction\x18\f \x01(\bH\aR\fpiiRedaction\x88\x01\x01B\x1c\n" +
 	"\x1a_block_on_policy_violationB%\n" +
 	"#_prevent_implicit_workflow_creationB+\n" +
 	")_restrict_contract_creation_to_org_adminsB\x1e\n" +
 	"\x1c_api_token_max_days_inactiveB\x1c\n" +
 	"\x1a_enable_ai_agent_collectorB*\n" +
 	"(_block_attestations_on_released_versionsB\x17\n" +
-	"\x15_skip_runner_env_vars\"U\n" +
+	"\x15_skip_runner_env_varsB\x10\n" +
+	"\x0e_pii_redaction\"U\n" +
 	"!OrganizationServiceUpdateResponse\x120\n" +
 	"\x06result\x18\x01 \x01(\v2\x18.controlplane.v1.OrgItemR\x06result\"?\n" +
 	" OrganizationServiceDeleteRequest\x12\x1b\n" +

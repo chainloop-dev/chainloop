@@ -146,6 +146,11 @@ export interface AttestationServiceInitResponse_Result {
    * The control plane resolves them from the org setting and enforces the same list at push.
    */
   redactedEnvVars: string[];
+  /**
+   * Replace the head commit author and the PR/MR author and reviewer logins with "[REDACTED]".
+   * The control plane enforces it at push.
+   */
+  piiRedaction: boolean;
 }
 
 export interface AttestationServiceInitResponse_SigningOptions {
@@ -1718,6 +1723,7 @@ function createBaseAttestationServiceInitResponse_Result(): AttestationServiceIn
     enableAiAgentCollector: false,
     skipRunnerEnvVars: false,
     redactedEnvVars: [],
+    piiRedaction: false,
   };
 }
 
@@ -1749,6 +1755,9 @@ export const AttestationServiceInitResponse_Result = {
     }
     for (const v of message.redactedEnvVars) {
       writer.uint32(82).string(v!);
+    }
+    if (message.piiRedaction === true) {
+      writer.uint32(88).bool(message.piiRedaction);
     }
     return writer;
   },
@@ -1823,6 +1832,13 @@ export const AttestationServiceInitResponse_Result = {
 
           message.redactedEnvVars.push(reader.string());
           continue;
+        case 11:
+          if (tag !== 88) {
+            break;
+          }
+
+          message.piiRedaction = reader.bool();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -1847,6 +1863,7 @@ export const AttestationServiceInitResponse_Result = {
       enableAiAgentCollector: isSet(object.enableAiAgentCollector) ? Boolean(object.enableAiAgentCollector) : false,
       skipRunnerEnvVars: isSet(object.skipRunnerEnvVars) ? Boolean(object.skipRunnerEnvVars) : false,
       redactedEnvVars: Array.isArray(object?.redactedEnvVars) ? object.redactedEnvVars.map((e: any) => String(e)) : [],
+      piiRedaction: isSet(object.piiRedaction) ? Boolean(object.piiRedaction) : false,
     };
   },
 
@@ -1872,6 +1889,7 @@ export const AttestationServiceInitResponse_Result = {
     } else {
       obj.redactedEnvVars = [];
     }
+    message.piiRedaction !== undefined && (obj.piiRedaction = message.piiRedaction);
     return obj;
   },
 
@@ -1898,6 +1916,7 @@ export const AttestationServiceInitResponse_Result = {
     message.enableAiAgentCollector = object.enableAiAgentCollector ?? false;
     message.skipRunnerEnvVars = object.skipRunnerEnvVars ?? false;
     message.redactedEnvVars = object.redactedEnvVars?.map((e) => e) || [];
+    message.piiRedaction = object.piiRedaction ?? false;
     return message;
   },
 };

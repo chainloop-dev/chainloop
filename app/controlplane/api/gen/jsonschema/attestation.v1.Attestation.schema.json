@@ -31,6 +31,10 @@
     "^(initializedAt)$": {
       "$ref": "google.protobuf.Timestamp.schema.json"
     },
+    "^(piiRedaction)$": {
+      "description": "replace the head commit author and the PR/MR author and reviewer logins with \"[REDACTED]\",\n as set by the organization PII redaction setting",
+      "type": "boolean"
+    },
     "^(policiesAllowedHostnames)$": {
       "description": "array of hostnames that are allowed to be used in the policies",
       "items": {
@@ -149,6 +153,10 @@
         "type": "string"
       },
       "type": "object"
+    },
+    "pii_redaction": {
+      "description": "replace the head commit author and the PR/MR author and reviewer logins with \"[REDACTED]\",\n as set by the organization PII redaction setting",
+      "type": "boolean"
     },
     "policies_allowed_hostnames": {
       "description": "array of hostnames that are allowed to be used in the policies",

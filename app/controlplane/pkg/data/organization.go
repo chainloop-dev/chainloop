@@ -106,6 +106,7 @@ func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts 
 		SetNillableEnableAiAgentCollector(updateOpts.EnableAIAgentCollector).
 		SetNillableBlockAttestationsOnReleasedVersions(updateOpts.BlockAttestationsOnReleasedVersions).
 		SetNillableSkipRunnerEnvVars(updateOpts.SkipRunnerEnvVars).
+		SetNillablePiiRedaction(updateOpts.PIIRedaction).
 		SetUpdatedAt(time.Now())
 
 	if updateOpts.PoliciesAllowedHostnames != nil {
@@ -196,6 +197,7 @@ func entOrgToBizOrg(eu *ent.Organization) *biz.Organization {
 		BlockAttestationsOnReleasedVersions: eu.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   eu.SkipRunnerEnvVars,
 		EnvVarRedaction:                     eu.EnvVarRedaction,
+		PIIRedaction:                        eu.PiiRedaction,
 		Suspended:                           eu.Suspended,
 	}
 }

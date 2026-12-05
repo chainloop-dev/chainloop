@@ -192,8 +192,8 @@ func (r *RendererV02) Statement(_ context.Context) (*intoto.Statement, error) {
 func commitAnnotations(c *v1.Commit) (*structpb.Struct, error) {
 	annotationsRaw := map[string]interface{}{
 		subjectGitAnnotationWhen:        c.GetDate().AsTime().Format(time.RFC3339),
-		subjectGitAnnotationAuthorEmail: c.GetAuthorEmail(),
-		subjectGitAnnotationAuthorName:  c.GetAuthorName(),
+		SubjectGitAnnotationAuthorEmail: c.GetAuthorEmail(),
+		SubjectGitAnnotationAuthorName:  c.GetAuthorName(),
 		subjectGitAnnotationMessage:     c.GetMessage(),
 	}
 

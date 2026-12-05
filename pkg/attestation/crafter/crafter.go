@@ -230,6 +230,8 @@ type InitOpts struct {
 	SkipRunnerEnvVars bool
 	// names of the env vars to redact, resolved by the control plane from the org setting
 	RedactedEnvVars []string
+	// replace the head commit author and the PR/MR author and reviewer logins with a placeholder
+	PIIRedaction bool
 	// CAS backend information
 	CASBackend *api.Attestation_CASBackend
 	// UIDashboardURL is the base URL to build the attestation view link
@@ -323,6 +325,14 @@ type HeadCommit struct {
 	Signature string
 	// Platform verification (if available)
 	PlatformVerification *api.Commit_CommitVerification
+}
+
+// redactAuthor replaces the author name, and the email when it is set, with a placeholder
+func (h *HeadCommit) redactAuthor() {
+	h.AuthorName = envredaction.RedactedValue
+	if h.AuthorEmail != "" {
+		h.AuthorEmail = envredaction.RedactedValue
+	}
 }
 
 type CommitRemote struct {
@@ -502,6 +512,11 @@ func initialCraftingState(cwd string, opts *InitOpts) (*api.CraftingState, error
 			headCommit.PlatformVerification = verifyCommitWithPlatform(headCommit, opts.Runner, opts.Logger)
 		}
 
+		// Redact only after the platform verification, which needs the real commit
+		if opts.PIIRedaction {
+			headCommit.redactAuthor()
+		}
+
 		headCommitP = headCommit.toProto()
 	}
 
@@ -534,6 +549,7 @@ func initialCraftingState(cwd string, opts *InitOpts) (*api.CraftingState, error
 			PoliciesAllowedHostnames: opts.PoliciesAllowedHostnames,
 			SkipRunnerEnvVars:        opts.SkipRunnerEnvVars,
 			RedactedEnvVars:          opts.RedactedEnvVars,
+			PiiRedaction:             opts.PIIRedaction,
 			CasBackend:               opts.CASBackend,
 		},
 		DryRun:         opts.DryRun,
@@ -810,9 +826,11 @@ func (c *Crafter) stageMaterial(ctx context.Context, m *schemaapi.CraftingSchema
 	}
 
 	// 3- Craft resulting material
+	piiRedaction := c.CraftingState.GetAttestation().GetPiiRedaction()
 	crafted, err := materials.Craft(context.Background(), m, value, casBackend, c.ociRegistryAuth, c.Logger, &materials.CraftingOpts{
 		NoStrictValidation:  c.noStrictValidation,
 		SkipSecretRedaction: c.skipSecretRedaction,
+		PIIRedaction:        piiRedaction,
 	})
 	if err != nil {
 		return nil, err
@@ -834,6 +852,12 @@ func (c *Crafter) stageMaterial(ctx context.Context, m *schemaapi.CraftingSchema
 		}
 
 		mt.Annotations[kr] = vr
+	}
+
+	// Only a material crafter sets the PII redaction mark, when it redacts.
+	// Without PII redaction, a contract or a runtime annotation cannot set it.
+	if !piiRedaction {
+		delete(mt.Annotations, api.AnnotationMaterialPIIRedacted)
 	}
 
 	// Make sure all the annotation values are now set

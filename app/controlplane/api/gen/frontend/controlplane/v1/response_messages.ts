@@ -976,6 +976,11 @@ export interface OrgItem {
   skipRunnerEnvVars: boolean;
   /** Redaction of the values of environment variables stored in new attestations */
   envVarRedaction?: EnvVarRedaction;
+  /**
+   * Whether personal data is replaced with "[REDACTED]" in new attestations: the known identity env vars,
+   * the head commit author, and the PR/MR author and reviewer logins
+   */
+  piiRedaction: boolean;
 }
 
 export enum OrgItem_PolicyViolationBlockingStrategy {
@@ -1030,9 +1035,12 @@ export interface EnvVarRedaction {
 export enum EnvVarRedaction_Type {
   /** TYPE_UNSPECIFIED - no redaction */
   TYPE_UNSPECIFIED = 0,
-  /** TYPE_KNOWN_IDENTITY - redact the variables that Chainloop runner integrations mark as identifying a person */
+  /**
+   * TYPE_KNOWN_IDENTITY - Replaced by the pii_redaction organization setting, kept for older clients.
+   * The control plane turns an update with this type into pii_redaction = true and no env var redaction.
+   */
   TYPE_KNOWN_IDENTITY = 1,
-  /** TYPE_CUSTOM - redact only the variables listed in env_vars */
+  /** TYPE_CUSTOM - redact the variables listed in env_vars, in addition to the ones of pii_redaction */
   TYPE_CUSTOM = 2,
   UNRECOGNIZED = -1,
 }
@@ -4684,6 +4692,7 @@ function createBaseOrgItem(): OrgItem {
     blockAttestationsOnReleasedVersions: false,
     skipRunnerEnvVars: false,
     envVarRedaction: undefined,
+    piiRedaction: false,
   };
 }
 
@@ -4727,6 +4736,9 @@ export const OrgItem = {
     }
     if (message.envVarRedaction !== undefined) {
       EnvVarRedaction.encode(message.envVarRedaction, writer.uint32(106).fork()).ldelim();
+    }
+    if (message.piiRedaction === true) {
+      writer.uint32(112).bool(message.piiRedaction);
     }
     return writer;
   },
@@ -4829,6 +4841,13 @@ export const OrgItem = {
 
           message.envVarRedaction = EnvVarRedaction.decode(reader, reader.uint32());
           continue;
+        case 14:
+          if (tag !== 112) {
+            break;
+          }
+
+          message.piiRedaction = reader.bool();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -4865,6 +4884,7 @@ export const OrgItem = {
         : false,
       skipRunnerEnvVars: isSet(object.skipRunnerEnvVars) ? Boolean(object.skipRunnerEnvVars) : false,
       envVarRedaction: isSet(object.envVarRedaction) ? EnvVarRedaction.fromJSON(object.envVarRedaction) : undefined,
+      piiRedaction: isSet(object.piiRedaction) ? Boolean(object.piiRedaction) : false,
     };
   },
 
@@ -4895,6 +4915,7 @@ export const OrgItem = {
     message.skipRunnerEnvVars !== undefined && (obj.skipRunnerEnvVars = message.skipRunnerEnvVars);
     message.envVarRedaction !== undefined &&
       (obj.envVarRedaction = message.envVarRedaction ? EnvVarRedaction.toJSON(message.envVarRedaction) : undefined);
+    message.piiRedaction !== undefined && (obj.piiRedaction = message.piiRedaction);
     return obj;
   },
 
@@ -4919,6 +4940,7 @@ export const OrgItem = {
     message.envVarRedaction = (object.envVarRedaction !== undefined && object.envVarRedaction !== null)
       ? EnvVarRedaction.fromPartial(object.envVarRedaction)
       : undefined;
+    message.piiRedaction = object.piiRedaction ?? false;
     return message;
   },
 };

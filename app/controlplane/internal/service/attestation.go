@@ -235,10 +235,11 @@ func (s *AttestationService) Init(ctx context.Context, req *cpAPI.AttestationSer
 		SkipRunnerEnvVars:        org.SkipRunnerEnvVars,
 	}
 
-	resp.RedactedEnvVars, err = org.EnvVarRedaction.Names()
+	resp.RedactedEnvVars, err = org.RedactedEnvVars()
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
+	resp.PiiRedaction = org.PIIRedaction
 
 	resp.SigningOptions = &cpAPI.AttestationServiceInitResponse_SigningOptions{}
 	tsa := s.signingUseCase.GetCurrentTSA()

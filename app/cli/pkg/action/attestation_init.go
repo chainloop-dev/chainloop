@@ -233,6 +233,7 @@ func (action *AttestationInit) Run(ctx context.Context, opts *AttestationInitRun
 		enableAIAgentCollector   bool
 		skipRunnerEnvVars        bool
 		redactedEnvVars          []string
+		piiRedaction             bool
 		// Timestamp Authority URL for new attestations
 		timestampAuthorityURL, signingCAName string
 		uiDashboardURL                       string
@@ -269,6 +270,7 @@ func (action *AttestationInit) Run(ctx context.Context, opts *AttestationInitRun
 		skipRunnerEnvVars = result.GetSkipRunnerEnvVars()
 		// the control plane resolves the names for every mode, so they match its push check
 		redactedEnvVars = result.GetRedactedEnvVars()
+		piiRedaction = result.GetPiiRedaction()
 		signingOpts := result.GetSigningOptions()
 		timestampAuthorityURL = signingOpts.GetTimestampAuthorityUrl()
 		signingCAName = signingOpts.GetSigningCa()
@@ -323,6 +325,7 @@ func (action *AttestationInit) Run(ctx context.Context, opts *AttestationInitRun
 		PoliciesAllowedHostnames: policiesAllowedHostnames,
 		SkipRunnerEnvVars:        skipRunnerEnvVars,
 		RedactedEnvVars:          redactedEnvVars,
+		PIIRedaction:             piiRedaction,
 		SigningOptions: &crafter.SigningOpts{
 			TimestampAuthorityURL: timestampAuthorityURL,
 			SigningCAName:         signingCAName,
