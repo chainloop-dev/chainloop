@@ -51,6 +51,11 @@ func TestRedactIdentities(t *testing.T) {
 			in:   `{"data":{"author":null,"reviewers":null}}`,
 			want: `{"data":{"author":null,"reviewers":null}}`,
 		},
+		{
+			name: "keys in another letter case are redacted, as decoding ignores case",
+			in:   `{"Data":{"Author":{"Login":"jdoe","type":"User"},"REVIEWERS":[{"LOGIN":"a","type":"User","requested":true}]}}`,
+			want: `{"Data":{"Author":{"Login":"[REDACTED]","type":"User"},"REVIEWERS":[{"LOGIN":"[REDACTED]","requested":true,"type":"User"}]}}`,
+		},
 		{name: "invalid JSON", in: `{`, wantErr: true},
 		{name: "author of an invalid type", in: `{"data":{"author":1}}`, wantErr: true},
 		{name: "reviewers of an invalid type", in: `{"data":{"reviewers":"jdoe"}}`, wantErr: true},

@@ -93,8 +93,10 @@ func (o *Organization) RedactedEnvVars() ([]string, error) {
 		return nil, err
 	}
 
+	// Clone so that sorting does not change the stored setting
+	names = slices.Clone(names)
 	if o.PIIRedaction {
-		names = append(slices.Clone(names), runners.KnownIdentityEnvVars()...)
+		names = append(names, runners.KnownIdentityEnvVars()...)
 	}
 
 	slices.Sort(names)
