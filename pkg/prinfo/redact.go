@@ -120,9 +120,15 @@ func redactReviewers(raw, login json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(reviewers)
 }
 
-// setLogin replaces each login field of an account object, in any letter case
+// setLogin replaces each login field of an account object, in any letter case.
+// The schema requires the field, so it adds it when the object has none.
 func setLogin(obj jsonObject, login json.RawMessage) {
-	for _, k := range obj.keys("login") {
+	keys := obj.keys("login")
+	if len(keys) == 0 {
+		keys = []string{"login"}
+	}
+
+	for _, k := range keys {
 		obj[k] = login
 	}
 }

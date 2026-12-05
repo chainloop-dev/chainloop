@@ -56,6 +56,11 @@ func TestRedactIdentities(t *testing.T) {
 			in:   `{"Data":{"Author":{"Login":"jdoe","type":"User"},"REVIEWERS":[{"LOGIN":"a","type":"User","requested":true}]}}`,
 			want: `{"Data":{"Author":{"Login":"[REDACTED]","type":"User"},"REVIEWERS":[{"LOGIN":"[REDACTED]","requested":true,"type":"User"}]}}`,
 		},
+		{
+			name: "an account without a login gets the placeholder",
+			in:   `{"data":{"author":{"type":"User"},"reviewers":[{"type":"User","requested":true}]}}`,
+			want: `{"data":{"author":{"login":"[REDACTED]","type":"User"},"reviewers":[{"login":"[REDACTED]","requested":true,"type":"User"}]}}`,
+		},
 		{name: "invalid JSON", in: `{`, wantErr: true},
 		{name: "author of an invalid type", in: `{"data":{"author":1}}`, wantErr: true},
 		{name: "reviewers of an invalid type", in: `{"data":{"reviewers":"jdoe"}}`, wantErr: true},
