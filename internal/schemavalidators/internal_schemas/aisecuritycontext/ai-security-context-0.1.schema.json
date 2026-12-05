@@ -515,6 +515,11 @@
         "retryable": {
           "type": "boolean",
           "description": "Whether a later run should re-examine this commit: a transient diff-load, triage, or backend/adjudication failure. Absent (false) for a deterministic hole (oversize diff) or a context written before this field existed."
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many times triage tried and failed to classify this commit: the agentic large-diff triage for an oversize commit, or the one-shot triage for any other. At the cap the hole stops retrying and retryable becomes false. Absent (0) for a deterministic skip and on contexts written before this field existed."
         }
       }
     },

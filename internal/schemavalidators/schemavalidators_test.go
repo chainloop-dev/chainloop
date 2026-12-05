@@ -668,6 +668,38 @@ func TestValidateSecurityContextTriageFields(t *testing.T) {
 		require.NoError(t, schemavalidators.ValidateSecurityContext(payload, ""))
 	})
 
+	t.Run("an unresolved entry carrying a triage attempts count", func(t *testing.T) {
+		testCases := []struct {
+			name     string
+			attempts any
+			wantErr  string
+		}{
+			{name: "zero attempts validates", attempts: 0},
+			{name: "positive attempts validates", attempts: 2},
+			{name: "negative attempts is rejected", attempts: -1, wantErr: "minimum"},
+			{name: "fractional attempts is rejected", attempts: 1.5, wantErr: "integer"},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				payload, scan := load(t)
+				scan["unresolved"] = []any{map[string]any{
+					"sha":       "8c948c742bdfc09c4aae6b3c386faeb98f925ff2",
+					"reason":    "triage: provider error",
+					"retryable": true,
+					"attempts":  tc.attempts,
+				}}
+
+				err := schemavalidators.ValidateSecurityContext(payload, "")
+				if tc.wantErr != "" {
+					require.ErrorContains(t, err, tc.wantErr)
+					return
+				}
+				require.NoError(t, err)
+			})
+		}
+	})
+
 	t.Run("an unknown unresolved field is still rejected", func(t *testing.T) {
 		payload, scan := load(t)
 		scan["unresolved"] = []any{map[string]any{
