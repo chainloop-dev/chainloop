@@ -235,6 +235,11 @@ type CommitRef struct {
 	// trailer — the AI coding session(s) that introduced the flaw. Recorded
 	// verbatim by the producer with no DB lookup; sorted + deduped.
 	TraceSessions []string `json:"trace_sessions,omitempty"`
+
+	// TraceChecked is true when the AI coding session lookup of this
+	// introducing commit gave a definite result (sessions found or no session
+	// found), so a later scan can skip the lookup.
+	TraceChecked bool `json:"trace_checked,omitempty"`
 }
 
 // Anchor is a byte-verifiable evidence span. A consumer can re-verify it
@@ -328,6 +333,11 @@ type Fingerprint struct {
 	// the AI coding session(s) that produced the fix. Recorded verbatim by the
 	// producer with no DB lookup; sorted + deduped.
 	TraceSessions []string `json:"trace_sessions,omitempty"`
+
+	// TraceChecked is true when the AI coding session lookup of the fix commit
+	// gave a definite result (sessions found or no session found), so a later
+	// scan can skip the lookup.
+	TraceChecked bool `json:"trace_checked,omitempty"`
 }
 
 // Data is the AI security context payload: the object the producer writes under
