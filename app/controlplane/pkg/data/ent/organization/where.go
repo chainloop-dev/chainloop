@@ -111,6 +111,11 @@ func SkipRunnerEnvVars(v bool) predicate.Organization {
 	return predicate.Organization(sql.FieldEQ(FieldSkipRunnerEnvVars, v))
 }
 
+// PiiRedaction applies equality check predicate on the "pii_redaction" field. It's identical to PiiRedactionEQ.
+func PiiRedaction(v bool) predicate.Organization {
+	return predicate.Organization(sql.FieldEQ(FieldPiiRedaction, v))
+}
+
 // Suspended applies equality check predicate on the "suspended" field. It's identical to SuspendedEQ.
 func Suspended(v bool) predicate.Organization {
 	return predicate.Organization(sql.FieldEQ(FieldSuspended, v))
@@ -439,6 +444,16 @@ func EnvVarRedactionIsNil() predicate.Organization {
 // EnvVarRedactionNotNil applies the NotNil predicate on the "env_var_redaction" field.
 func EnvVarRedactionNotNil() predicate.Organization {
 	return predicate.Organization(sql.FieldNotNull(FieldEnvVarRedaction))
+}
+
+// PiiRedactionEQ applies the EQ predicate on the "pii_redaction" field.
+func PiiRedactionEQ(v bool) predicate.Organization {
+	return predicate.Organization(sql.FieldEQ(FieldPiiRedaction, v))
+}
+
+// PiiRedactionNEQ applies the NEQ predicate on the "pii_redaction" field.
+func PiiRedactionNEQ(v bool) predicate.Organization {
+	return predicate.Organization(sql.FieldNEQ(FieldPiiRedaction, v))
 }
 
 // SuspendedEQ applies the EQ predicate on the "suspended" field.

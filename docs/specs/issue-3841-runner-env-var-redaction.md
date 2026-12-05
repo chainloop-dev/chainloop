@@ -27,6 +27,8 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 
 # Spec issue-3841: Redaction of runner environment variables
 
+Partly superseded by [Spec issue-3842](issue-3842-pii-redaction.md): R-001 and R-005.
+
 ## Summary
 
 Each attestation stores the environment variables that the CLI finds in the CI runner. Some of these variables identify a person, for example the user who started the pipeline. This spec adds an organization setting that replaces the values of those variables with `[REDACTED]`. The setting has three modes: none, a list of identity variables that Chainloop keeps, or a custom list of variable names. The control plane rejects a pushed attestation that does not obey the setting.

@@ -230,6 +230,20 @@ func (_u *OrganizationUpdate) ClearEnvVarRedaction() *OrganizationUpdate {
 	return _u
 }
 
+// SetPiiRedaction sets the "pii_redaction" field.
+func (_u *OrganizationUpdate) SetPiiRedaction(v bool) *OrganizationUpdate {
+	_u.mutation.SetPiiRedaction(v)
+	return _u
+}
+
+// SetNillablePiiRedaction sets the "pii_redaction" field if the given value is not nil.
+func (_u *OrganizationUpdate) SetNillablePiiRedaction(v *bool) *OrganizationUpdate {
+	if v != nil {
+		_u.SetPiiRedaction(*v)
+	}
+	return _u
+}
+
 // SetSuspended sets the "suspended" field.
 func (_u *OrganizationUpdate) SetSuspended(v bool) *OrganizationUpdate {
 	_u.mutation.SetSuspended(v)
@@ -670,6 +684,9 @@ func (_u *OrganizationUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.EnvVarRedactionCleared() {
 		_spec.ClearField(organization.FieldEnvVarRedaction, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.PiiRedaction(); ok {
+		_spec.SetField(organization.FieldPiiRedaction, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Suspended(); ok {
 		_spec.SetField(organization.FieldSuspended, field.TypeBool, value)
@@ -1290,6 +1307,20 @@ func (_u *OrganizationUpdateOne) ClearEnvVarRedaction() *OrganizationUpdateOne {
 	return _u
 }
 
+// SetPiiRedaction sets the "pii_redaction" field.
+func (_u *OrganizationUpdateOne) SetPiiRedaction(v bool) *OrganizationUpdateOne {
+	_u.mutation.SetPiiRedaction(v)
+	return _u
+}
+
+// SetNillablePiiRedaction sets the "pii_redaction" field if the given value is not nil.
+func (_u *OrganizationUpdateOne) SetNillablePiiRedaction(v *bool) *OrganizationUpdateOne {
+	if v != nil {
+		_u.SetPiiRedaction(*v)
+	}
+	return _u
+}
+
 // SetSuspended sets the "suspended" field.
 func (_u *OrganizationUpdateOne) SetSuspended(v bool) *OrganizationUpdateOne {
 	_u.mutation.SetSuspended(v)
@@ -1760,6 +1791,9 @@ func (_u *OrganizationUpdateOne) sqlSave(ctx context.Context) (_node *Organizati
 	}
 	if _u.mutation.EnvVarRedactionCleared() {
 		_spec.ClearField(organization.FieldEnvVarRedaction, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.PiiRedaction(); ok {
+		_spec.SetField(organization.FieldPiiRedaction, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Suspended(); ok {
 		_spec.SetField(organization.FieldSuspended, field.TypeBool, value)

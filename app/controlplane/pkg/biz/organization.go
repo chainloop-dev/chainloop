@@ -20,11 +20,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/auditor/events"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/authz"
 	config "github.com/chainloop-dev/chainloop/app/controlplane/pkg/conf/controlplane/config/v1"
+	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/runners"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	"github.com/chainloop-dev/chainloop/pkg/otelx"
 	"github.com/chainloop-dev/chainloop/pkg/servicelogger"
@@ -57,6 +59,9 @@ type Organization struct {
 	SkipRunnerEnvVars bool
 	// EnvVarRedaction replaces the values of selected env vars with a placeholder in new attestations. nil = no redaction
 	EnvVarRedaction *EnvVarRedaction
+	// PIIRedaction replaces personal data with a placeholder in new attestations: the known identity
+	// env vars, the head commit author, and the PR/MR author and reviewer logins
+	PIIRedaction bool
 	// Suspended indicates whether the organization is suspended
 	Suspended bool
 }
@@ -74,6 +79,26 @@ func (r *EnvVarRedaction) Names() ([]string, error) {
 		return nil, nil
 	}
 	return envredaction.Names(r.Mode, r.EnvVars)
+}
+
+// RedactedEnvVars returns the names of the env vars that the organization redacts: the known
+// identity variables when PII redaction is on, and the custom env var redaction list.
+func (o *Organization) RedactedEnvVars() ([]string, error) {
+	if o == nil {
+		return nil, nil
+	}
+
+	names, err := o.EnvVarRedaction.Names()
+	if err != nil {
+		return nil, err
+	}
+
+	if o.PIIRedaction {
+		names = append(slices.Clone(names), runners.KnownIdentityEnvVars()...)
+	}
+
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }
 
 // normalize validates the setting and returns the value to store. Only the custom mode keeps
@@ -107,6 +132,7 @@ type OrganizationUpdateOpts struct {
 	SkipRunnerEnvVars                   *bool
 	// EnvVarRedaction nil means no change. A value with envredaction.ModeNone clears the setting.
 	EnvVarRedaction *EnvVarRedaction
+	PIIRedaction    *bool
 }
 
 type OrganizationRepo interface {
@@ -277,6 +303,16 @@ func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgName strin
 		// Copy so the caller's opts are not changed
 		o := *opts
 		o.EnvVarRedaction = normalized
+
+		// The known identity mode is deprecated: PII redaction includes its variables.
+		// Older clients still send it, so it turns PII redaction on and clears the env var setting.
+		if normalized.Mode == envredaction.ModeKnownIdentity {
+			if o.PIIRedaction != nil && !*o.PIIRedaction {
+				return nil, NewErrValidationStr("the known identity env var redaction mode requires PII redaction, which is turned off in the same request")
+			}
+			o.PIIRedaction = ToPtr(true)
+			o.EnvVarRedaction = &EnvVarRedaction{Mode: envredaction.ModeNone}
+		}
 		opts = &o
 	}
 

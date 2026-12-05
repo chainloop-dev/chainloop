@@ -113,7 +113,12 @@ message OrganizationServiceUpdateRequest {
   optional bool skip_runner_env_vars = 10;
 
   // Redaction of environment variable values in new attestations. Not set means no change.
+  // TYPE_KNOWN_IDENTITY is deprecated: the control plane turns it into pii_redaction = true.
   EnvVarRedaction env_var_redaction = 11;
+
+  // Replace personal data with "[REDACTED]" in new attestations: the known identity env vars,
+  // the head commit author, and the PR/MR author and reviewer logins. Not set means no change.
+  optional bool pii_redaction = 12;
 }
 
 message OrganizationServiceUpdateResponse {

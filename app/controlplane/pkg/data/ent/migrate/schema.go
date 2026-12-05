@@ -498,6 +498,7 @@ var (
 		{Name: "block_attestations_on_released_versions", Type: field.TypeBool, Default: false},
 		{Name: "skip_runner_env_vars", Type: field.TypeBool, Default: false},
 		{Name: "env_var_redaction", Type: field.TypeJSON, Nullable: true},
+		{Name: "pii_redaction", Type: field.TypeBool, Default: false},
 		{Name: "suspended", Type: field.TypeBool, Default: false},
 	}
 	// OrganizationsTable holds the schema information for the "organizations" table.

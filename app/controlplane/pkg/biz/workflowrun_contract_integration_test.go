@@ -39,6 +39,8 @@ import (
 const (
 	attestationFull  = "testdata/attestations/full.json"
 	attestationEmpty = "testdata/attestations/empty.json"
+	// carries a git.head subject with a clear author name and email
+	attestationGitSubject = "testdata/attestations/with-git-subject.json"
 )
 
 // The contract is what the organization agreed the run had to produce. It has
@@ -271,24 +273,32 @@ func (s *workflowRunContractIntegrationTestSuite) TestValidateAttestationContrac
 	})
 }
 
-// The CLI redacts env vars before it signs, so an older or modified CLI can push
-// the real values. The control plane checks the org setting at push time.
+// The CLI redacts env vars and the commit author before it signs, so an older or
+// modified CLI can push the real values. The control plane checks the org settings at push time.
 // full.json carries the env vars {"owner": "john-c@chainloop.dev", "project": "chatgpt"}.
-func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesEnvVarRedaction() {
+func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesRedaction() {
 	// env var name in full.json
 	const projectEnvVar = "project"
 
 	testCases := []struct {
 		name        string
 		redaction   *biz.EnvVarRedaction
+		pii         bool
 		attestation string
 		wantErr     string
 	}{
 		{name: "no redaction accepts clear values", attestation: attestationFull},
+		{name: "no redaction accepts a clear commit author", attestation: attestationGitSubject},
 		{
-			name:        "known identity with no identity vars in the attestation is accepted",
-			redaction:   &biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity},
+			name:        "PII redaction with no identity vars or commit in the attestation is accepted",
+			pii:         true,
 			attestation: attestationFull,
+		},
+		{
+			name:        "PII redaction rejects a clear commit author",
+			pii:         true,
+			attestation: attestationGitSubject,
+			wantErr:     "the commit author name, the commit author email must be redacted because of the organization PII redaction setting",
 		},
 		{
 			name:        "custom redaction of a variable that is absent is accepted",
@@ -311,7 +321,7 @@ func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesEnv
 	for i, tc := range testCases {
 		s.Run(tc.name, func() {
 			ctx := context.Background()
-			s.setOrgEnvVarRedaction(ctx, tc.redaction)
+			s.setOrgRedaction(ctx, tc.redaction, tc.pii)
 			run := s.newRunWithContract(fmt.Sprintf("redaction-%d", i), "  materials: []")
 			bundleBytes := testhelpers.BundleBytesFromEnvelope(s.T(), tc.attestation)
 
@@ -338,14 +348,14 @@ func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesEnv
 	}
 }
 
-func (s *workflowRunContractIntegrationTestSuite) setOrgEnvVarRedaction(ctx context.Context, r *biz.EnvVarRedaction) {
+func (s *workflowRunContractIntegrationTestSuite) setOrgRedaction(ctx context.Context, r *biz.EnvVarRedaction, pii bool) {
 	s.T().Helper()
 	orgUUID, err := uuid.Parse(s.org.ID)
 	require.NoError(s.T(), err)
 	if r == nil {
 		r = &biz.EnvVarRedaction{Mode: envredaction.ModeNone}
 	}
-	_, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{EnvVarRedaction: r})
+	_, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{EnvVarRedaction: r, PIIRedaction: &pii})
 	require.NoError(s.T(), err)
 }
 

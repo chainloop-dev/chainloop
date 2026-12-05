@@ -736,9 +736,10 @@ type EnvVarRedaction_Type int32
 const (
 	// no redaction
 	EnvVarRedaction_TYPE_UNSPECIFIED EnvVarRedaction_Type = 0
-	// redact the variables that Chainloop runner integrations mark as identifying a person
+	// Replaced by the pii_redaction organization setting, kept for older clients.
+	// The control plane turns an update with this type into pii_redaction = true and no env var redaction.
 	EnvVarRedaction_TYPE_KNOWN_IDENTITY EnvVarRedaction_Type = 1
-	// redact only the variables listed in env_vars
+	// redact the variables listed in env_vars, in addition to the ones of pii_redaction
 	EnvVarRedaction_TYPE_CUSTOM EnvVarRedaction_Type = 2
 )
 
@@ -2522,8 +2523,11 @@ type OrgItem struct {
 	SkipRunnerEnvVars bool `protobuf:"varint,12,opt,name=skip_runner_env_vars,json=skipRunnerEnvVars,proto3" json:"skip_runner_env_vars,omitempty"`
 	// Redaction of the values of environment variables stored in new attestations
 	EnvVarRedaction *EnvVarRedaction `protobuf:"bytes,13,opt,name=env_var_redaction,json=envVarRedaction,proto3" json:"env_var_redaction,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Whether personal data is replaced with "[REDACTED]" in new attestations: the known identity env vars,
+	// the head commit author, and the PR/MR author and reviewer logins
+	PiiRedaction  bool `protobuf:"varint,14,opt,name=pii_redaction,json=piiRedaction,proto3" json:"pii_redaction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OrgItem) Reset() {
@@ -2645,6 +2649,13 @@ func (x *OrgItem) GetEnvVarRedaction() *EnvVarRedaction {
 		return x.EnvVarRedaction
 	}
 	return nil
+}
+
+func (x *OrgItem) GetPiiRedaction() bool {
+	if x != nil {
+		return x.PiiRedaction
+	}
+	return false
 }
 
 // EnvVarRedaction configures which environment variable values are replaced with "[REDACTED]"
@@ -3601,7 +3612,7 @@ const file_controlplane_v1_response_messages_proto_rawDesc = "" +
 	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
 	"updated_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x123\n" +
-	"\x04role\x18\x06 \x01(\x0e2\x1f.controlplane.v1.MembershipRoleR\x04role\"\xb1\b\n" +
+	"\x04role\x18\x06 \x01(\x0e2\x1f.controlplane.v1.MembershipRoleR\x04role\"\xd6\b\n" +
 	"\aOrgItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x129\n" +
@@ -3618,7 +3629,8 @@ const file_controlplane_v1_response_messages_proto_rawDesc = "" +
 	" \x01(\bR\x16enableAiAgentCollector\x12T\n" +
 	"'block_attestations_on_released_versions\x18\v \x01(\bR#blockAttestationsOnReleasedVersions\x12/\n" +
 	"\x14skip_runner_env_vars\x18\f \x01(\bR\x11skipRunnerEnvVars\x12L\n" +
-	"\x11env_var_redaction\x18\r \x01(\v2 .controlplane.v1.EnvVarRedactionR\x0fenvVarRedaction\"\xb4\x01\n" +
+	"\x11env_var_redaction\x18\r \x01(\v2 .controlplane.v1.EnvVarRedactionR\x0fenvVarRedaction\x12#\n" +
+	"\rpii_redaction\x18\x0e \x01(\bR\fpiiRedaction\"\xb4\x01\n" +
 	"\x1fPolicyViolationBlockingStrategy\x122\n" +
 	".POLICY_VIOLATION_BLOCKING_STRATEGY_UNSPECIFIED\x10\x00\x12,\n" +
 	"(POLICY_VIOLATION_BLOCKING_STRATEGY_BLOCK\x10\x01\x12/\n" +

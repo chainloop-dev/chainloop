@@ -16,12 +16,16 @@
 package materials
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
+	api "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
+	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
+	"github.com/chainloop-dev/chainloop/pkg/casclient"
 	"github.com/chainloop-dev/chainloop/pkg/prinfo"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
@@ -188,4 +192,51 @@ func TestChainloopPRInfoCrafter_WrongMaterialType(t *testing.T) {
 	_, err := NewChainloopPRInfoCrafter(schema, nil, &logger)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "material type is not chainloop_pr_info")
+}
+
+func TestChainloopPRInfoCrafter_PIIRedaction(t *testing.T) {
+	const evidence = `{"chainloop.material.evidence.id":"CHAINLOOP_PR_INFO","schema":"https://schemas.chainloop.dev/prinfo/1.3/pr-info.schema.json",` +
+		`"data":{"platform":"github","type":"pull_request","number":"1","url":"https://github.com/org/repo/pull/1",` +
+		`"author":{"login":"jdoe","type":"User"},"reviewers":[{"login":"asmith","type":"User","requested":true,"review_status":"APPROVED"}]}}`
+
+	testCases := []struct {
+		name   string
+		redact bool
+	}{
+		{name: "redaction on stores the redacted content", redact: true},
+		{name: "redaction off stores the file as it is"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "pr-info.json")
+			require.NoError(t, os.WriteFile(path, []byte(evidence), 0600))
+
+			logger := zerolog.Nop()
+			schema := &schemaapi.CraftingSchema_Material{Name: "pr", Type: schemaapi.CraftingSchema_Material_CHAINLOOP_PR_INFO}
+			crafter, err := NewChainloopPRInfoCrafter(schema, &casclient.CASBackend{Name: "inline"}, &logger, WithPRInfoPIIRedaction(tc.redact))
+			require.NoError(t, err)
+
+			got, err := crafter.Craft(context.TODO(), path)
+			require.NoError(t, err)
+
+			stored := got.Material.GetArtifact().GetContent()
+			_, marked := got.Material.Annotations[api.AnnotationMaterialPIIRedacted]
+			assert.Equal(t, tc.redact, marked)
+			if !tc.redact {
+				assert.Equal(t, evidence, string(stored))
+				assert.Nil(t, got.Content)
+				return
+			}
+
+			// policies get the same bytes that are stored
+			assert.Equal(t, stored, got.Content)
+
+			var ev prinfo.Evidence
+			require.NoError(t, json.Unmarshal(stored, &ev))
+			assert.Equal(t, &prinfo.Author{Login: envredaction.RedactedValue, Type: "User"}, ev.Data.Author)
+			assert.Equal(t, []prinfo.Reviewer{{Login: envredaction.RedactedValue, Type: "User", Requested: true, ReviewStatus: "APPROVED"}}, ev.Data.Reviewers)
+			assert.Equal(t, "https://github.com/org/repo/pull/1", ev.Data.URL)
+		})
+	}
 }

@@ -192,6 +192,20 @@ func (_c *OrganizationCreate) SetEnvVarRedaction(v *biz.EnvVarRedaction) *Organi
 	return _c
 }
 
+// SetPiiRedaction sets the "pii_redaction" field.
+func (_c *OrganizationCreate) SetPiiRedaction(v bool) *OrganizationCreate {
+	_c.mutation.SetPiiRedaction(v)
+	return _c
+}
+
+// SetNillablePiiRedaction sets the "pii_redaction" field if the given value is not nil.
+func (_c *OrganizationCreate) SetNillablePiiRedaction(v *bool) *OrganizationCreate {
+	if v != nil {
+		_c.SetPiiRedaction(*v)
+	}
+	return _c
+}
+
 // SetSuspended sets the "suspended" field.
 func (_c *OrganizationCreate) SetSuspended(v bool) *OrganizationCreate {
 	_c.mutation.SetSuspended(v)
@@ -422,6 +436,10 @@ func (_c *OrganizationCreate) defaults() {
 		v := organization.DefaultSkipRunnerEnvVars
 		_c.mutation.SetSkipRunnerEnvVars(v)
 	}
+	if _, ok := _c.mutation.PiiRedaction(); !ok {
+		v := organization.DefaultPiiRedaction
+		_c.mutation.SetPiiRedaction(v)
+	}
 	if _, ok := _c.mutation.Suspended(); !ok {
 		v := organization.DefaultSuspended
 		_c.mutation.SetSuspended(v)
@@ -460,6 +478,9 @@ func (_c *OrganizationCreate) check() error {
 	}
 	if _, ok := _c.mutation.SkipRunnerEnvVars(); !ok {
 		return &ValidationError{Name: "skip_runner_env_vars", err: errors.New(`ent: missing required field "Organization.skip_runner_env_vars"`)}
+	}
+	if _, ok := _c.mutation.PiiRedaction(); !ok {
+		return &ValidationError{Name: "pii_redaction", err: errors.New(`ent: missing required field "Organization.pii_redaction"`)}
 	}
 	if _, ok := _c.mutation.Suspended(); !ok {
 		return &ValidationError{Name: "suspended", err: errors.New(`ent: missing required field "Organization.suspended"`)}
@@ -551,6 +572,10 @@ func (_c *OrganizationCreate) createSpec() (*Organization, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.EnvVarRedaction(); ok {
 		_spec.SetField(organization.FieldEnvVarRedaction, field.TypeJSON, value)
 		_node.EnvVarRedaction = value
+	}
+	if value, ok := _c.mutation.PiiRedaction(); ok {
+		_spec.SetField(organization.FieldPiiRedaction, field.TypeBool, value)
+		_node.PiiRedaction = value
 	}
 	if value, ok := _c.mutation.Suspended(); ok {
 		_spec.SetField(organization.FieldSuspended, field.TypeBool, value)
@@ -926,6 +951,18 @@ func (u *OrganizationUpsert) ClearEnvVarRedaction() *OrganizationUpsert {
 	return u
 }
 
+// SetPiiRedaction sets the "pii_redaction" field.
+func (u *OrganizationUpsert) SetPiiRedaction(v bool) *OrganizationUpsert {
+	u.Set(organization.FieldPiiRedaction, v)
+	return u
+}
+
+// UpdatePiiRedaction sets the "pii_redaction" field to the value that was provided on create.
+func (u *OrganizationUpsert) UpdatePiiRedaction() *OrganizationUpsert {
+	u.SetExcluded(organization.FieldPiiRedaction)
+	return u
+}
+
 // SetSuspended sets the "suspended" field.
 func (u *OrganizationUpsert) SetSuspended(v bool) *OrganizationUpsert {
 	u.Set(organization.FieldSuspended, v)
@@ -1189,6 +1226,20 @@ func (u *OrganizationUpsertOne) UpdateEnvVarRedaction() *OrganizationUpsertOne {
 func (u *OrganizationUpsertOne) ClearEnvVarRedaction() *OrganizationUpsertOne {
 	return u.Update(func(s *OrganizationUpsert) {
 		s.ClearEnvVarRedaction()
+	})
+}
+
+// SetPiiRedaction sets the "pii_redaction" field.
+func (u *OrganizationUpsertOne) SetPiiRedaction(v bool) *OrganizationUpsertOne {
+	return u.Update(func(s *OrganizationUpsert) {
+		s.SetPiiRedaction(v)
+	})
+}
+
+// UpdatePiiRedaction sets the "pii_redaction" field to the value that was provided on create.
+func (u *OrganizationUpsertOne) UpdatePiiRedaction() *OrganizationUpsertOne {
+	return u.Update(func(s *OrganizationUpsert) {
+		s.UpdatePiiRedaction()
 	})
 }
 
@@ -1624,6 +1675,20 @@ func (u *OrganizationUpsertBulk) UpdateEnvVarRedaction() *OrganizationUpsertBulk
 func (u *OrganizationUpsertBulk) ClearEnvVarRedaction() *OrganizationUpsertBulk {
 	return u.Update(func(s *OrganizationUpsert) {
 		s.ClearEnvVarRedaction()
+	})
+}
+
+// SetPiiRedaction sets the "pii_redaction" field.
+func (u *OrganizationUpsertBulk) SetPiiRedaction(v bool) *OrganizationUpsertBulk {
+	return u.Update(func(s *OrganizationUpsert) {
+		s.SetPiiRedaction(v)
+	})
+}
+
+// UpdatePiiRedaction sets the "pii_redaction" field to the value that was provided on create.
+func (u *OrganizationUpsertBulk) UpdatePiiRedaction() *OrganizationUpsertBulk {
+	return u.Update(func(s *OrganizationUpsert) {
+		s.UpdatePiiRedaction()
 	})
 }
 

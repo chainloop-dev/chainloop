@@ -241,8 +241,12 @@ func init() {
 	organizationDescSkipRunnerEnvVars := organizationFields[12].Descriptor()
 	// organization.DefaultSkipRunnerEnvVars holds the default value on creation for the skip_runner_env_vars field.
 	organization.DefaultSkipRunnerEnvVars = organizationDescSkipRunnerEnvVars.Default.(bool)
+	// organizationDescPiiRedaction is the schema descriptor for pii_redaction field.
+	organizationDescPiiRedaction := organizationFields[14].Descriptor()
+	// organization.DefaultPiiRedaction holds the default value on creation for the pii_redaction field.
+	organization.DefaultPiiRedaction = organizationDescPiiRedaction.Default.(bool)
 	// organizationDescSuspended is the schema descriptor for suspended field.
-	organizationDescSuspended := organizationFields[14].Descriptor()
+	organizationDescSuspended := organizationFields[15].Descriptor()
 	// organization.DefaultSuspended holds the default value on creation for the suspended field.
 	organization.DefaultSuspended = organizationDescSuspended.Default.(bool)
 	// organizationDescID is the schema descriptor for id field.

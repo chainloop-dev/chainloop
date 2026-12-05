@@ -69,6 +69,9 @@ func (Organization) Fields() []ent.Field {
 		// env_var_redaction replaces the values of selected env vars with a placeholder in new attestations.
 		// Empty means no redaction.
 		field.JSON("env_var_redaction", &biz.EnvVarRedaction{}).Optional(),
+		// pii_redaction replaces personal data with a placeholder in new attestations: the known
+		// identity env vars, the head commit author, and the PR/MR author and reviewer logins.
+		field.Bool("pii_redaction").Default(false),
 		// Suspended orgs are blocked from all operations.
 		field.Bool("suspended").Default(false),
 	}

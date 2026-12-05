@@ -385,6 +385,9 @@ type CraftingOpts struct {
 	// SkipSecretRedaction stores evidence exactly as captured, without stripping
 	// secrets out of it first. Only material types that redact honour it.
 	SkipSecretRedaction bool
+	// PIIRedaction replaces the personal data of the material types that hold it
+	// with a placeholder. Today only the PR info material honours it.
+	PIIRedaction bool
 }
 
 //nolint:gocyclo
@@ -456,7 +459,7 @@ func Craft(ctx context.Context, materialSchema *schemaapi.CraftingSchema_Materia
 	case schemaapi.CraftingSchema_Material_CHAINLOOP_RUNNER_CONTEXT:
 		crafter, err = NewRunnerContextCrafter(materialSchema, casBackend, logger)
 	case schemaapi.CraftingSchema_Material_CHAINLOOP_PR_INFO:
-		crafter, err = NewChainloopPRInfoCrafter(materialSchema, casBackend, logger)
+		crafter, err = NewChainloopPRInfoCrafter(materialSchema, casBackend, logger, WithPRInfoPIIRedaction(opts.PIIRedaction))
 	case schemaapi.CraftingSchema_Material_GITLEAKS_JSON:
 		crafter, err = NewGitleaksReportCrafter(materialSchema, casBackend, logger)
 	case schemaapi.CraftingSchema_Material_YELP_DETECT_SECRETS_BASELINE:

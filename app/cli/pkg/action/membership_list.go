@@ -40,6 +40,7 @@ type OrgItem struct {
 	BlockAttestationsOnReleasedVersions bool                 `json:"blockAttestationsOnReleasedVersions"`
 	SkipRunnerEnvVars                   bool                 `json:"skipRunnerEnvVars"`
 	EnvVarRedaction                     *EnvVarRedactionItem `json:"envVarRedaction,omitempty"`
+	PIIRedaction                        bool                 `json:"piiRedaction"`
 }
 
 type MembershipItem struct {
@@ -146,6 +147,7 @@ func pbOrgItemToAction(in *pb.OrgItem) *OrgItem {
 		BlockAttestationsOnReleasedVersions: in.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   in.SkipRunnerEnvVars,
 		EnvVarRedaction:                     pbEnvVarRedactionToAction(in.GetEnvVarRedaction()),
+		PIIRedaction:                        in.GetPiiRedaction(),
 	}
 
 	if in.DefaultPolicyViolationStrategy == pb.OrgItem_POLICY_VIOLATION_BLOCKING_STRATEGY_BLOCK {

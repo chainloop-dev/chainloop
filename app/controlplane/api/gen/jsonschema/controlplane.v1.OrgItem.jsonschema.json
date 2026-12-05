@@ -42,6 +42,10 @@
       "$ref": "controlplane.v1.EnvVarRedaction.jsonschema.json",
       "description": "Redaction of the values of environment variables stored in new attestations"
     },
+    "^(pii_redaction)$": {
+      "description": "Whether personal data is replaced with \"[REDACTED]\" in new attestations: the known identity env vars,\n the head commit author, and the PR/MR author and reviewer logins",
+      "type": "boolean"
+    },
     "^(policy_allowed_hostnames)$": {
       "items": {
         "type": "string"
@@ -109,6 +113,10 @@
     },
     "name": {
       "type": "string"
+    },
+    "piiRedaction": {
+      "description": "Whether personal data is replaced with \"[REDACTED]\" in new attestations: the known identity env vars,\n the head commit author, and the PR/MR author and reviewer logins",
+      "type": "boolean"
     },
     "policyAllowedHostnames": {
       "items": {

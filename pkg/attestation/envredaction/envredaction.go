@@ -84,10 +84,16 @@ func Apply(env map[string]string, names []string) {
 func Violations(env map[string]string, names []string) []string {
 	var out []string
 	for _, name := range names {
-		if v := env[name]; v != "" && v != RedactedValue {
+		if IsClear(env[name]) {
 			out = append(out, name)
 		}
 	}
 	slices.Sort(out)
 	return out
+}
+
+// IsClear reports whether a value that the setting redacts still holds data:
+// it is not empty and it is not the placeholder.
+func IsClear(v string) bool {
+	return v != "" && v != RedactedValue
 }

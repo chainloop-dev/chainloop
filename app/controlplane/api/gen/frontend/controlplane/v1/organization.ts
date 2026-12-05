@@ -101,8 +101,16 @@ export interface OrganizationServiceUpdateRequest {
   skipRunnerEnvVars?:
     | boolean
     | undefined;
-  /** Redaction of environment variable values in new attestations. Not set means no change. */
+  /**
+   * Redaction of environment variable values in new attestations. Not set means no change.
+   * TYPE_KNOWN_IDENTITY is deprecated: the control plane turns it into pii_redaction = true.
+   */
   envVarRedaction?: EnvVarRedaction;
+  /**
+   * Replace personal data with "[REDACTED]" in new attestations: the known identity env vars,
+   * the head commit author, and the PR/MR author and reviewer logins. Not set means no change.
+   */
+  piiRedaction?: boolean | undefined;
 }
 
 export interface OrganizationServiceUpdateResponse {
@@ -697,6 +705,7 @@ function createBaseOrganizationServiceUpdateRequest(): OrganizationServiceUpdate
     blockAttestationsOnReleasedVersions: undefined,
     skipRunnerEnvVars: undefined,
     envVarRedaction: undefined,
+    piiRedaction: undefined,
   };
 }
 
@@ -734,6 +743,9 @@ export const OrganizationServiceUpdateRequest = {
     }
     if (message.envVarRedaction !== undefined) {
       EnvVarRedaction.encode(message.envVarRedaction, writer.uint32(90).fork()).ldelim();
+    }
+    if (message.piiRedaction !== undefined) {
+      writer.uint32(96).bool(message.piiRedaction);
     }
     return writer;
   },
@@ -822,6 +834,13 @@ export const OrganizationServiceUpdateRequest = {
 
           message.envVarRedaction = EnvVarRedaction.decode(reader, reader.uint32());
           continue;
+        case 12:
+          if (tag !== 96) {
+            break;
+          }
+
+          message.piiRedaction = reader.bool();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -856,6 +875,7 @@ export const OrganizationServiceUpdateRequest = {
         : undefined,
       skipRunnerEnvVars: isSet(object.skipRunnerEnvVars) ? Boolean(object.skipRunnerEnvVars) : undefined,
       envVarRedaction: isSet(object.envVarRedaction) ? EnvVarRedaction.fromJSON(object.envVarRedaction) : undefined,
+      piiRedaction: isSet(object.piiRedaction) ? Boolean(object.piiRedaction) : undefined,
     };
   },
 
@@ -882,6 +902,7 @@ export const OrganizationServiceUpdateRequest = {
     message.skipRunnerEnvVars !== undefined && (obj.skipRunnerEnvVars = message.skipRunnerEnvVars);
     message.envVarRedaction !== undefined &&
       (obj.envVarRedaction = message.envVarRedaction ? EnvVarRedaction.toJSON(message.envVarRedaction) : undefined);
+    message.piiRedaction !== undefined && (obj.piiRedaction = message.piiRedaction);
     return obj;
   },
 
@@ -908,6 +929,7 @@ export const OrganizationServiceUpdateRequest = {
     message.envVarRedaction = (object.envVarRedaction !== undefined && object.envVarRedaction !== null)
       ? EnvVarRedaction.fromPartial(object.envVarRedaction)
       : undefined;
+    message.piiRedaction = object.piiRedaction ?? undefined;
     return message;
   },
 };

@@ -11,6 +11,10 @@
       "description": "Whether AI agent config collection is enabled at the org level",
       "type": "boolean"
     },
+    "^(piiRedaction)$": {
+      "description": "Replace the head commit author and the PR/MR author and reviewer logins with \"[REDACTED]\".\n The control plane enforces it at push.",
+      "type": "boolean"
+    },
     "^(policiesAllowedHostnames)$": {
       "description": "array of hostnames that are allowed to be used in the policies",
       "items": {
@@ -53,6 +57,10 @@
     "organization": {
       "description": "organization name",
       "type": "string"
+    },
+    "pii_redaction": {
+      "description": "Replace the head commit author and the PR/MR author and reviewer logins with \"[REDACTED]\".\n The control plane enforces it at push.",
+      "type": "boolean"
     },
     "policies_allowed_hostnames": {
       "description": "array of hostnames that are allowed to be used in the policies",

@@ -276,10 +276,16 @@ func ExtractPredicate(envelope *dsse.Envelope) (NormalizablePredicate, error) {
 	}
 
 	// 2 - Extract the Chainloop predicate from the in-toto statement
+	return PredicateFromStatement(statement)
+}
+
+// PredicateFromStatement extracts the Chainloop attestation predicate from an in-toto statement
+// that the caller already decoded, for callers that also read the statement itself.
+func PredicateFromStatement(statement *intoto.Statement) (NormalizablePredicate, error) {
 	switch statement.PredicateType {
 	case PredicateTypeV02:
 		var predicate ProvenancePredicateV02
-		if err = extractPredicate(statement, &predicate); err != nil {
+		if err := extractPredicate(statement, &predicate); err != nil {
 			return nil, fmt.Errorf("extracting predicate: %w", err)
 		}
 
@@ -357,8 +363,8 @@ func (p *ProvenancePredicateCommon) GetMetadata() *Metadata {
 const (
 	// Subject names
 	SubjectGitHead                               = "git.head"
-	subjectGitAnnotationAuthorEmail              = "author.email"
-	subjectGitAnnotationAuthorName               = "author.name"
+	SubjectGitAnnotationAuthorEmail              = "author.email"
+	SubjectGitAnnotationAuthorName               = "author.name"
 	subjectGitAnnotationAuthorVerificationStatus = "author.verification_status"
 	subjectGitAnnotationWhen                     = "date"
 	subjectGitAnnotationMessage                  = "message"
@@ -366,3 +372,18 @@ const (
 	subjectGitAnnotationSignature                = "signature"
 	subjectGitAnnotationSignatureAlgorithm       = "signature.algorithm"
 )
+
+// GitHeadAuthor returns the author name and email that the git.head subject of a
+// statement records. ok is false when the statement has no git.head subject.
+func GitHeadAuthor(statement *intoto.Statement) (name, email string, ok bool) {
+	for _, subject := range statement.GetSubject() {
+		if subject.GetName() != SubjectGitHead {
+			continue
+		}
+
+		fields := subject.GetAnnotations().GetFields()
+		return fields[SubjectGitAnnotationAuthorName].GetStringValue(), fields[SubjectGitAnnotationAuthorEmail].GetStringValue(), true
+	}
+
+	return "", "", false
+}

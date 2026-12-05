@@ -129,6 +129,7 @@ func bizOrgToPb(m *biz.Organization) *pb.OrgItem {
 		BlockAttestationsOnReleasedVersions: m.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   m.SkipRunnerEnvVars,
 		EnvVarRedaction:                     bizEnvVarRedactionToPb(m.EnvVarRedaction),
+		PiiRedaction:                        m.PIIRedaction,
 	}
 
 	if m.APITokenInactivityThresholdDays != nil {

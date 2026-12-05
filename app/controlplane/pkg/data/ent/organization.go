@@ -46,6 +46,8 @@ type Organization struct {
 	SkipRunnerEnvVars bool `json:"skip_runner_env_vars,omitempty"`
 	// EnvVarRedaction holds the value of the "env_var_redaction" field.
 	EnvVarRedaction *biz.EnvVarRedaction `json:"env_var_redaction,omitempty"`
+	// PiiRedaction holds the value of the "pii_redaction" field.
+	PiiRedaction bool `json:"pii_redaction,omitempty"`
 	// Suspended holds the value of the "suspended" field.
 	Suspended bool `json:"suspended,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -167,7 +169,7 @@ func (*Organization) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case organization.FieldPoliciesAllowedHostnames, organization.FieldEnvVarRedaction:
 			values[i] = new([]byte)
-		case organization.FieldBlockOnPolicyViolation, organization.FieldPreventImplicitWorkflowCreation, organization.FieldRestrictContractCreationToOrgAdmins, organization.FieldEnableAiAgentCollector, organization.FieldBlockAttestationsOnReleasedVersions, organization.FieldSkipRunnerEnvVars, organization.FieldSuspended:
+		case organization.FieldBlockOnPolicyViolation, organization.FieldPreventImplicitWorkflowCreation, organization.FieldRestrictContractCreationToOrgAdmins, organization.FieldEnableAiAgentCollector, organization.FieldBlockAttestationsOnReleasedVersions, organization.FieldSkipRunnerEnvVars, organization.FieldPiiRedaction, organization.FieldSuspended:
 			values[i] = new(sql.NullBool)
 		case organization.FieldAPITokenInactivityThresholdDays:
 			values[i] = new(sql.NullInt64)
@@ -280,6 +282,12 @@ func (_m *Organization) assignValues(columns []string, values []any) error {
 				if err := json.Unmarshal(*value, &_m.EnvVarRedaction); err != nil {
 					return fmt.Errorf("unmarshal field env_var_redaction: %w", err)
 				}
+			}
+		case organization.FieldPiiRedaction:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field pii_redaction", values[i])
+			} else if value.Valid {
+				_m.PiiRedaction = value.Bool
 			}
 		case organization.FieldSuspended:
 			if value, ok := values[i].(*sql.NullBool); !ok {
@@ -408,6 +416,9 @@ func (_m *Organization) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("env_var_redaction=")
 	builder.WriteString(fmt.Sprintf("%v", _m.EnvVarRedaction))
+	builder.WriteString(", ")
+	builder.WriteString("pii_redaction=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PiiRedaction))
 	builder.WriteString(", ")
 	builder.WriteString("suspended=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Suspended))

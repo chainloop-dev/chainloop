@@ -126,6 +126,7 @@ func (s *OrganizationService) Update(ctx context.Context, req *pb.OrganizationSe
 		BlockAttestationsOnReleasedVersions: req.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   req.SkipRunnerEnvVars,
 		EnvVarRedaction:                     pbEnvVarRedactionToBiz(req.EnvVarRedaction),
+		PIIRedaction:                        req.PiiRedaction,
 	})
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)

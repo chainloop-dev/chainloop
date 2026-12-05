@@ -10116,6 +10116,7 @@ type OrganizationMutation struct {
 	block_attestations_on_released_versions  *bool
 	skip_runner_env_vars                     *bool
 	env_var_redaction                        **biz.EnvVarRedaction
+	pii_redaction                            *bool
 	suspended                                *bool
 	clearedFields                            map[string]struct{}
 	memberships                              map[uuid.UUID]struct{}
@@ -10811,6 +10812,42 @@ func (m *OrganizationMutation) ResetEnvVarRedaction() {
 	delete(m.clearedFields, organization.FieldEnvVarRedaction)
 }
 
+// SetPiiRedaction sets the "pii_redaction" field.
+func (m *OrganizationMutation) SetPiiRedaction(b bool) {
+	m.pii_redaction = &b
+}
+
+// PiiRedaction returns the value of the "pii_redaction" field in the mutation.
+func (m *OrganizationMutation) PiiRedaction() (r bool, exists bool) {
+	v := m.pii_redaction
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPiiRedaction returns the old "pii_redaction" field's value of the Organization entity.
+// If the Organization object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OrganizationMutation) OldPiiRedaction(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPiiRedaction is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPiiRedaction requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPiiRedaction: %w", err)
+	}
+	return oldValue.PiiRedaction, nil
+}
+
+// ResetPiiRedaction resets all changes to the "pii_redaction" field.
+func (m *OrganizationMutation) ResetPiiRedaction() {
+	m.pii_redaction = nil
+}
+
 // SetSuspended sets the "suspended" field.
 func (m *OrganizationMutation) SetSuspended(b bool) {
 	m.suspended = &b
@@ -11367,7 +11404,7 @@ func (m *OrganizationMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OrganizationMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.name != nil {
 		fields = append(fields, organization.FieldName)
 	}
@@ -11407,6 +11444,9 @@ func (m *OrganizationMutation) Fields() []string {
 	if m.env_var_redaction != nil {
 		fields = append(fields, organization.FieldEnvVarRedaction)
 	}
+	if m.pii_redaction != nil {
+		fields = append(fields, organization.FieldPiiRedaction)
+	}
 	if m.suspended != nil {
 		fields = append(fields, organization.FieldSuspended)
 	}
@@ -11444,6 +11484,8 @@ func (m *OrganizationMutation) Field(name string) (ent.Value, bool) {
 		return m.SkipRunnerEnvVars()
 	case organization.FieldEnvVarRedaction:
 		return m.EnvVarRedaction()
+	case organization.FieldPiiRedaction:
+		return m.PiiRedaction()
 	case organization.FieldSuspended:
 		return m.Suspended()
 	}
@@ -11481,6 +11523,8 @@ func (m *OrganizationMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldSkipRunnerEnvVars(ctx)
 	case organization.FieldEnvVarRedaction:
 		return m.OldEnvVarRedaction(ctx)
+	case organization.FieldPiiRedaction:
+		return m.OldPiiRedaction(ctx)
 	case organization.FieldSuspended:
 		return m.OldSuspended(ctx)
 	}
@@ -11582,6 +11626,13 @@ func (m *OrganizationMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetEnvVarRedaction(v)
+		return nil
+	case organization.FieldPiiRedaction:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPiiRedaction(v)
 		return nil
 	case organization.FieldSuspended:
 		v, ok := value.(bool)
@@ -11719,6 +11770,9 @@ func (m *OrganizationMutation) ResetField(name string) error {
 		return nil
 	case organization.FieldEnvVarRedaction:
 		m.ResetEnvVarRedaction()
+		return nil
+	case organization.FieldPiiRedaction:
+		m.ResetPiiRedaction()
 		return nil
 	case organization.FieldSuspended:
 		m.ResetSuspended()
