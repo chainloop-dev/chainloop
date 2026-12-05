@@ -1196,3 +1196,91 @@ func TestValidateSecurityContextTraceSessions(t *testing.T) {
 		})
 	}
 }
+
+// TestValidateSecurityContextTraceChecked covers the optional trace_checked mark
+// on a fix commit (fingerprint) and on an introducing commit (introduced_by[]).
+// The producer sets it when the AI coding session lookup of the commit gave a
+// definite result, so that the next scan can skip the commit (PFM-8487).
+func TestValidateSecurityContextTraceChecked(t *testing.T) {
+	loadPayload := func(t *testing.T) map[string]any {
+		t.Helper()
+		f, err := os.ReadFile("./testdata/ai_security_context_valid.json")
+		require.NoError(t, err)
+
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal(f, &payload))
+		return payload
+	}
+
+	firstFingerprint := func(t *testing.T, payload map[string]any) map[string]any {
+		t.Helper()
+		fps, ok := payload["fingerprints"].([]any)
+		require.True(t, ok)
+		require.NotEmpty(t, fps)
+		fp, ok := fps[0].(map[string]any)
+		require.True(t, ok)
+		return fp
+	}
+
+	firstIntroducedBy := func(t *testing.T, fp map[string]any) map[string]any {
+		t.Helper()
+		origins, ok := fp["introduced_by"].([]any)
+		require.True(t, ok)
+		require.NotEmpty(t, origins)
+		origin, ok := origins[0].(map[string]any)
+		require.True(t, ok)
+		return origin
+	}
+
+	t.Run("the fixture carries trace_checked on both commit roles", func(t *testing.T) {
+		payload := loadPayload(t)
+		fp := firstFingerprint(t, payload)
+		require.Equal(t, true, fp["trace_checked"], "fix commit should carry trace_checked")
+		require.Equal(t, true, firstIntroducedBy(t, fp)["trace_checked"], "introducing commit should carry trace_checked")
+		require.NoError(t, schemavalidators.ValidateSecurityContext(payload, ""))
+	})
+
+	t.Run("a context without trace_checked validates", func(t *testing.T) {
+		payload := loadPayload(t)
+		fp := firstFingerprint(t, payload)
+		delete(fp, "trace_checked")
+		delete(firstIntroducedBy(t, fp), "trace_checked")
+		require.NoError(t, schemavalidators.ValidateSecurityContext(payload, ""))
+	})
+
+	cases := []struct {
+		name    string
+		value   any
+		wantErr bool
+	}{
+		{name: "true", value: true},
+		{name: "false", value: false},
+		{name: "a string", value: "true", wantErr: true},
+		{name: "a number", value: 1, wantErr: true},
+		{name: "null", value: nil, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run("fix commit with "+tc.name, func(t *testing.T) {
+			payload := loadPayload(t)
+			firstFingerprint(t, payload)["trace_checked"] = tc.value
+			err := schemavalidators.ValidateSecurityContext(payload, "")
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+
+		t.Run("introducing commit with "+tc.name, func(t *testing.T) {
+			payload := loadPayload(t)
+			firstIntroducedBy(t, firstFingerprint(t, payload))["trace_checked"] = tc.value
+			err := schemavalidators.ValidateSecurityContext(payload, "")
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

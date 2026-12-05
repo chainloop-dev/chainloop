@@ -891,6 +891,10 @@
         "trace_sessions": {
           "$ref": "#/definitions/trace_sessions",
           "description": "Chainloop Trace session IDs (session_external_id) declared on the FIX commit via the Chainloop-Trace-Sessions git trailer — the AI coding session(s) that produced the fix. Recorded verbatim by the producer (no DB lookup); sorted + deduped."
+        },
+        "trace_checked": {
+          "$ref": "#/definitions/trace_checked",
+          "description": "True when the Chainloop graph lookup of the FIX commit gave a definite result (sessions found or no session found). A later scan skips the lookup for this commit."
         }
       }
     },
@@ -1060,8 +1064,16 @@
         "trace_sessions": {
           "$ref": "#/definitions/trace_sessions",
           "description": "Chainloop Trace session IDs (session_external_id) declared on this INTRODUCING commit via the Chainloop-Trace-Sessions git trailer \u2014 the AI coding session(s) that introduced the flaw. Recorded verbatim by the producer (no DB lookup); sorted + deduped."
+        },
+        "trace_checked": {
+          "$ref": "#/definitions/trace_checked",
+          "description": "True when the Chainloop graph lookup of this INTRODUCING commit gave a definite result (sessions found or no session found). A later scan skips the lookup for this commit."
         }
       }
+    },
+    "trace_checked": {
+      "type": "boolean",
+      "description": "Marks a commit whose AI coding session lookup in the Chainloop graph gave a definite result: at least one session found, or no session found. The producer does not set it when the lookup was denied or failed, so the next scan tries the commit again. Absent means the commit was never looked up, or the artifact was produced before the field existed; a consumer must treat absent and false the same. The mark is not a periodic re-check: a session attested after the lookup of its commit stays unlinked."
     },
     "commit_sha": {
       "type": "string",
