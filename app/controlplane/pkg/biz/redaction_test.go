@@ -29,7 +29,10 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-const myOwnerVar = "MY_OWNER"
+const (
+	myOwnerVar   = "MY_OWNER"
+	clearNameErr = "the commit author name must be redacted"
+)
 
 func TestOrganizationRedactedEnvVars(t *testing.T) {
 	known := runners.KnownIdentityEnvVars()
@@ -64,6 +67,15 @@ func TestOrganizationRedactedEnvVars(t *testing.T) {
 			assert.ElementsMatch(t, tc.want, got)
 		})
 	}
+
+	t.Run("does not change the stored list", func(t *testing.T) {
+		stored := []string{"B", "A", "B"}
+		org := &Organization{EnvVarRedaction: &EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: stored}}
+		got, err := org.RedactedEnvVars()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"A", "B"}, got)
+		assert.Equal(t, []string{"B", "A", "B"}, stored)
+	})
 }
 
 // stubPredicate returns only the materials, which is all that the PII check reads from the predicate
@@ -127,7 +139,7 @@ func TestValidatePIIRedaction(t *testing.T) {
 			name:     "clear author name is rejected",
 			org:      piiOn,
 			subjects: []*intoto.ResourceDescriptor{gitHead("John", redacted)},
-			wantErr:  "the commit author name must be redacted",
+			wantErr:  clearNameErr,
 		},
 		{
 			name:     "clear author email is rejected",
@@ -141,6 +153,22 @@ func TestValidatePIIRedaction(t *testing.T) {
 			subjects:  []*intoto.ResourceDescriptor{gitHead("John", "john@example.com")},
 			materials: []*chainloop.NormalizedMaterial{prInfo("pr-1", false), prInfo("pr-2", true)},
 			wantErr:   `the commit author name, the commit author email, the PR info material "pr-1" must be redacted`,
+		},
+		{
+			name:     "a second git.head subject with a clear author is rejected",
+			org:      piiOn,
+			subjects: []*intoto.ResourceDescriptor{gitHead(redacted, redacted), gitHead("John", "")},
+			wantErr:  clearNameErr,
+		},
+		{
+			name: "an author that is not a string is rejected",
+			org:  piiOn,
+			subjects: func() []*intoto.ResourceDescriptor {
+				annotations, err := structpb.NewStruct(map[string]any{chainloop.SubjectGitAnnotationAuthorName: map[string]any{"first": "John"}})
+				require.NoError(t, err)
+				return []*intoto.ResourceDescriptor{{Name: chainloop.SubjectGitHead, Annotations: annotations}}
+			}(),
+			wantErr: clearNameErr,
 		},
 		{
 			name:      "other materials are not checked",

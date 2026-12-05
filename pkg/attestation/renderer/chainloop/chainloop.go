@@ -373,17 +373,44 @@ const (
 	subjectGitAnnotationSignatureAlgorithm       = "signature.algorithm"
 )
 
-// GitHeadAuthor returns the author name and email that the git.head subject of a
-// statement records. ok is false when the statement has no git.head subject.
-func GitHeadAuthor(statement *intoto.Statement) (name, email string, ok bool) {
+// GitAuthor is the commit author that a git.head subject records
+type GitAuthor struct {
+	Name, Email string
+}
+
+// GitHeadAuthors returns the author of each git.head subject of a statement.
+// A value that is not a string is returned in its JSON form, so that a caller
+// that checks the values does not read it as empty.
+func GitHeadAuthors(statement *intoto.Statement) []GitAuthor {
+	var authors []GitAuthor
 	for _, subject := range statement.GetSubject() {
 		if subject.GetName() != SubjectGitHead {
 			continue
 		}
 
 		fields := subject.GetAnnotations().GetFields()
-		return fields[SubjectGitAnnotationAuthorName].GetStringValue(), fields[SubjectGitAnnotationAuthorEmail].GetStringValue(), true
+		authors = append(authors, GitAuthor{
+			Name:  annotationText(fields[SubjectGitAnnotationAuthorName]),
+			Email: annotationText(fields[SubjectGitAnnotationAuthorEmail]),
+		})
 	}
 
-	return "", "", false
+	return authors
+}
+
+// annotationText returns the text of an annotation value: empty for a missing or
+// null value, the string for a string, and the JSON form for any other kind.
+func annotationText(v *structpb.Value) string {
+	switch v.GetKind().(type) {
+	case nil, *structpb.Value_NullValue:
+		return ""
+	case *structpb.Value_StringValue:
+		return v.GetStringValue()
+	default:
+		b, err := protojson.Marshal(v)
+		if err != nil {
+			return v.String()
+		}
+		return string(b)
+	}
 }

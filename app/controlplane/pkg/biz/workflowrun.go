@@ -503,14 +503,18 @@ func validatePIIRedaction(org *Organization, statement *intoto.Statement, predic
 		return nil
 	}
 
+	var clearName, clearEmail bool
+	for _, author := range chainloop.GitHeadAuthors(statement) {
+		clearName = clearName || envredaction.IsClear(author.Name)
+		clearEmail = clearEmail || envredaction.IsClear(author.Email)
+	}
+
 	var violations []string
-	if name, email, ok := chainloop.GitHeadAuthor(statement); ok {
-		if envredaction.IsClear(name) {
-			violations = append(violations, "the commit author name")
-		}
-		if envredaction.IsClear(email) {
-			violations = append(violations, "the commit author email")
-		}
+	if clearName {
+		violations = append(violations, "the commit author name")
+	}
+	if clearEmail {
+		violations = append(violations, "the commit author email")
 	}
 
 	for _, m := range predicate.GetMaterials() {
