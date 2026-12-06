@@ -16,9 +16,7 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/chainloop-dev/chainloop/app/cli/pkg/action"
@@ -27,7 +25,10 @@ import (
 )
 
 func newAttestationEventCmd() *cobra.Command {
-	var step, status, message, current, total string
+	var (
+		step, status, message string
+		current, total        int64
+	)
 
 	cmd := &cobra.Command{
 		Use:   "event",
@@ -39,7 +40,7 @@ Events are progress information only. They are not part of the signed attestatio
 The step uses letters, digits, "_" and "-", up to 64 characters. Events with the same step are one step of the timeline.
 To show a material in the step that adds it, use the same step in "chainloop attestation add --step".
 A long step can report its progress with --current and --total, for example 240 of 500 commits, in repeated started events.
-If the event cannot be recorded, the command shows a warning and exits with success, so it never breaks the pipeline.`,
+If the event cannot be recorded, the command fails like the other attestation commands. Use --graceful-exit to exit with success instead.`,
 		Example: `  # Record the start and the end of a step
   chainloop attestation event --step sast-scan --status started --message "Semgrep, ruleset p/ci"
   chainloop attestation add --name sast-report --value report.sarif --step sast-scan
@@ -51,49 +52,45 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 
   # Record a step that did not run
   chainloop attestation event --step dast-scan --status skipped --message "no web target"`,
-		// the arguments are checked in RunE, so that a wrong call is a warning too
-		Args: cobra.ArbitraryArgs,
+		Args: cobra.NoArgs,
 		Annotations: map[string]string{
 			useAPIToken:                     trueString,
 			supportsFederatedAuthAnnotation: trueString,
 		},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			// a progress signal never breaks the pipeline (spec issue-3825 R-013), so a failure to
-			// record the event, and a wrong argument or flag value, is a warning and the command
-			// exits with success. An unknown flag, as the removed --name, fails in cobra before
-			// RunE (spec issue-3878 R-003).
-			if len(args) > 0 {
-				logger.Warn().Msgf("the event was not recorded: unexpected arguments %q, set the step with --step", args)
-				return nil
-			}
-			if step == "" {
-				logger.Warn().Msg("the event was not recorded: --step is required")
-				return nil
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			// the values are checked here and not in PreRunE: cobra checks the
+			// required flags after PreRunE, and a missing flag must show its own error
+			if err := action.ValidateRunEventStep(step); err != nil {
+				return err
 			}
 
 			st, err := action.ParseRunEventStatus(status)
 			if err != nil {
-				logger.Warn().Err(err).Msg("the event was not recorded")
-				return nil
+				return err
 			}
 
-			progress, err := parseRunEventProgress(cmd.Flags().Changed("current"), cmd.Flags().Changed("total"), current, total)
-			if err != nil {
-				logger.Warn().Err(err).Msg("the event was not recorded")
-				return nil
+			// cobra already requires --current and --total together
+			var progress *pb.WorkflowRunEvent_Progress
+			if cmd.Flags().Changed("current") {
+				progress = &pb.WorkflowRunEvent_Progress{Current: current, Total: total}
+				if err := action.ValidateRunEventProgress(progress); err != nil {
+					return err
+				}
 			}
 
 			a := action.NewAttestationEvent(&action.AttestationEventOpts{ActionsOpts: ActionOpts, LocalStatePath: attestationLocalStatePath})
 			recorded, err := a.Run(cmd.Context(), attestationID, step, st, message, progress)
-			switch {
-			case err != nil:
-				logger.Warn().Err(err).Msg("the event was not recorded")
-			case !recorded:
-				logger.Info().Msg("dry run, the event was not recorded")
-			default:
-				logger.Info().Msg("event recorded")
+			if err != nil {
+				// as in the other attestation commands, --graceful-exit turns the failure into exit 0
+				return newGracefulError(err)
 			}
 
+			if !recorded {
+				logger.Info().Msg("dry run, the event was not recorded")
+				return nil
+			}
+
+			logger.Info().Msg("event recorded")
 			return nil
 		},
 	}
@@ -101,33 +98,12 @@ If the event cannot be recorded, the command shows a warning and exits with succ
 	cmd.Flags().StringVar(&step, "step", "", "key of the step (required), with letters, digits, _ and -, up to 64 characters")
 	cmd.Flags().StringVar(&status, "status", "", fmt.Sprintf("status of the step (required), valid options are %s", strings.Join(action.RunEventStatuses, ", ")))
 	cmd.Flags().StringVar(&message, "message", "", "message of the event, up to 1 KB")
-	// string flags, so that a value that is not a number is a warning and not a failure
-	cmd.Flags().StringVar(&current, "current", "", "progress of the step: the work done so far, from 0 to --total. Requires --total")
-	cmd.Flags().StringVar(&total, "total", "", "progress of the step: the total work, more than 0. Requires --current")
+	cmd.Flags().Int64Var(&current, "current", 0, "progress of the step: the work done so far, from 0 to --total. Requires --total")
+	cmd.Flags().Int64Var(&total, "total", 0, "progress of the step: the total work, more than 0. Requires --current")
+	cobra.CheckErr(cmd.MarkFlagRequired("step"))
+	cobra.CheckErr(cmd.MarkFlagRequired("status"))
+	cmd.MarkFlagsRequiredTogether("current", "total")
 	flagAttestationID(cmd)
 
 	return cmd
-}
-
-// parseRunEventProgress returns the progress of the flags, or nil when neither is set. A flag
-// that is set with an empty value is set, so its value is wrong. The action checks the values
-// with the rules of the control plane.
-func parseRunEventProgress(currentSet, totalSet bool, current, total string) (*pb.WorkflowRunEvent_Progress, error) {
-	if !currentSet && !totalSet {
-		return nil, nil
-	}
-	if !currentSet || !totalSet {
-		return nil, errors.New("set both --current and --total, or neither")
-	}
-
-	c, err := strconv.ParseInt(current, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("invalid --current %q: %w", current, err)
-	}
-	t, err := strconv.ParseInt(total, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("invalid --total %q: %w", total, err)
-	}
-
-	return &pb.WorkflowRunEvent_Progress{Current: c, Total: t}, nil
 }
