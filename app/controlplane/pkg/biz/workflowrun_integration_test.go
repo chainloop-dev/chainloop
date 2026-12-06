@@ -292,6 +292,62 @@ func (s *workflowRunIntegrationTestSuite) TestSaveAttestation() {
 	})
 }
 
+// A dependent attestation must belong to the organization of the run that references it.
+// A digest owned by another organization is reported exactly like a nonexistent one, so
+// the store path does not leak or link attestations across tenants.
+func (s *workflowRunIntegrationTestSuite) TestSaveAttestationDependentAttestationOrgScope() {
+	ctx := context.Background()
+	// Digest of the ATTESTATION material referenced by the fixture below.
+	const dependentDigest = "sha256:2dc17f7c933d20e06b49250a582a3d19bdfbadba9c4e5f3f856af6f261db79d4"
+	bundleBytes := testhelpers.BundleBytesFromEnvelope(s.T(), "testdata/attestations/with-dependent-attestation.json")
+
+	testCases := []struct {
+		name string
+		// workflow that owns the dependent attestation, nil when it does not exist
+		ownerWorkflow *biz.Workflow
+		wantErr       bool
+	}{
+		{name: "dependent attestation in the same org", ownerWorkflow: s.workflowOrg2},
+		{name: "dependent attestation in another org", ownerWorkflow: s.workflowOrg1, wantErr: true},
+		{name: "dependent attestation does not exist", wantErr: true},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			if tc.ownerWorkflow != nil {
+				owner, err := s.WorkflowRun.Create(ctx, &biz.WorkflowRunCreateOpts{
+					WorkflowID: tc.ownerWorkflow.ID.String(), ContractRevision: s.contractVersion, CASBackendID: s.casBackend.ID,
+				})
+				s.Require().NoError(err)
+				s.Require().NoError(s.Data.DB.WorkflowRun.UpdateOneID(owner.ID).SetAttestationDigest(dependentDigest).Exec(ctx))
+				s.T().Cleanup(func() {
+					s.Require().NoError(s.Data.DB.WorkflowRun.UpdateOneID(owner.ID).ClearAttestationDigest().Exec(ctx))
+				})
+			}
+
+			run, err := s.WorkflowRun.Create(ctx, &biz.WorkflowRunCreateOpts{
+				WorkflowID: s.workflowOrg2.ID.String(), ContractRevision: s.contractVersion, CASBackendID: s.casBackend.ID,
+			})
+			s.Require().NoError(err)
+
+			_, err = s.WorkflowRun.SaveAttestation(ctx, run.ID.String(), bundleBytes)
+			stored, getErr := s.Data.DB.WorkflowRun.Get(ctx, run.ID)
+			s.Require().NoError(getErr)
+
+			if !tc.wantErr {
+				s.NoError(err)
+				s.NotEmpty(stored.AttestationDigest)
+				return
+			}
+
+			s.Require().Error(err)
+			s.True(biz.IsErrValidation(err), "unexpected error type: %v", err)
+			s.ErrorContains(err, "dependent attestation not found")
+			s.Empty(stored.AttestationDigest, "the attestation must not be persisted")
+		})
+	}
+}
+
 // setOrgBlockReleasedVersions toggles the org-level
 // BlockAttestationsOnReleasedVersions setting directly through the repo.
 func (s *workflowRunIntegrationTestSuite) setOrgBlockReleasedVersions(ctx context.Context, orgID string, enabled bool) {

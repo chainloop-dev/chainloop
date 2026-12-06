@@ -167,70 +167,76 @@ func (_c *WorkflowRunRepo_Expire_Call) RunAndReturn(run func(ctx context.Context
 	return _c
 }
 
-// FindByAttestationDigest provides a mock function for the type WorkflowRunRepo
-func (_mock *WorkflowRunRepo) FindByAttestationDigest(ctx context.Context, digest string) (*biz.WorkflowRun, error) {
-	ret := _mock.Called(ctx, digest)
+// FindByAttestationDigestInOrg provides a mock function for the type WorkflowRunRepo
+func (_mock *WorkflowRunRepo) FindByAttestationDigestInOrg(ctx context.Context, orgID uuid.UUID, digest string) (*biz.WorkflowRun, error) {
+	ret := _mock.Called(ctx, orgID, digest)
 
 	if len(ret) == 0 {
-		panic("no return value specified for FindByAttestationDigest")
+		panic("no return value specified for FindByAttestationDigestInOrg")
 	}
 
 	var r0 *biz.WorkflowRun
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (*biz.WorkflowRun, error)); ok {
-		return returnFunc(ctx, digest)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) (*biz.WorkflowRun, error)); ok {
+		return returnFunc(ctx, orgID, digest)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) *biz.WorkflowRun); ok {
-		r0 = returnFunc(ctx, digest)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, string) *biz.WorkflowRun); ok {
+		r0 = returnFunc(ctx, orgID, digest)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*biz.WorkflowRun)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = returnFunc(ctx, digest)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, string) error); ok {
+		r1 = returnFunc(ctx, orgID, digest)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// WorkflowRunRepo_FindByAttestationDigest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindByAttestationDigest'
-type WorkflowRunRepo_FindByAttestationDigest_Call struct {
+// WorkflowRunRepo_FindByAttestationDigestInOrg_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindByAttestationDigestInOrg'
+type WorkflowRunRepo_FindByAttestationDigestInOrg_Call struct {
 	*mock.Call
 }
 
-// FindByAttestationDigest is a helper method to define mock.On call
+// FindByAttestationDigestInOrg is a helper method to define mock.On call
 //   - ctx context.Context
+//   - orgID uuid.UUID
 //   - digest string
-func (_e *WorkflowRunRepo_Expecter) FindByAttestationDigest(ctx interface{}, digest interface{}) *WorkflowRunRepo_FindByAttestationDigest_Call {
-	return &WorkflowRunRepo_FindByAttestationDigest_Call{Call: _e.mock.On("FindByAttestationDigest", ctx, digest)}
+func (_e *WorkflowRunRepo_Expecter) FindByAttestationDigestInOrg(ctx interface{}, orgID interface{}, digest interface{}) *WorkflowRunRepo_FindByAttestationDigestInOrg_Call {
+	return &WorkflowRunRepo_FindByAttestationDigestInOrg_Call{Call: _e.mock.On("FindByAttestationDigestInOrg", ctx, orgID, digest)}
 }
 
-func (_c *WorkflowRunRepo_FindByAttestationDigest_Call) Run(run func(ctx context.Context, digest string)) *WorkflowRunRepo_FindByAttestationDigest_Call {
+func (_c *WorkflowRunRepo_FindByAttestationDigestInOrg_Call) Run(run func(ctx context.Context, orgID uuid.UUID, digest string)) *WorkflowRunRepo_FindByAttestationDigestInOrg_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 uuid.UUID
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(uuid.UUID)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
 }
 
-func (_c *WorkflowRunRepo_FindByAttestationDigest_Call) Return(workflowRun *biz.WorkflowRun, err error) *WorkflowRunRepo_FindByAttestationDigest_Call {
+func (_c *WorkflowRunRepo_FindByAttestationDigestInOrg_Call) Return(workflowRun *biz.WorkflowRun, err error) *WorkflowRunRepo_FindByAttestationDigestInOrg_Call {
 	_c.Call.Return(workflowRun, err)
 	return _c
 }
 
-func (_c *WorkflowRunRepo_FindByAttestationDigest_Call) RunAndReturn(run func(ctx context.Context, digest string) (*biz.WorkflowRun, error)) *WorkflowRunRepo_FindByAttestationDigest_Call {
+func (_c *WorkflowRunRepo_FindByAttestationDigestInOrg_Call) RunAndReturn(run func(ctx context.Context, orgID uuid.UUID, digest string) (*biz.WorkflowRun, error)) *WorkflowRunRepo_FindByAttestationDigestInOrg_Call {
 	_c.Call.Return(run)
 	return _c
 }

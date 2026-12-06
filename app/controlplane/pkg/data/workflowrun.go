@@ -218,11 +218,21 @@ func (r *WorkflowRunRepo) FindByID(ctx context.Context, id uuid.UUID) (*biz.Work
 	return entWrToBizWr(ctx, run)
 }
 
-func (r *WorkflowRunRepo) FindByAttestationDigest(ctx context.Context, digest string) (*biz.WorkflowRun, error) {
-	ctx, span := otelx.Start(ctx, workflowRunRepoTracer, "WorkflowRunRepo.FindByAttestationDigest")
+// FindByAttestationDigestInOrg returns the workflow run that holds the given attestation digest
+// in the given organization, or nil if there is none. The digest index is not unique, so the
+// most recent match is returned. The organization is matched on the denormalized
+// organization_id column, as in List.
+func (r *WorkflowRunRepo) FindByAttestationDigestInOrg(ctx context.Context, orgID uuid.UUID, digest string) (*biz.WorkflowRun, error) {
+	ctx, span := otelx.Start(ctx, workflowRunRepoTracer, "WorkflowRunRepo.FindByAttestationDigestInOrg")
 	defer span.End()
 
-	run, err := eagerLoadWorkflowRun(r.data.DB).Where(workflowrun.AttestationDigest(digest)).Only(ctx)
+	run, err := eagerLoadWorkflowRun(r.data.DB).
+		Where(
+			workflowrun.AttestationDigest(digest),
+			workflowrun.OrganizationID(orgID),
+		).
+		Order(ent.Desc(workflowrun.FieldCreatedAt)).
+		First(ctx)
 	if err != nil && !ent.IsNotFound(err) {
 		return nil, err
 	} else if run == nil {
