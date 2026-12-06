@@ -241,10 +241,13 @@ type hookPayload struct {
 	ToolInput          json.RawMessage `json:"tool_input"`
 	// ToolCalls is the pre-tool form of older Copilot CLI releases: one
 	// hook for a batch of calls.
-	ToolCalls []struct {
-		Name string          `json:"name"`
-		Args json.RawMessage `json:"args"`
-	} `json:"toolCalls"`
+	ToolCalls []toolCall `json:"toolCalls"`
+}
+
+// toolCall is one call of a batched pre-tool hook.
+type toolCall struct {
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args"`
 }
 
 // toolArgs are the arguments of the file and shell tools that Trace reads.
@@ -377,7 +380,9 @@ func patchPaths(patch, cwd string) []string {
 }
 
 // readToolCalls maps a batch of calls to one input. File tools win over a
-// shell tool, because their per-file snapshots are exact. Each later
+// shell tool as ToolName, because their per-file snapshots are exact. When
+// the batch also runs a shell command, its Command is kept too, so the
+// handler snapshots the worktree for the command as well. Each later
 // post-tool hook carries one call.
 func (p *Provider) readToolCalls(input *trace.HookInput, raw hookPayload) {
 	var paths []string
@@ -396,16 +401,26 @@ func (p *Provider) readToolCalls(input *trace.HookInput, raw hookPayload) {
 	}
 	if input.ToolName != "" {
 		setPaths(input, paths)
+		if call, ok := firstCommandCall(p, raw.ToolCalls); ok {
+			input.Command = decodeToolArgs(call.Args).Command
+		}
 		return
 	}
 
-	for _, call := range raw.ToolCalls {
+	if call, ok := firstCommandCall(p, raw.ToolCalls); ok {
+		input.ToolName = call.Name
+		input.Command = decodeToolArgs(call.Args).Command
+	}
+}
+
+// firstCommandCall returns the first call of a batch that runs a shell command.
+func firstCommandCall(p *Provider, calls []toolCall) (toolCall, bool) {
+	for _, call := range calls {
 		if p.IsCommandTool(call.Name) {
-			input.ToolName = call.Name
-			input.Command = decodeToolArgs(call.Args).Command
-			return
+			return call, true
 		}
 	}
+	return toolCall{}, false
 }
 
 func absPath(path, cwd string) string {

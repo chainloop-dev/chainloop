@@ -28,6 +28,7 @@ import (
 
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/claude"
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/copilot"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/cursor"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/hooks"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/opencode"
@@ -831,6 +832,43 @@ func TestHandleAgentCursorShellCommand(t *testing.T) {
 
 	_, err := store.LoadShellPreSignature(state.ShellCallKey{SessionID: "conv-cmd", ToolUseID: "call-1"})
 	assert.Error(t, err, "pre-command signature is cleaned up")
+}
+
+// TestHandleAgentCopilotBatchShellAttribution drives the pre-tool hook with a
+// Copilot batch that holds a file tool and a shell command. The shell command's
+// worktree changes must still be attributed to the AI by the post hook.
+func TestHandleAgentCopilotBatchShellAttribution(t *testing.T) {
+	dir, gitDir := initGitRepo(t)
+	store := state.NewGitStore(gitDir)
+	require.NoError(t, store.InitTraceDir())
+
+	p := copilot.New()
+	const session = "ses-batch"
+
+	preArgs, err := json.Marshal(map[string]string{"path": filepath.Join(dir, "a.md"), "file_text": "x"})
+	require.NoError(t, err)
+	preBatch, err := json.Marshal(map[string]any{
+		"sessionId": session,
+		"cwd":       dir,
+		"toolCalls": []map[string]any{
+			{"id": "t1", "name": "create", "args": string(preArgs)},
+			{"id": "t2", "name": "bash", "args": `{"command":"go test"}`},
+		},
+	})
+	require.NoError(t, err)
+	withStdin(t, string(preBatch))
+	require.NoError(t, HandleAgentPreToolUse(p, zerolog.Nop()))
+
+	// The shell command creates a file; the file tool wrote a.md.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "generated.txt"), []byte("1\n2\n3\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte("x"), 0600))
+
+	withStdin(t, `{"sessionId":"ses-batch","cwd":"`+filepath.ToSlash(dir)+`","toolName":"bash","toolArgs":{"command":"go test"}}`)
+	require.NoError(t, HandleAgentPostToolUse(p, zerolog.Nop()))
+
+	attr := store.LoadAILineAttribution(session)
+	require.Contains(t, attr.Files, "generated.txt", "shell change of a mixed batch is attributed")
+	assert.Equal(t, 3, attr.Files["generated.txt"][0].End)
 }
 
 // TestHandleAgentClaudeCodeSession drives the pre/post-tool-use handlers with
