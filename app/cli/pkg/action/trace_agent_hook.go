@@ -407,7 +407,7 @@ func HandleAgentPreToolUse(provider trace.Provider, log zerolog.Logger) error {
 // handleBatchShellPreToolUse snapshots the worktree for the shell command of
 // a batch that also runs a file tool.
 func handleBatchShellPreToolUse(provider trace.Provider, input *trace.HookInput, log zerolog.Logger) {
-	store, repoRoot, err := locateForHook(provider, input)
+	store, repoRoot, err := state.Locate()
 	if err != nil {
 		log.Debug().Err(err).Msg("pre-tool-use: no trace state located for batch command")
 		return

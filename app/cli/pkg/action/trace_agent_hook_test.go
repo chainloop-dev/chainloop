@@ -871,6 +871,36 @@ func TestHandleAgentCopilotBatchShellAttribution(t *testing.T) {
 	assert.Equal(t, 3, attr.Files["generated.txt"][0].End)
 }
 
+func TestHandleAgentCopilotBatchShellUsesSessionCheckout(t *testing.T) {
+	home := chdirToResolvedGitRepo(t)
+	other := resolvedTempGitRepo(t)
+	homeStore := state.NewGitStore(filepath.Join(home, ".git"))
+	otherStore := state.NewGitStore(filepath.Join(other, ".git"))
+	require.NoError(t, homeStore.InitTraceDir())
+	require.NoError(t, otherStore.InitTraceDir())
+
+	p := copilot.New()
+	const session = "ses-batch-other-checkout"
+	fileArgs, err := json.Marshal(map[string]string{"path": filepath.Join(other, "a.md"), "file_text": "x"})
+	require.NoError(t, err)
+	preBatch, err := json.Marshal(map[string]any{
+		"sessionId": session,
+		"cwd":       home,
+		"toolCalls": []map[string]any{
+			{"id": "t1", "name": "create", "args": string(fileArgs)},
+			{"id": "t2", "name": "bash", "args": `{"command":"go test"}`},
+		},
+	})
+	require.NoError(t, err)
+	withStdin(t, string(preBatch))
+	require.NoError(t, HandleAgentPreToolUse(p, zerolog.Nop()))
+
+	_, err = homeStore.LoadShellPreSignature(state.ShellCallKey{SessionID: session})
+	require.NoError(t, err, "the shell snapshot belongs to the session checkout")
+	_, err = otherStore.LoadShellPreSignature(state.ShellCallKey{SessionID: session})
+	assert.Error(t, err, "the file tool checkout must not own the shell snapshot")
+}
+
 // TestHandleAgentClaudeCodeSession drives the pre/post-tool-use handlers with
 // the real JSON payloads Claude Code pipes to its hooks, across a full session:
 // SessionStart → Write (new file) → Edit (modify it) → Bash (generate a file).
