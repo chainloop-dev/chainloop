@@ -84,6 +84,15 @@ var (
 	// redaction because the operator explicitly asked for it. Recorded so the
 	// bypass is visible to policies rather than silent.
 	AnnotationMaterialRedactionSkipped = CreateAnnotation("material.redaction.skipped")
+
+	// AnnotationAISessionIDs is an attestation annotation, not a material
+	// annotation. It lists the ids of the AI coding sessions that the
+	// attestation holds, one for each CHAINLOOP_AI_CODING_SESSION material
+	// (the data.session.id of the material), sorted and comma-joined. The
+	// control plane stores attestation annotations on the attestation
+	// referrer, so a reader gets the ids from discover and does not download
+	// the session materials.
+	AnnotationAISessionIDs = CreateAnnotation("aisession.ids")
 )
 
 type NormalizedMaterialOutput struct {
