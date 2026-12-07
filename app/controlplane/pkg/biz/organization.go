@@ -115,8 +115,9 @@ type OrganizationRepo interface {
 	FindByID(ctx context.Context, orgID uuid.UUID) (*Organization, error)
 	FindByName(ctx context.Context, name string) (*Organization, error)
 	Create(ctx context.Context, name string) (*Organization, error)
-	// Update applies opts in one transaction. When opts.NewName changes the name, it returns the
-	// name before the change, read under a lock on the organization row. Else oldName is empty.
+	// Update applies opts. When opts.NewName is set, it runs in one transaction that locks the
+	// organization row. When the name changes, it returns the name before the change, read under
+	// that lock. Else oldName is empty.
 	Update(ctx context.Context, id uuid.UUID, opts *OrganizationUpdateOpts) (org *Organization, oldName string, err error)
 	Delete(ctx context.Context, ID uuid.UUID) error
 	// FindWithTokenInactivityThreshold returns orgs that have api_token_inactivity_threshold_days set (non-nil).

@@ -107,8 +107,9 @@ func newOrganizationUpdateCmd() *cobra.Command {
 			logger.Info().Msg("Organization updated!")
 
 			if org.Name != orgName {
-				// Move the saved organization to the new name
-				if viper.GetString(confOptions.organization.viperKey) == orgName {
+				// Move the saved organization to the new name. Skip it when --org or the environment
+				// selected the organization, because then viper does not return the saved value.
+				if !organizationExplicitlySelected(cmd) && viper.GetString(confOptions.organization.viperKey) == orgName {
 					if err := setLocalOrganization(org.Name); err != nil {
 						return fmt.Errorf("writing config file: %w", err)
 					}
