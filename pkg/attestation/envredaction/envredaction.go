@@ -23,50 +23,24 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/runners"
 )
 
 // RedactedValue replaces the value of a redacted environment variable.
 const RedactedValue = "[REDACTED]"
 
-// Mode selects which environment variables are redacted.
-type Mode string
-
-const (
-	// ModeNone disables redaction.
-	ModeNone Mode = "none"
-	// ModeKnownIdentity redacts the variables that runner integrations mark as identifying a person.
-	ModeKnownIdentity Mode = "known-identity"
-	// ModeCustom redacts only an explicit list of variables.
-	ModeCustom Mode = "custom"
-)
-
-// Names returns the exact variable names that the mode redacts.
-// custom is used only by ModeCustom, which requires at least one non-empty name.
-func Names(mode Mode, custom []string) ([]string, error) {
-	switch mode {
-	case ModeNone, "":
-		return nil, nil
-	case ModeKnownIdentity:
-		return runners.KnownIdentityEnvVars(), nil
-	case ModeCustom:
-		if len(custom) == 0 {
-			return nil, errors.New("custom env var redaction requires at least one variable name")
+// ValidateNames checks the exact variable names of an organization redaction list.
+// An empty name, or a name with surrounding whitespace, never matches a variable, so its value stays clear.
+func ValidateNames(names []string) error {
+	for _, name := range names {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" {
+			return errors.New("redacted env vars contain an empty variable name")
 		}
-		for _, name := range custom {
-			if strings.TrimSpace(name) == "" {
-				return nil, errors.New("custom env var redaction contains an empty variable name")
-			}
-			// an exact name with surrounding whitespace never matches a variable, so its value stays clear
-			if strings.TrimSpace(name) != name {
-				return nil, fmt.Errorf("custom env var redaction name %q has leading or trailing whitespace", name)
-			}
+		if trimmed != name {
+			return fmt.Errorf("redacted env var name %q has leading or trailing whitespace", name)
 		}
-		return custom, nil
-	default:
-		return nil, fmt.Errorf("invalid env var redaction mode %q, valid values are: %s, %s, %s", mode, ModeNone, ModeKnownIdentity, ModeCustom)
 	}
+	return nil
 }
 
 // Apply replaces, in place, the value of each named variable that is present in env.

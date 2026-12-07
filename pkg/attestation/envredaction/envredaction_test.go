@@ -18,7 +18,6 @@ package envredaction
 import (
 	"testing"
 
-	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/runners"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,37 +31,26 @@ const (
 	userName = "jdoe"
 )
 
-func TestNames(t *testing.T) {
+func TestValidateNames(t *testing.T) {
 	testCases := []struct {
 		name    string
-		mode    Mode
-		custom  []string
-		want    []string
+		names   []string
 		wantErr bool
 	}{
-		{name: "none", mode: ModeNone, want: nil},
-		{name: "none ignores custom list", mode: ModeNone, custom: []string{fooVar}, want: nil},
-		{
-			name: "known identity",
-			mode: ModeKnownIdentity,
-			want: runners.KnownIdentityEnvVars(),
-		},
-		{name: "custom", mode: ModeCustom, custom: []string{fooVar, "BAR"}, want: []string{fooVar, "BAR"}},
-		{name: "custom does not add known identity", mode: ModeCustom, custom: []string{fooVar}, want: []string{fooVar}},
-		{name: "custom requires a variable", mode: ModeCustom, wantErr: true},
-		{name: "custom rejects empty names", mode: ModeCustom, custom: []string{fooVar, " "}, wantErr: true},
-		{name: "custom rejects names with surrounding whitespace", mode: ModeCustom, custom: []string{" " + fooVar}, wantErr: true},
+		{name: "no names"},
+		{name: "exact names", names: []string{fooVar, "BAR"}},
+		{name: "empty name", names: []string{fooVar, " "}, wantErr: true},
+		{name: "name with surrounding whitespace", names: []string{" " + fooVar}, wantErr: true},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Names(tc.mode, tc.custom)
+			err := ValidateNames(tc.names)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-			assert.ElementsMatch(t, tc.want, got)
 		})
 	}
 }

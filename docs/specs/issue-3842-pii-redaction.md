@@ -29,7 +29,7 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 
 ## Summary
 
-[Spec issue-3841](issue-3841-runner-env-var-redaction.md) lets an organization redact runner environment variables, with a known identity mode or a custom list. Attestations also store personal data that is not in environment variables. They store the name and email of the author of the head commit. They also store the logins of the author and the reviewers of the pull request or merge request (PR/MR). This spec replaces the known identity mode with one on/off PII redaction setting. It supersedes R-001 and R-005 of Spec issue-3841. The setting covers the known identity variables, the commit author, and the PR/MR logins. The custom list stays, and it adds to PII redaction. Organizations that use the known identity mode move to PII redaction. The CLI applies the redaction, and the control plane rejects a push that does not obey the settings.
+[Spec issue-3841](issue-3841-runner-env-var-redaction.md) lets an organization redact runner environment variables, with a known identity mode or a custom list. Attestations also store personal data that is not in environment variables. They store the name and email of the author of the head commit. They also store the logins of the author and the reviewers of the pull request or merge request (PR/MR). This spec replaces the known identity mode with one on/off PII redaction setting. It supersedes R-001, R-004, R-005, and D-003 of Spec issue-3841, and its compatibility constraint. The setting covers the known identity variables, the commit author, and the PR/MR logins. The env var redaction setting becomes a list of more variables to redact, and the list adds to PII redaction. Organizations that use the known identity mode move to PII redaction. The CLI applies the redaction, and the control plane rejects a push that does not obey the settings.
 
 ## Problem
 
@@ -54,13 +54,13 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 An organization admin MUST be able to turn PII redaction on and off. The organization details MUST show the value. The default is off. When the setting is on, it redacts the known identity variables of [Spec issue-3841](issue-3841-runner-env-var-redaction.md) (R-004 and D-001 there). It also redacts the commit author (R-004) and the PR/MR identities (R-005).
 - Done when: `chainloop org update --pii-redaction=true` turns it on, and the organization details show it.
 
-### R-002: Custom env var list adds to PII redaction
-The env var redaction setting MUST have only two modes: none and custom. The custom list MUST redact its variables in addition to the variables of PII redaction.
-- Done when: an organization with PII redaction on and the custom list `MY_OWNER` gets `[REDACTED]` for `GITHUB_ACTOR` and for `MY_OWNER`.
+### R-002: Redacted env var list adds to PII redaction
+The env var redaction setting MUST be only a list of variable names, with no mode. An admin MUST be able to set the list and to clear it. The list MUST redact its variables in addition to the variables of PII redaction.
+- Done when: an organization with PII redaction on and the list `MY_OWNER` gets `[REDACTED]` for `GITHUB_ACTOR` and for `MY_OWNER`, and `--redacted-env-var ""` clears the list.
 
 ### R-003: Move from the known identity mode
-The release MUST move each organization with the known identity mode to PII redaction on and no custom list. An organization with the custom mode MUST keep its list, with PII redaction off. An update request with the known identity mode MUST turn PII redaction on and clear the custom list. Thus older CLIs can still set it. An update request with the known identity mode and PII redaction off MUST fail.
-- Done when: after the upgrade, an organization that had the known identity mode shows PII redaction enabled and no env var redaction.
+The release MUST move each organization with the known identity mode to PII redaction on and no list. An organization with the custom mode MUST keep its list, with PII redaction off. The API and the CLI MUST NOT accept the modes any more.
+- Done when: after the upgrade, an organization that had the known identity mode shows PII redaction enabled and no redacted env vars.
 
 ### R-004: Commit author redaction
 When PII redaction is on, the head commit of a new attestation MUST store `[REDACTED]` as the author name. It MUST also store `[REDACTED]` as the author email, when the email is not empty. All other commit details MUST stay the same: hash, message, date, remotes, signature, and the platform verification result.
@@ -83,15 +83,15 @@ The error MUST name the fields. It MUST tell the user to update the CLI, or to r
 
 ## Constraints
 
-- Compatibility: the API change only adds fields. The known identity mode stays in the API as a deprecated value (R-003). The PR info material stays valid for its existing schema.
+- Compatibility: the API replaces the env var redaction mode and list of #3841 with a plain list (R-002, R-003). No API client other than the Chainloop CLI uses the setting, so the modes have no deprecation period. A released CLI gets only the resolved list from `attestation init`, so it continues to redact. The PR info material stays valid for its existing schema.
 - The settings are independent from the setting that drops all runner variables. All of them can be on at the same time.
 - Public repository: no internal links, and no customer or user information.
 
 ## Proposal
 
-The organization details show PII redaction next to the env var redaction mode. `--env-var-redaction custom --redacted-env-var NAME` adds variables of the organization.
+The organization details show PII redaction and the redacted env vars. `--redacted-env-var NAME`, which an admin can give more than once, sets the list of the organization. An empty value clears it.
 
-The release has a data migration. It sets PII redaction on, and clears the env var setting, for each organization with the known identity mode (D-004).
+The release has a data migration. It sets PII redaction on, and clears the env var setting, for each organization with the known identity mode (D-004). It keeps the list of each organization with the custom mode.
 
 The CLI gets the settings from the control plane in the response of `attestation init`. The response has the resolved list of variables to redact, as in #3841, and the PII redaction value. Thus an older CLI still redacts the known identity variables. The CLI keeps the values in the local attestation state.
 
@@ -124,8 +124,8 @@ sequenceDiagram
 ## Decision Record
 
 ### D-001: One PII redaction setting replaces the known identity mode
-PII redaction is one on/off organization setting for all the personal data that Chainloop knows about. The env var redaction setting keeps only the custom list, which adds to it.
-- Why: the known identity mode and the commit and PR/MR redaction have the same goal. With one setting, an admin turns on one control to hide people. The custom list then adds variables of the organization, which the custom mode of #3841 cannot do with the known identity list.
+PII redaction is one on/off organization setting for all the personal data that Chainloop knows about. The env var redaction setting keeps only a list of variable names, which adds to it.
+- Why: the known identity mode and the commit and PR/MR redaction have the same goal. With one setting, an admin turns on one control to hide people. The redacted env var list then adds variables of the organization, which the custom mode of #3841 cannot do with the known identity list.
 - Alternatives considered:
   - A separate on/off setting for the commit author and the PR/MR logins, next to the env var modes. An admin turns on two settings for one goal. Also, the custom mode still replaces the known identity list.
   - The known identity mode also redacts the commit author and the PR/MR logins. The custom mode then cannot redact them. Also, the name "env var redaction" no longer says what the setting does.
@@ -150,7 +150,7 @@ Each redacted value stores the same text, `[REDACTED]`: the commit author name a
 The migration turns on PII redaction for each organization with the known identity mode. Thus these organizations also get commit and PR/MR redaction, and its push check.
 - Why: the admin of such an organization turned on redaction to hide personal data. The known identity mode no longer exists, and PII redaction is its replacement.
 - Alternatives considered:
-  - Move these organizations to a custom list of the known identity variables, with PII redaction off. Nothing changes for them. But they do not get commit and PR/MR redaction until an admin turns it on. Also, their list does not get later identity marks.
+  - Move these organizations to a redacted env var list of the known identity variables, with PII redaction off. Nothing changes for them. But they do not get commit and PR/MR redaction until an admin turns it on. Also, their list does not get later identity marks.
 - Source: drafting
 
 ## Open Questions
@@ -163,5 +163,5 @@ No open questions.
 |------|------------|
 | A policy that compares people, for example "the approver is not the PR author", cannot tell them apart. | The account type and the review status stay. The organization admin turns on the setting and accepts the effect. The documentation of the setting says so. |
 | Pipelines with an older CLI fail at push in organizations with PII redaction. After the upgrade, this includes the organizations that had the known identity mode (D-004). | The error names the fields and tells the user to update the CLI. The release notes give the minimum CLI version and name the migration. |
-| For the organizations that the migration moves, an older CLI shows no redaction in the organization details, because it cannot read PII redaction. | The release notes say so. The redaction itself still applies. |
+| For all organizations, an older CLI shows no redaction in the organization details, because it cannot read PII redaction or the new list. | The release notes say so. The redaction itself still applies. |
 | An admin changes the setting while an attestation is in progress. | The same as in #3841: the push fails with the error from R-006, and a new run of the pipeline uses the new setting. |

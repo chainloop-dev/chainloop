@@ -10115,7 +10115,8 @@ type OrganizationMutation struct {
 	enable_ai_agent_collector                *bool
 	block_attestations_on_released_versions  *bool
 	skip_runner_env_vars                     *bool
-	env_var_redaction                        **biz.EnvVarRedaction
+	redacted_env_vars                        *[]string
+	appendredacted_env_vars                  []string
 	pii_redaction                            *bool
 	suspended                                *bool
 	clearedFields                            map[string]struct{}
@@ -10763,53 +10764,69 @@ func (m *OrganizationMutation) ResetSkipRunnerEnvVars() {
 	m.skip_runner_env_vars = nil
 }
 
-// SetEnvVarRedaction sets the "env_var_redaction" field.
-func (m *OrganizationMutation) SetEnvVarRedaction(bvr *biz.EnvVarRedaction) {
-	m.env_var_redaction = &bvr
+// SetRedactedEnvVars sets the "redacted_env_vars" field.
+func (m *OrganizationMutation) SetRedactedEnvVars(s []string) {
+	m.redacted_env_vars = &s
+	m.appendredacted_env_vars = nil
 }
 
-// EnvVarRedaction returns the value of the "env_var_redaction" field in the mutation.
-func (m *OrganizationMutation) EnvVarRedaction() (r *biz.EnvVarRedaction, exists bool) {
-	v := m.env_var_redaction
+// RedactedEnvVars returns the value of the "redacted_env_vars" field in the mutation.
+func (m *OrganizationMutation) RedactedEnvVars() (r []string, exists bool) {
+	v := m.redacted_env_vars
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldEnvVarRedaction returns the old "env_var_redaction" field's value of the Organization entity.
+// OldRedactedEnvVars returns the old "redacted_env_vars" field's value of the Organization entity.
 // If the Organization object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *OrganizationMutation) OldEnvVarRedaction(ctx context.Context) (v *biz.EnvVarRedaction, err error) {
+func (m *OrganizationMutation) OldRedactedEnvVars(ctx context.Context) (v []string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldEnvVarRedaction is only allowed on UpdateOne operations")
+		return v, errors.New("OldRedactedEnvVars is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldEnvVarRedaction requires an ID field in the mutation")
+		return v, errors.New("OldRedactedEnvVars requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldEnvVarRedaction: %w", err)
+		return v, fmt.Errorf("querying old value for OldRedactedEnvVars: %w", err)
 	}
-	return oldValue.EnvVarRedaction, nil
+	return oldValue.RedactedEnvVars, nil
 }
 
-// ClearEnvVarRedaction clears the value of the "env_var_redaction" field.
-func (m *OrganizationMutation) ClearEnvVarRedaction() {
-	m.env_var_redaction = nil
-	m.clearedFields[organization.FieldEnvVarRedaction] = struct{}{}
+// AppendRedactedEnvVars adds s to the "redacted_env_vars" field.
+func (m *OrganizationMutation) AppendRedactedEnvVars(s []string) {
+	m.appendredacted_env_vars = append(m.appendredacted_env_vars, s...)
 }
 
-// EnvVarRedactionCleared returns if the "env_var_redaction" field was cleared in this mutation.
-func (m *OrganizationMutation) EnvVarRedactionCleared() bool {
-	_, ok := m.clearedFields[organization.FieldEnvVarRedaction]
+// AppendedRedactedEnvVars returns the list of values that were appended to the "redacted_env_vars" field in this mutation.
+func (m *OrganizationMutation) AppendedRedactedEnvVars() ([]string, bool) {
+	if len(m.appendredacted_env_vars) == 0 {
+		return nil, false
+	}
+	return m.appendredacted_env_vars, true
+}
+
+// ClearRedactedEnvVars clears the value of the "redacted_env_vars" field.
+func (m *OrganizationMutation) ClearRedactedEnvVars() {
+	m.redacted_env_vars = nil
+	m.appendredacted_env_vars = nil
+	m.clearedFields[organization.FieldRedactedEnvVars] = struct{}{}
+}
+
+// RedactedEnvVarsCleared returns if the "redacted_env_vars" field was cleared in this mutation.
+func (m *OrganizationMutation) RedactedEnvVarsCleared() bool {
+	_, ok := m.clearedFields[organization.FieldRedactedEnvVars]
 	return ok
 }
 
-// ResetEnvVarRedaction resets all changes to the "env_var_redaction" field.
-func (m *OrganizationMutation) ResetEnvVarRedaction() {
-	m.env_var_redaction = nil
-	delete(m.clearedFields, organization.FieldEnvVarRedaction)
+// ResetRedactedEnvVars resets all changes to the "redacted_env_vars" field.
+func (m *OrganizationMutation) ResetRedactedEnvVars() {
+	m.redacted_env_vars = nil
+	m.appendredacted_env_vars = nil
+	delete(m.clearedFields, organization.FieldRedactedEnvVars)
 }
 
 // SetPiiRedaction sets the "pii_redaction" field.
@@ -11441,8 +11458,8 @@ func (m *OrganizationMutation) Fields() []string {
 	if m.skip_runner_env_vars != nil {
 		fields = append(fields, organization.FieldSkipRunnerEnvVars)
 	}
-	if m.env_var_redaction != nil {
-		fields = append(fields, organization.FieldEnvVarRedaction)
+	if m.redacted_env_vars != nil {
+		fields = append(fields, organization.FieldRedactedEnvVars)
 	}
 	if m.pii_redaction != nil {
 		fields = append(fields, organization.FieldPiiRedaction)
@@ -11482,8 +11499,8 @@ func (m *OrganizationMutation) Field(name string) (ent.Value, bool) {
 		return m.BlockAttestationsOnReleasedVersions()
 	case organization.FieldSkipRunnerEnvVars:
 		return m.SkipRunnerEnvVars()
-	case organization.FieldEnvVarRedaction:
-		return m.EnvVarRedaction()
+	case organization.FieldRedactedEnvVars:
+		return m.RedactedEnvVars()
 	case organization.FieldPiiRedaction:
 		return m.PiiRedaction()
 	case organization.FieldSuspended:
@@ -11521,8 +11538,8 @@ func (m *OrganizationMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldBlockAttestationsOnReleasedVersions(ctx)
 	case organization.FieldSkipRunnerEnvVars:
 		return m.OldSkipRunnerEnvVars(ctx)
-	case organization.FieldEnvVarRedaction:
-		return m.OldEnvVarRedaction(ctx)
+	case organization.FieldRedactedEnvVars:
+		return m.OldRedactedEnvVars(ctx)
 	case organization.FieldPiiRedaction:
 		return m.OldPiiRedaction(ctx)
 	case organization.FieldSuspended:
@@ -11620,12 +11637,12 @@ func (m *OrganizationMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSkipRunnerEnvVars(v)
 		return nil
-	case organization.FieldEnvVarRedaction:
-		v, ok := value.(*biz.EnvVarRedaction)
+	case organization.FieldRedactedEnvVars:
+		v, ok := value.([]string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetEnvVarRedaction(v)
+		m.SetRedactedEnvVars(v)
 		return nil
 	case organization.FieldPiiRedaction:
 		v, ok := value.(bool)
@@ -11695,8 +11712,8 @@ func (m *OrganizationMutation) ClearedFields() []string {
 	if m.FieldCleared(organization.FieldAPITokenInactivityThresholdDays) {
 		fields = append(fields, organization.FieldAPITokenInactivityThresholdDays)
 	}
-	if m.FieldCleared(organization.FieldEnvVarRedaction) {
-		fields = append(fields, organization.FieldEnvVarRedaction)
+	if m.FieldCleared(organization.FieldRedactedEnvVars) {
+		fields = append(fields, organization.FieldRedactedEnvVars)
 	}
 	return fields
 }
@@ -11721,8 +11738,8 @@ func (m *OrganizationMutation) ClearField(name string) error {
 	case organization.FieldAPITokenInactivityThresholdDays:
 		m.ClearAPITokenInactivityThresholdDays()
 		return nil
-	case organization.FieldEnvVarRedaction:
-		m.ClearEnvVarRedaction()
+	case organization.FieldRedactedEnvVars:
+		m.ClearRedactedEnvVars()
 		return nil
 	}
 	return fmt.Errorf("unknown Organization nullable field %s", name)
@@ -11768,8 +11785,8 @@ func (m *OrganizationMutation) ResetField(name string) error {
 	case organization.FieldSkipRunnerEnvVars:
 		m.ResetSkipRunnerEnvVars()
 		return nil
-	case organization.FieldEnvVarRedaction:
-		m.ResetEnvVarRedaction()
+	case organization.FieldRedactedEnvVars:
+		m.ResetRedactedEnvVars()
 		return nil
 	case organization.FieldPiiRedaction:
 		m.ResetPiiRedaction()

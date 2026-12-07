@@ -22,7 +22,6 @@ import (
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/testhelpers"
-	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	"github.com/chainloop-dev/chainloop/pkg/credentials"
 	creds "github.com/chainloop-dev/chainloop/pkg/credentials/mocks"
 	"github.com/google/uuid"
@@ -282,7 +281,7 @@ func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesRed
 
 	testCases := []struct {
 		name        string
-		redaction   *biz.EnvVarRedaction
+		redacted    []string
 		pii         bool
 		attestation string
 		wantErr     string
@@ -302,17 +301,17 @@ func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesRed
 		},
 		{
 			name:        "custom redaction of a variable that is absent is accepted",
-			redaction:   &biz.EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: []string{"GITHUB_ACTOR"}},
+			redacted:    []string{"GITHUB_ACTOR"},
 			attestation: attestationFull,
 		},
 		{
 			name:        "attestation without env vars is accepted",
-			redaction:   &biz.EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: []string{"owner"}},
+			redacted:    []string{"owner"},
 			attestation: attestationEmpty,
 		},
 		{
 			name:        "custom redaction of a clear value is rejected",
-			redaction:   &biz.EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: []string{projectEnvVar, "owner"}},
+			redacted:    []string{projectEnvVar, "owner"},
 			attestation: attestationFull,
 			wantErr:     "environment variables owner, project must have the value [REDACTED]",
 		},
@@ -321,7 +320,7 @@ func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesRed
 	for i, tc := range testCases {
 		s.Run(tc.name, func() {
 			ctx := context.Background()
-			s.setOrgRedaction(ctx, tc.redaction, tc.pii)
+			s.setOrgRedaction(ctx, tc.redacted, tc.pii)
 			run := s.newRunWithContract(fmt.Sprintf("redaction-%d", i), "  materials: []")
 			bundleBytes := testhelpers.BundleBytesFromEnvelope(s.T(), tc.attestation)
 
@@ -348,14 +347,13 @@ func (s *workflowRunContractIntegrationTestSuite) TestSaveAttestationEnforcesRed
 	}
 }
 
-func (s *workflowRunContractIntegrationTestSuite) setOrgRedaction(ctx context.Context, r *biz.EnvVarRedaction, pii bool) {
+func (s *workflowRunContractIntegrationTestSuite) setOrgRedaction(ctx context.Context, names []string, pii bool) {
 	s.T().Helper()
 	orgUUID, err := uuid.Parse(s.org.ID)
 	require.NoError(s.T(), err)
-	if r == nil {
-		r = &biz.EnvVarRedaction{Mode: envredaction.ModeNone}
-	}
-	_, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{EnvVarRedaction: r, PIIRedaction: &pii})
+	// an empty, non nil list clears the previous one
+	names = append([]string{}, names...)
+	_, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{RedactedEnvVars: names, PIIRedaction: &pii})
 	require.NoError(s.T(), err)
 }
 

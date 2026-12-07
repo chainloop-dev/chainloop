@@ -12,7 +12,6 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/apitoken"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/casbackend"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/group"
@@ -186,9 +185,9 @@ func (_c *OrganizationCreate) SetNillableSkipRunnerEnvVars(v *bool) *Organizatio
 	return _c
 }
 
-// SetEnvVarRedaction sets the "env_var_redaction" field.
-func (_c *OrganizationCreate) SetEnvVarRedaction(v *biz.EnvVarRedaction) *OrganizationCreate {
-	_c.mutation.SetEnvVarRedaction(v)
+// SetRedactedEnvVars sets the "redacted_env_vars" field.
+func (_c *OrganizationCreate) SetRedactedEnvVars(v []string) *OrganizationCreate {
+	_c.mutation.SetRedactedEnvVars(v)
 	return _c
 }
 
@@ -569,9 +568,9 @@ func (_c *OrganizationCreate) createSpec() (*Organization, *sqlgraph.CreateSpec)
 		_spec.SetField(organization.FieldSkipRunnerEnvVars, field.TypeBool, value)
 		_node.SkipRunnerEnvVars = value
 	}
-	if value, ok := _c.mutation.EnvVarRedaction(); ok {
-		_spec.SetField(organization.FieldEnvVarRedaction, field.TypeJSON, value)
-		_node.EnvVarRedaction = value
+	if value, ok := _c.mutation.RedactedEnvVars(); ok {
+		_spec.SetField(organization.FieldRedactedEnvVars, field.TypeJSON, value)
+		_node.RedactedEnvVars = value
 	}
 	if value, ok := _c.mutation.PiiRedaction(); ok {
 		_spec.SetField(organization.FieldPiiRedaction, field.TypeBool, value)
@@ -933,21 +932,21 @@ func (u *OrganizationUpsert) UpdateSkipRunnerEnvVars() *OrganizationUpsert {
 	return u
 }
 
-// SetEnvVarRedaction sets the "env_var_redaction" field.
-func (u *OrganizationUpsert) SetEnvVarRedaction(v *biz.EnvVarRedaction) *OrganizationUpsert {
-	u.Set(organization.FieldEnvVarRedaction, v)
+// SetRedactedEnvVars sets the "redacted_env_vars" field.
+func (u *OrganizationUpsert) SetRedactedEnvVars(v []string) *OrganizationUpsert {
+	u.Set(organization.FieldRedactedEnvVars, v)
 	return u
 }
 
-// UpdateEnvVarRedaction sets the "env_var_redaction" field to the value that was provided on create.
-func (u *OrganizationUpsert) UpdateEnvVarRedaction() *OrganizationUpsert {
-	u.SetExcluded(organization.FieldEnvVarRedaction)
+// UpdateRedactedEnvVars sets the "redacted_env_vars" field to the value that was provided on create.
+func (u *OrganizationUpsert) UpdateRedactedEnvVars() *OrganizationUpsert {
+	u.SetExcluded(organization.FieldRedactedEnvVars)
 	return u
 }
 
-// ClearEnvVarRedaction clears the value of the "env_var_redaction" field.
-func (u *OrganizationUpsert) ClearEnvVarRedaction() *OrganizationUpsert {
-	u.SetNull(organization.FieldEnvVarRedaction)
+// ClearRedactedEnvVars clears the value of the "redacted_env_vars" field.
+func (u *OrganizationUpsert) ClearRedactedEnvVars() *OrganizationUpsert {
+	u.SetNull(organization.FieldRedactedEnvVars)
 	return u
 }
 
@@ -1208,24 +1207,24 @@ func (u *OrganizationUpsertOne) UpdateSkipRunnerEnvVars() *OrganizationUpsertOne
 	})
 }
 
-// SetEnvVarRedaction sets the "env_var_redaction" field.
-func (u *OrganizationUpsertOne) SetEnvVarRedaction(v *biz.EnvVarRedaction) *OrganizationUpsertOne {
+// SetRedactedEnvVars sets the "redacted_env_vars" field.
+func (u *OrganizationUpsertOne) SetRedactedEnvVars(v []string) *OrganizationUpsertOne {
 	return u.Update(func(s *OrganizationUpsert) {
-		s.SetEnvVarRedaction(v)
+		s.SetRedactedEnvVars(v)
 	})
 }
 
-// UpdateEnvVarRedaction sets the "env_var_redaction" field to the value that was provided on create.
-func (u *OrganizationUpsertOne) UpdateEnvVarRedaction() *OrganizationUpsertOne {
+// UpdateRedactedEnvVars sets the "redacted_env_vars" field to the value that was provided on create.
+func (u *OrganizationUpsertOne) UpdateRedactedEnvVars() *OrganizationUpsertOne {
 	return u.Update(func(s *OrganizationUpsert) {
-		s.UpdateEnvVarRedaction()
+		s.UpdateRedactedEnvVars()
 	})
 }
 
-// ClearEnvVarRedaction clears the value of the "env_var_redaction" field.
-func (u *OrganizationUpsertOne) ClearEnvVarRedaction() *OrganizationUpsertOne {
+// ClearRedactedEnvVars clears the value of the "redacted_env_vars" field.
+func (u *OrganizationUpsertOne) ClearRedactedEnvVars() *OrganizationUpsertOne {
 	return u.Update(func(s *OrganizationUpsert) {
-		s.ClearEnvVarRedaction()
+		s.ClearRedactedEnvVars()
 	})
 }
 
@@ -1657,24 +1656,24 @@ func (u *OrganizationUpsertBulk) UpdateSkipRunnerEnvVars() *OrganizationUpsertBu
 	})
 }
 
-// SetEnvVarRedaction sets the "env_var_redaction" field.
-func (u *OrganizationUpsertBulk) SetEnvVarRedaction(v *biz.EnvVarRedaction) *OrganizationUpsertBulk {
+// SetRedactedEnvVars sets the "redacted_env_vars" field.
+func (u *OrganizationUpsertBulk) SetRedactedEnvVars(v []string) *OrganizationUpsertBulk {
 	return u.Update(func(s *OrganizationUpsert) {
-		s.SetEnvVarRedaction(v)
+		s.SetRedactedEnvVars(v)
 	})
 }
 
-// UpdateEnvVarRedaction sets the "env_var_redaction" field to the value that was provided on create.
-func (u *OrganizationUpsertBulk) UpdateEnvVarRedaction() *OrganizationUpsertBulk {
+// UpdateRedactedEnvVars sets the "redacted_env_vars" field to the value that was provided on create.
+func (u *OrganizationUpsertBulk) UpdateRedactedEnvVars() *OrganizationUpsertBulk {
 	return u.Update(func(s *OrganizationUpsert) {
-		s.UpdateEnvVarRedaction()
+		s.UpdateRedactedEnvVars()
 	})
 }
 
-// ClearEnvVarRedaction clears the value of the "env_var_redaction" field.
-func (u *OrganizationUpsertBulk) ClearEnvVarRedaction() *OrganizationUpsertBulk {
+// ClearRedactedEnvVars clears the value of the "redacted_env_vars" field.
+func (u *OrganizationUpsertBulk) ClearRedactedEnvVars() *OrganizationUpsertBulk {
 	return u.Update(func(s *OrganizationUpsert) {
-		s.ClearEnvVarRedaction()
+		s.ClearRedactedEnvVars()
 	})
 }
 

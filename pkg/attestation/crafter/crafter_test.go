@@ -634,7 +634,7 @@ func (s *crafterSuite) TestResolveEnvVars() {
 				"CUSTOM_VAR_2": "custom_value_2",
 			},
 		}, {
-			name:            "known identity redaction keeps the key and hides the value",
+			name:            "identity env var redaction keeps the key and hides the value",
 			inGithubEnv:     true,
 			redactedEnvVars: runners.KnownIdentityEnvVars(),
 			envVars: map[string]string{

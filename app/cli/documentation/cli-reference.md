@@ -2845,13 +2845,12 @@ Options
 --block[=true|false]                                     set the default policy violation blocking strategy
 --block-attestations-on-released-versions[=true|false]   reject new attestations pushed to project versions that are already released
 --enable-ai-agent-collector[=true|false]                 enable automatic AI agent config collection during attestation init
---env-var-redaction string                               replace the values of more environment variables with [REDACTED] in new attestations, one of: none, custom (the variables in --redacted-env-var, in addition to the ones of --pii-redaction). known-identity is deprecated: use --pii-redaction
 -h, --help[=true|false]                                      help for update
 --name string                                            organization name
 --pii-redaction[=true|false]                             replace personal data with [REDACTED] in new attestations: the head commit author, the PR/MR author and reviewer logins, and the environment variables that identify a person (BUILD_REQUESTEDFOR, BUILD_REQUESTEDFOREMAIL, GITHUB_ACTOR, GITLAB_USER_EMAIL, GITLAB_USER_LOGIN, HOME, USER)
 --policies-allowed-hostnames strings                     set the allowed hostnames for the policy engine
 --prevent-implicit-workflow-creation[=true|false]        prevent workflows and projects from being created implicitly during attestation init
---redacted-env-var stringArray                           exact name of an environment variable to redact, can be set multiple times. Requires --env-var-redaction custom
+--redacted-env-var strings                               exact name of one more environment variable whose value is replaced with [REDACTED] in new attestations, in addition to the ones of --pii-redaction. Can be set multiple times or as a comma-separated list, and replaces the current list. An empty value clears the list
 --restrict-contract-creation[=true|false]                restrict contract creation (org-level and project-level) to only organization admins (owner/admin roles)
 --skip-runner-env-vars[=true|false]                      opt out of storing the environment variables automatically discovered by the CI runner in the attestation
 ```

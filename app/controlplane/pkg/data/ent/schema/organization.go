@@ -23,7 +23,6 @@ import (
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
-	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/google/uuid"
 )
 
@@ -66,11 +65,12 @@ func (Organization) Fields() []ent.Field {
 		// skip_runner_env_vars opts out of storing the environment variables automatically
 		// discovered by the CI runner in the attestation. The contract's env_allow_list is not affected.
 		field.Bool("skip_runner_env_vars").Default(false),
-		// env_var_redaction replaces the values of selected env vars with a placeholder in new attestations.
-		// Empty means no redaction.
-		field.JSON("env_var_redaction", &biz.EnvVarRedaction{}).Optional(),
-		// pii_redaction replaces personal data with a placeholder in new attestations: the known
-		// identity env vars, the head commit author, and the PR/MR author and reviewer logins.
+		// redacted_env_vars are more env vars whose values are replaced with a placeholder in new
+		// attestations, in addition to the ones of pii_redaction. Empty means none. The column keeps
+		// its first name.
+		field.Strings("redacted_env_vars").StorageKey("env_var_redaction").Optional(),
+		// pii_redaction replaces personal data with a placeholder in new attestations: the env vars
+		// that identify a person, the head commit author, and the PR/MR author and reviewer logins.
 		field.Bool("pii_redaction").Default(false),
 		// Suspended orgs are blocked from all operations.
 		field.Bool("suspended").Default(false),

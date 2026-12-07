@@ -4,7 +4,6 @@ import { BrowserHeaders } from "browser-headers";
 import _m0 from "protobufjs/minimal";
 import { OffsetPaginationRequest, OffsetPaginationResponse } from "./pagination";
 import {
-  EnvVarRedaction,
   MembershipRole,
   membershipRoleFromJSON,
   membershipRoleToJSON,
@@ -102,15 +101,19 @@ export interface OrganizationServiceUpdateRequest {
     | boolean
     | undefined;
   /**
-   * Redaction of environment variable values in new attestations. Not set means no change.
-   * TYPE_KNOWN_IDENTITY is deprecated: the control plane turns it into pii_redaction = true.
-   */
-  envVarRedaction?: EnvVarRedaction;
-  /**
-   * Replace personal data with "[REDACTED]" in new attestations: the known identity env vars,
+   * Replace personal data with "[REDACTED]" in new attestations: the env vars that identify a person,
    * the head commit author, and the PR/MR author and reviewer logins. Not set means no change.
    */
-  piiRedaction?: boolean | undefined;
+  piiRedaction?:
+    | boolean
+    | undefined;
+  /**
+   * Exact names of more environment variables whose values are replaced with "[REDACTED]" in new
+   * attestations, in addition to the ones of pii_redaction
+   */
+  redactedEnvVars: string[];
+  /** Set redacted_env_vars. An empty list clears it. */
+  updateRedactedEnvVars: boolean;
 }
 
 export interface OrganizationServiceUpdateResponse {
@@ -704,8 +707,9 @@ function createBaseOrganizationServiceUpdateRequest(): OrganizationServiceUpdate
     enableAiAgentCollector: undefined,
     blockAttestationsOnReleasedVersions: undefined,
     skipRunnerEnvVars: undefined,
-    envVarRedaction: undefined,
     piiRedaction: undefined,
+    redactedEnvVars: [],
+    updateRedactedEnvVars: false,
   };
 }
 
@@ -741,11 +745,14 @@ export const OrganizationServiceUpdateRequest = {
     if (message.skipRunnerEnvVars !== undefined) {
       writer.uint32(80).bool(message.skipRunnerEnvVars);
     }
-    if (message.envVarRedaction !== undefined) {
-      EnvVarRedaction.encode(message.envVarRedaction, writer.uint32(90).fork()).ldelim();
-    }
     if (message.piiRedaction !== undefined) {
       writer.uint32(96).bool(message.piiRedaction);
+    }
+    for (const v of message.redactedEnvVars) {
+      writer.uint32(106).string(v!);
+    }
+    if (message.updateRedactedEnvVars === true) {
+      writer.uint32(112).bool(message.updateRedactedEnvVars);
     }
     return writer;
   },
@@ -827,19 +834,26 @@ export const OrganizationServiceUpdateRequest = {
 
           message.skipRunnerEnvVars = reader.bool();
           continue;
-        case 11:
-          if (tag !== 90) {
-            break;
-          }
-
-          message.envVarRedaction = EnvVarRedaction.decode(reader, reader.uint32());
-          continue;
         case 12:
           if (tag !== 96) {
             break;
           }
 
           message.piiRedaction = reader.bool();
+          continue;
+        case 13:
+          if (tag !== 106) {
+            break;
+          }
+
+          message.redactedEnvVars.push(reader.string());
+          continue;
+        case 14:
+          if (tag !== 112) {
+            break;
+          }
+
+          message.updateRedactedEnvVars = reader.bool();
           continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
@@ -874,8 +888,9 @@ export const OrganizationServiceUpdateRequest = {
         ? Boolean(object.blockAttestationsOnReleasedVersions)
         : undefined,
       skipRunnerEnvVars: isSet(object.skipRunnerEnvVars) ? Boolean(object.skipRunnerEnvVars) : undefined,
-      envVarRedaction: isSet(object.envVarRedaction) ? EnvVarRedaction.fromJSON(object.envVarRedaction) : undefined,
       piiRedaction: isSet(object.piiRedaction) ? Boolean(object.piiRedaction) : undefined,
+      redactedEnvVars: Array.isArray(object?.redactedEnvVars) ? object.redactedEnvVars.map((e: any) => String(e)) : [],
+      updateRedactedEnvVars: isSet(object.updateRedactedEnvVars) ? Boolean(object.updateRedactedEnvVars) : false,
     };
   },
 
@@ -900,9 +915,13 @@ export const OrganizationServiceUpdateRequest = {
     message.blockAttestationsOnReleasedVersions !== undefined &&
       (obj.blockAttestationsOnReleasedVersions = message.blockAttestationsOnReleasedVersions);
     message.skipRunnerEnvVars !== undefined && (obj.skipRunnerEnvVars = message.skipRunnerEnvVars);
-    message.envVarRedaction !== undefined &&
-      (obj.envVarRedaction = message.envVarRedaction ? EnvVarRedaction.toJSON(message.envVarRedaction) : undefined);
     message.piiRedaction !== undefined && (obj.piiRedaction = message.piiRedaction);
+    if (message.redactedEnvVars) {
+      obj.redactedEnvVars = message.redactedEnvVars.map((e) => e);
+    } else {
+      obj.redactedEnvVars = [];
+    }
+    message.updateRedactedEnvVars !== undefined && (obj.updateRedactedEnvVars = message.updateRedactedEnvVars);
     return obj;
   },
 
@@ -926,10 +945,9 @@ export const OrganizationServiceUpdateRequest = {
     message.enableAiAgentCollector = object.enableAiAgentCollector ?? undefined;
     message.blockAttestationsOnReleasedVersions = object.blockAttestationsOnReleasedVersions ?? undefined;
     message.skipRunnerEnvVars = object.skipRunnerEnvVars ?? undefined;
-    message.envVarRedaction = (object.envVarRedaction !== undefined && object.envVarRedaction !== null)
-      ? EnvVarRedaction.fromPartial(object.envVarRedaction)
-      : undefined;
     message.piiRedaction = object.piiRedaction ?? undefined;
+    message.redactedEnvVars = object.redactedEnvVars?.map((e) => e) || [];
+    message.updateRedactedEnvVars = object.updateRedactedEnvVars ?? false;
     return message;
   },
 };

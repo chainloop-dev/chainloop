@@ -34,7 +34,7 @@ const (
 	clearNameErr = "the commit author name must be redacted"
 )
 
-func TestOrganizationRedactedEnvVars(t *testing.T) {
+func TestOrganizationEnvVarsToRedact(t *testing.T) {
 	known := runners.KnownIdentityEnvVars()
 
 	testCases := []struct {
@@ -47,14 +47,14 @@ func TestOrganizationRedactedEnvVars(t *testing.T) {
 		{name: "PII redaction", org: &Organization{PIIRedaction: true}, want: known},
 		{
 			name: "custom list",
-			org:  &Organization{EnvVarRedaction: &EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: []string{myOwnerVar}}},
+			org:  &Organization{RedactedEnvVars: []string{myOwnerVar}},
 			want: []string{myOwnerVar},
 		},
 		{
 			name: "PII redaction adds the custom list, with no duplicates",
 			org: &Organization{
 				PIIRedaction:    true,
-				EnvVarRedaction: &EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: []string{myOwnerVar, known[0]}},
+				RedactedEnvVars: []string{myOwnerVar, known[0]},
 			},
 			want: append([]string{myOwnerVar}, known...),
 		},
@@ -62,18 +62,14 @@ func TestOrganizationRedactedEnvVars(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := tc.org.RedactedEnvVars()
-			require.NoError(t, err)
-			assert.ElementsMatch(t, tc.want, got)
+			assert.ElementsMatch(t, tc.want, tc.org.EnvVarsToRedact())
 		})
 	}
 
 	t.Run("does not change the stored list", func(t *testing.T) {
 		stored := []string{"B", "A", "B"}
-		org := &Organization{EnvVarRedaction: &EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: stored}}
-		got, err := org.RedactedEnvVars()
-		require.NoError(t, err)
-		assert.Equal(t, []string{"A", "B"}, got)
+		org := &Organization{RedactedEnvVars: stored}
+		assert.Equal(t, []string{"A", "B"}, org.EnvVarsToRedact())
 		assert.Equal(t, []string{"B", "A", "B"}, stored)
 	})
 }

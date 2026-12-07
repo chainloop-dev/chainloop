@@ -23,7 +23,6 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/authz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/usercontext/entities"
-	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	errors "github.com/go-kratos/kratos/v2/errors"
 
 	"github.com/google/uuid"
@@ -96,17 +95,6 @@ func (s *OrganizationService) Update(ctx context.Context, req *pb.OrganizationSe
 		return nil, errors.Forbidden("forbidden", "the organization to update must be the currently selected one")
 	}
 
-	// we want to differentiate between setting the value to empty or not setting it at all
-	// to do that we will use a nil slice to represent not setting it at all
-	var policiesAllowedHostnames []string
-	if req.UpdatePoliciesAllowedHostnames {
-		policiesAllowedHostnames = req.PoliciesAllowedHostnames
-		// explicitly set the slice so we can differentiate between an empty slice and a nil slice
-		if len(policiesAllowedHostnames) == 0 {
-			policiesAllowedHostnames = []string{}
-		}
-	}
-
 	var apiTokenMaxDaysInactive *int
 	if req.ApiTokenMaxDaysInactive != nil {
 		days := int(req.GetApiTokenMaxDaysInactive())
@@ -118,15 +106,15 @@ func (s *OrganizationService) Update(ctx context.Context, req *pb.OrganizationSe
 
 	org, err := s.orgUC.Update(ctx, currentUser.ID, currentOrg.Name, &biz.OrganizationUpdateOpts{
 		BlockOnPolicyViolation:              req.BlockOnPolicyViolation,
-		PoliciesAllowedHostnames:            policiesAllowedHostnames,
+		PoliciesAllowedHostnames:            updatedList(req.UpdatePoliciesAllowedHostnames, req.PoliciesAllowedHostnames),
 		PreventImplicitWorkflowCreation:     req.PreventImplicitWorkflowCreation,
 		RestrictContractCreationToOrgAdmins: req.RestrictContractCreationToOrgAdmins,
 		APITokenInactivityThresholdDays:     apiTokenMaxDaysInactive,
 		EnableAIAgentCollector:              req.EnableAiAgentCollector,
 		BlockAttestationsOnReleasedVersions: req.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   req.SkipRunnerEnvVars,
-		EnvVarRedaction:                     pbEnvVarRedactionToBiz(req.EnvVarRedaction),
 		PIIRedaction:                        req.PiiRedaction,
+		RedactedEnvVars:                     updatedList(req.UpdateRedactedEnvVars, req.RedactedEnvVars),
 	})
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)
@@ -135,45 +123,13 @@ func (s *OrganizationService) Update(ctx context.Context, req *pb.OrganizationSe
 	return &pb.OrganizationServiceUpdateResponse{Result: bizOrgToPb(org)}, nil
 }
 
-// pbEnvVarRedactionToBiz converts the API setting. nil means "not set"; TYPE_UNSPECIFIED means no redaction.
-// An unknown type becomes an invalid mode, so the use case rejects it and does not clear the stored setting.
-// The use case validates the setting and keeps the names only for the custom mode.
-func pbEnvVarRedactionToBiz(r *pb.EnvVarRedaction) *biz.EnvVarRedaction {
-	if r == nil {
+// updatedList returns nil, meaning no change, when the request does not update the list,
+// and a non-nil slice, empty to clear it, when it does
+func updatedList(update bool, list []string) []string {
+	if !update {
 		return nil
 	}
-
-	var mode envredaction.Mode
-	switch r.GetType() {
-	case pb.EnvVarRedaction_TYPE_UNSPECIFIED:
-		mode = envredaction.ModeNone
-	case pb.EnvVarRedaction_TYPE_KNOWN_IDENTITY:
-		mode = envredaction.ModeKnownIdentity
-	case pb.EnvVarRedaction_TYPE_CUSTOM:
-		mode = envredaction.ModeCustom
-	default:
-		mode = envredaction.Mode(r.GetType().String())
-	}
-
-	return &biz.EnvVarRedaction{Mode: mode, EnvVars: r.GetEnvVars()}
-}
-
-// bizEnvVarRedactionToPb converts the stored setting. nil (no redaction) stays nil.
-// The use case keeps EnvVars only for the custom mode.
-func bizEnvVarRedactionToPb(r *biz.EnvVarRedaction) *pb.EnvVarRedaction {
-	if r == nil {
-		return nil
-	}
-
-	out := &pb.EnvVarRedaction{Type: pb.EnvVarRedaction_TYPE_UNSPECIFIED, EnvVars: r.EnvVars}
-	switch r.Mode {
-	case envredaction.ModeKnownIdentity:
-		out.Type = pb.EnvVarRedaction_TYPE_KNOWN_IDENTITY
-	case envredaction.ModeCustom:
-		out.Type = pb.EnvVarRedaction_TYPE_CUSTOM
-	}
-
-	return out
+	return append([]string{}, list...)
 }
 
 func (s *OrganizationService) Delete(ctx context.Context, req *pb.OrganizationServiceDeleteRequest) (*pb.OrganizationServiceDeleteResponse, error) {

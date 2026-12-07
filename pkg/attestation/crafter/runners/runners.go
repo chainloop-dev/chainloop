@@ -27,7 +27,7 @@ type EnvVarDefinition struct {
 	Name     string
 	Optional bool
 	// Identity marks a variable whose value identifies a person (a user name, login or email).
-	// Organizations can redact these values with the "known identity" redaction mode.
+	// Organizations redact these values with the PII redaction setting.
 	Identity bool
 }
 

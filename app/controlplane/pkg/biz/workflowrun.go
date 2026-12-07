@@ -477,12 +477,7 @@ func validateEnvVarRedaction(org *Organization, predicate chainloop.Normalizable
 		return nil
 	}
 
-	names, err := org.RedactedEnvVars()
-	if err != nil {
-		return fmt.Errorf("resolving env var redaction: %w", err)
-	}
-
-	if violations := envredaction.Violations(predicate.GetEnvVars(), names); len(violations) > 0 {
+	if violations := envredaction.Violations(predicate.GetEnvVars(), org.EnvVarsToRedact()); len(violations) > 0 {
 		return NewErrValidation(fmt.Errorf(
 			"environment variables %s must have the value %s because of the organization redaction settings. Update the Chainloop CLI, or run the attestation again if the setting changed during the run",
 			strings.Join(violations, ", "), envredaction.RedactedValue))

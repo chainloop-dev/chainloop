@@ -12,7 +12,6 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
-	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/apitoken"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/casbackend"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/group"
@@ -218,15 +217,21 @@ func (_u *OrganizationUpdate) SetNillableSkipRunnerEnvVars(v *bool) *Organizatio
 	return _u
 }
 
-// SetEnvVarRedaction sets the "env_var_redaction" field.
-func (_u *OrganizationUpdate) SetEnvVarRedaction(v *biz.EnvVarRedaction) *OrganizationUpdate {
-	_u.mutation.SetEnvVarRedaction(v)
+// SetRedactedEnvVars sets the "redacted_env_vars" field.
+func (_u *OrganizationUpdate) SetRedactedEnvVars(v []string) *OrganizationUpdate {
+	_u.mutation.SetRedactedEnvVars(v)
 	return _u
 }
 
-// ClearEnvVarRedaction clears the value of the "env_var_redaction" field.
-func (_u *OrganizationUpdate) ClearEnvVarRedaction() *OrganizationUpdate {
-	_u.mutation.ClearEnvVarRedaction()
+// AppendRedactedEnvVars appends value to the "redacted_env_vars" field.
+func (_u *OrganizationUpdate) AppendRedactedEnvVars(v []string) *OrganizationUpdate {
+	_u.mutation.AppendRedactedEnvVars(v)
+	return _u
+}
+
+// ClearRedactedEnvVars clears the value of the "redacted_env_vars" field.
+func (_u *OrganizationUpdate) ClearRedactedEnvVars() *OrganizationUpdate {
+	_u.mutation.ClearRedactedEnvVars()
 	return _u
 }
 
@@ -679,11 +684,16 @@ func (_u *OrganizationUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.SkipRunnerEnvVars(); ok {
 		_spec.SetField(organization.FieldSkipRunnerEnvVars, field.TypeBool, value)
 	}
-	if value, ok := _u.mutation.EnvVarRedaction(); ok {
-		_spec.SetField(organization.FieldEnvVarRedaction, field.TypeJSON, value)
+	if value, ok := _u.mutation.RedactedEnvVars(); ok {
+		_spec.SetField(organization.FieldRedactedEnvVars, field.TypeJSON, value)
 	}
-	if _u.mutation.EnvVarRedactionCleared() {
-		_spec.ClearField(organization.FieldEnvVarRedaction, field.TypeJSON)
+	if value, ok := _u.mutation.AppendedRedactedEnvVars(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, organization.FieldRedactedEnvVars, value)
+		})
+	}
+	if _u.mutation.RedactedEnvVarsCleared() {
+		_spec.ClearField(organization.FieldRedactedEnvVars, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.PiiRedaction(); ok {
 		_spec.SetField(organization.FieldPiiRedaction, field.TypeBool, value)
@@ -1295,15 +1305,21 @@ func (_u *OrganizationUpdateOne) SetNillableSkipRunnerEnvVars(v *bool) *Organiza
 	return _u
 }
 
-// SetEnvVarRedaction sets the "env_var_redaction" field.
-func (_u *OrganizationUpdateOne) SetEnvVarRedaction(v *biz.EnvVarRedaction) *OrganizationUpdateOne {
-	_u.mutation.SetEnvVarRedaction(v)
+// SetRedactedEnvVars sets the "redacted_env_vars" field.
+func (_u *OrganizationUpdateOne) SetRedactedEnvVars(v []string) *OrganizationUpdateOne {
+	_u.mutation.SetRedactedEnvVars(v)
 	return _u
 }
 
-// ClearEnvVarRedaction clears the value of the "env_var_redaction" field.
-func (_u *OrganizationUpdateOne) ClearEnvVarRedaction() *OrganizationUpdateOne {
-	_u.mutation.ClearEnvVarRedaction()
+// AppendRedactedEnvVars appends value to the "redacted_env_vars" field.
+func (_u *OrganizationUpdateOne) AppendRedactedEnvVars(v []string) *OrganizationUpdateOne {
+	_u.mutation.AppendRedactedEnvVars(v)
+	return _u
+}
+
+// ClearRedactedEnvVars clears the value of the "redacted_env_vars" field.
+func (_u *OrganizationUpdateOne) ClearRedactedEnvVars() *OrganizationUpdateOne {
+	_u.mutation.ClearRedactedEnvVars()
 	return _u
 }
 
@@ -1786,11 +1802,16 @@ func (_u *OrganizationUpdateOne) sqlSave(ctx context.Context) (_node *Organizati
 	if value, ok := _u.mutation.SkipRunnerEnvVars(); ok {
 		_spec.SetField(organization.FieldSkipRunnerEnvVars, field.TypeBool, value)
 	}
-	if value, ok := _u.mutation.EnvVarRedaction(); ok {
-		_spec.SetField(organization.FieldEnvVarRedaction, field.TypeJSON, value)
+	if value, ok := _u.mutation.RedactedEnvVars(); ok {
+		_spec.SetField(organization.FieldRedactedEnvVars, field.TypeJSON, value)
 	}
-	if _u.mutation.EnvVarRedactionCleared() {
-		_spec.ClearField(organization.FieldEnvVarRedaction, field.TypeJSON)
+	if value, ok := _u.mutation.AppendedRedactedEnvVars(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, organization.FieldRedactedEnvVars, value)
+		})
+	}
+	if _u.mutation.RedactedEnvVarsCleared() {
+		_spec.ClearField(organization.FieldRedactedEnvVars, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.PiiRedaction(); ok {
 		_spec.SetField(organization.FieldPiiRedaction, field.TypeBool, value)

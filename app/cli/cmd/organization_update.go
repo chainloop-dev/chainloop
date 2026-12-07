@@ -37,9 +37,8 @@ func newOrganizationUpdateCmd() *cobra.Command {
 		enableAIAgentCollector              bool
 		blockAttestationsOnReleasedVersions bool
 		skipRunnerEnvVars                   bool
-		envVarRedaction                     string
-		redactedEnvVars                     []string
 		piiRedaction                        bool
+		redactedEnvVars                     []string
 	)
 
 	cmd := &cobra.Command{
@@ -75,16 +74,12 @@ func newOrganizationUpdateCmd() *cobra.Command {
 				opts.SkipRunnerEnvVars = &skipRunnerEnvVars
 			}
 
-			if cmd.Flags().Changed("env-var-redaction") || cmd.Flags().Changed("redacted-env-var") {
-				redaction, err := action.NewEnvVarRedactionPb(envVarRedaction, redactedEnvVars)
-				if err != nil {
-					return err
-				}
-				opts.EnvVarRedaction = redaction
-			}
-
 			if cmd.Flags().Changed("pii-redaction") {
 				opts.PIIRedaction = &piiRedaction
+			}
+
+			if cmd.Flags().Changed("redacted-env-var") {
+				opts.RedactedEnvVars = &redactedEnvVars
 			}
 
 			if cmd.Flags().Changed("api-token-max-days-inactive") {
@@ -120,12 +115,11 @@ func newOrganizationUpdateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&enableAIAgentCollector, "enable-ai-agent-collector", false, "enable automatic AI agent config collection during attestation init")
 	cmd.Flags().BoolVar(&blockAttestationsOnReleasedVersions, "block-attestations-on-released-versions", false, "reject new attestations pushed to project versions that are already released")
 	cmd.Flags().BoolVar(&skipRunnerEnvVars, "skip-runner-env-vars", false, "opt out of storing the environment variables automatically discovered by the CI runner in the attestation")
-	cmd.Flags().StringVar(&envVarRedaction, "env-var-redaction", "", fmt.Sprintf(
-		"replace the values of more environment variables with %s in new attestations, one of: %s, %s (the variables in --redacted-env-var, in addition to the ones of --pii-redaction). %s is deprecated: use --pii-redaction",
-		envredaction.RedactedValue, envredaction.ModeNone, envredaction.ModeCustom, envredaction.ModeKnownIdentity))
-	cmd.Flags().StringArrayVar(&redactedEnvVars, "redacted-env-var", nil, "exact name of an environment variable to redact, can be set multiple times. Requires --env-var-redaction custom")
 	cmd.Flags().BoolVar(&piiRedaction, "pii-redaction", false, fmt.Sprintf(
 		"replace personal data with %s in new attestations: the head commit author, the PR/MR author and reviewer logins, and the environment variables that identify a person (%s)",
 		envredaction.RedactedValue, strings.Join(runners.KnownIdentityEnvVars(), ", ")))
+	cmd.Flags().StringSliceVar(&redactedEnvVars, "redacted-env-var", nil, fmt.Sprintf(
+		"exact name of one more environment variable whose value is replaced with %s in new attestations, in addition to the ones of --pii-redaction. Can be set multiple times or as a comma-separated list, and replaces the current list. An empty value clears the list",
+		envredaction.RedactedValue))
 	return cmd
 }

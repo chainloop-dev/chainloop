@@ -27,7 +27,7 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 
 # Spec issue-3841: Redaction of runner environment variables
 
-Partly superseded by [Spec issue-3842](issue-3842-pii-redaction.md): R-001 and R-005.
+Partly superseded by [Spec issue-3842](issue-3842-pii-redaction.md): R-001, R-004, R-005, D-003, and the compatibility constraint.
 
 ## Summary
 

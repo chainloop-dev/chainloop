@@ -38,12 +38,8 @@
       "description": "Whether AI agent config collection is automatically enabled during attestation init",
       "type": "boolean"
     },
-    "^(envVarRedaction)$": {
-      "$ref": "controlplane.v1.EnvVarRedaction.schema.json",
-      "description": "Redaction of the values of environment variables stored in new attestations"
-    },
     "^(piiRedaction)$": {
-      "description": "Whether personal data is replaced with \"[REDACTED]\" in new attestations: the known identity env vars,\n the head commit author, and the PR/MR author and reviewer logins",
+      "description": "Whether personal data is replaced with \"[REDACTED]\" in new attestations: the env vars that identify a person,\n the head commit author, and the PR/MR author and reviewer logins",
       "type": "boolean"
     },
     "^(policyAllowedHostnames)$": {
@@ -55,6 +51,13 @@
     "^(preventImplicitWorkflowCreation)$": {
       "description": "prevent workflows and projects from being created implicitly during attestation init",
       "type": "boolean"
+    },
+    "^(redactedEnvVars)$": {
+      "description": "More environment variables whose values are replaced with \"[REDACTED]\" in new attestations,\n in addition to the ones of pii_redaction",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "^(restrictContractCreationToOrgAdmins)$": {
       "description": "restrict_contract_creation_to_org_admins restricts contract creation (org-level and project-level) to only organization admins (owner/admin roles)",
@@ -104,10 +107,6 @@
       "description": "Whether AI agent config collection is automatically enabled during attestation init",
       "type": "boolean"
     },
-    "env_var_redaction": {
-      "$ref": "controlplane.v1.EnvVarRedaction.schema.json",
-      "description": "Redaction of the values of environment variables stored in new attestations"
-    },
     "id": {
       "type": "string"
     },
@@ -115,7 +114,7 @@
       "type": "string"
     },
     "pii_redaction": {
-      "description": "Whether personal data is replaced with \"[REDACTED]\" in new attestations: the known identity env vars,\n the head commit author, and the PR/MR author and reviewer logins",
+      "description": "Whether personal data is replaced with \"[REDACTED]\" in new attestations: the env vars that identify a person,\n the head commit author, and the PR/MR author and reviewer logins",
       "type": "boolean"
     },
     "policy_allowed_hostnames": {
@@ -127,6 +126,13 @@
     "prevent_implicit_workflow_creation": {
       "description": "prevent workflows and projects from being created implicitly during attestation init",
       "type": "boolean"
+    },
+    "redacted_env_vars": {
+      "description": "More environment variables whose values are replaced with \"[REDACTED]\" in new attestations,\n in addition to the ones of pii_redaction",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "restrict_contract_creation_to_org_admins": {
       "description": "restrict_contract_creation_to_org_admins restricts contract creation (org-level and project-level) to only organization admins (owner/admin roles)",

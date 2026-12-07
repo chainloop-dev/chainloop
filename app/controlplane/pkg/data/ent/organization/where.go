@@ -436,14 +436,14 @@ func SkipRunnerEnvVarsNEQ(v bool) predicate.Organization {
 	return predicate.Organization(sql.FieldNEQ(FieldSkipRunnerEnvVars, v))
 }
 
-// EnvVarRedactionIsNil applies the IsNil predicate on the "env_var_redaction" field.
-func EnvVarRedactionIsNil() predicate.Organization {
-	return predicate.Organization(sql.FieldIsNull(FieldEnvVarRedaction))
+// RedactedEnvVarsIsNil applies the IsNil predicate on the "redacted_env_vars" field.
+func RedactedEnvVarsIsNil() predicate.Organization {
+	return predicate.Organization(sql.FieldIsNull(FieldRedactedEnvVars))
 }
 
-// EnvVarRedactionNotNil applies the NotNil predicate on the "env_var_redaction" field.
-func EnvVarRedactionNotNil() predicate.Organization {
-	return predicate.Organization(sql.FieldNotNull(FieldEnvVarRedaction))
+// RedactedEnvVarsNotNil applies the NotNil predicate on the "redacted_env_vars" field.
+func RedactedEnvVarsNotNil() predicate.Organization {
+	return predicate.Organization(sql.FieldNotNull(FieldRedactedEnvVars))
 }
 
 // PiiRedactionEQ applies the EQ predicate on the "pii_redaction" field.
