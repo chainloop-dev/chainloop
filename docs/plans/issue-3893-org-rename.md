@@ -21,24 +21,24 @@ After each change to this plan, run br:eng-ste100 on the changed prose and br:en
 
 ### Today
 
-An org admin cannot change the name of an organization. An admin who picked a temporary name must keep it, or create a new organization.
+An org owner cannot change the name of an organization. An owner who picked a temporary name must keep it, or create a new organization.
 
 ### After this plan
 
-An org admin renames the organization with `chainloop organization update --new-name`. The CLI moves its saved organization to the new name and prints a link to the docs that list what keeps the old name. The audit log records each rename with the old and the new name. No other organization can take an old name.
+An org owner renames the organization with `chainloop organization update --new-name`. The CLI moves its saved organization to the new name and prints a link to the docs that list what keeps the old name. The audit log records each rename with the old and the new name. No other organization can take an old name.
 
 ### How
 
 - The rename changes only the name of the organization. Each table links to the organization by its ID, so no other row changes.
-- The existing organization update request gets a new name field. The rename runs the same name rules as the creation of an organization, and the existing admin authorization of that request.
-- A new table of previous names keeps each old name reserved. Create and rename reject a name in this table. Both take a database lock on the name, so two requests cannot get the same name. A rename also locks the row of its organization.
+- The existing organization update request gets a new name field. The rename runs the same name rules as the creation of an organization, and the owner-only check of the deletion of an organization.
+- A new table of previous names keeps each old name reserved. Create and rename reject a name in this table. Both take a database lock on each name they read or reserve, so two requests cannot get the same name. A rename also locks the row of its organization.
 - A new audit event, built like the existing organization events, records the rename.
 
 ## Architecture and impact
 
 **Behavior (flow)**
 
-What happens when an admin renames an organization? The control plane applies the name rules, changes the name and reserves the old one in one transaction, and records an audit event.
+What happens when an owner renames an organization? The control plane applies the name rules, changes the name and reserves the old one in one transaction, and records an audit event.
 
 ```mermaid
 flowchart LR
@@ -74,12 +74,12 @@ erDiagram
 
 | Impact on | What changes | Where |
 |-----------|--------------|-------|
-| Users | Org admins can rename the organization. After a rename, API tokens fail in the CLI when `.chainloop.yml` or `--org` has the new name, because the CLI compares the token organization with it. Members must update `--org`, `.chainloop.yml`, contracts with `metadata.organization`, and `org/name` policy and framework refs. SSO users must rename their IdP groups. See User-facing changes. | `app/controlplane/`, `app/cli/` |
+| Users | Org owners can rename the organization. After a rename, API tokens fail in the CLI when `.chainloop.yml` or `--org` has the new name, because the CLI compares the token organization with it. Members must update `--org`, `.chainloop.yml`, contracts with `metadata.organization`, and `org/name` policy and framework refs. SSO users must rename their IdP groups. See User-facing changes. | `app/controlplane/`, `app/cli/` |
 | Other parts of the product | Not changed by this plan, listed in the docs: the Prometheus scrape and the server registries by `org_name` stop for the old name. Organization onboarding in the server config skips an organization with a name it cannot find. Old attestations keep the old name. | None. |
 | Data and migrations | New table `org_previous_names` with a unique index on `name` and a foreign key to `organizations`. A new table only: no lock on existing tables, no backfill. | `app/controlplane/pkg/data/ent/schema/`, `ent/migrate/migrations/` |
 | Rollout | One release of the control plane and the CLI. The docs page that the CLI links to goes live before the release. | `app/controlplane/`, `app/cli/` |
 | Compatibility | An older CLI does not send `new_name`, so nothing changes for it. An older control plane ignores `new_name` and returns the old name. The new CLI then reports an error. | `app/cli/pkg/action/` |
-| Rollback | Rename the organization back to its old name: the rename drops the previous-name row of the same organization. Rolling back the release keeps the `org_previous_names` table, which the old code does not read. | `app/controlplane/pkg/biz/` |
+| Rollback | Rename the organization back to its old name: the previous-name row of the same organization allows it. Rolling back the release keeps the `org_previous_names` table, which the old code does not read. | `app/controlplane/pkg/biz/` |
 
 ## User-facing changes
 
@@ -139,9 +139,9 @@ ERR organization already exists
 
 ## Milestones
 
-### M1: Let org admins rename an organization from the CLI
+### M1: Let org owners rename an organization from the CLI
 
-**Done when:** an org admin runs `chainloop organization update --name a --new-name b`. The organization is then `b`, a new organization cannot use `a`, and the audit log has an `OrganizationRenamed` entry. Checked by `TestRename`, `TestConcurrentRename`, `TestCreateRejectsPreviousName`, the `OrgRenamed` golden test, and `TestCheckRenamed`.
+**Done when:** an org owner runs `chainloop organization update --name a --new-name b`. The organization is then `b`, a new organization cannot use `a`, and the audit log has an `OrganizationRenamed` entry. Checked by `TestRename`, `TestConcurrentRename`, `TestCreateRejectsPreviousName`, the `OrgRenamed` golden test, and `TestCheckRenamed`.
 
 **Steps**, in build order. Open a step to see what changes and the files it touches.
 
@@ -164,13 +164,13 @@ A new ent schema `OrgPreviousName` with `name` (unique), `organization_id` (fore
 <details>
 <summary><strong>02 / 05 · Rename the organization in one transaction, with the create rules (R-001, R-002, R-003)</strong></summary>
 
-`OrganizationUpdateOpts` gets `NewName *string`. When the caller sets it to a name that is not the current one, `Update` runs the reserved-name and DNS-1123 rules. The data layer then opens a transaction. First it locks the row of the organization (`SELECT ... FOR UPDATE` on its ID), and reads the current name under that lock. So two renames of the same organization run one after the other, and the second one sees the result of the first one. When the new name is the current name, it returns with no change. Then it takes the same lock as step 01, on the new name. It rejects a name that another organization uses or reserved. `Update` returns that as `NewErrAlreadyExistsStr("organization already exists")`, like `Create`. It sets the new name and adds the old name to `org_previous_names`. When the same organization reserved the new name before, it drops that row. This lets an admin rename back.
+`OrganizationUpdateOpts` gets `NewName *string`. When the caller sets it to a name that is not the current one, `Update` runs the reserved-name and DNS-1123 rules. The data layer then opens a transaction. First it locks the row of the organization (`SELECT ... FOR UPDATE` on its ID), and reads the current name under that lock. So two renames of the same organization run one after the other, and the second one sees the result of the first one. When the new name is the current name, it returns with no change. Then it takes the same lock as step 01 on the old name and on the new name, sorted by lock key (the `hashtext` value). When both names give the same key, it takes the lock once. The sort prevents a deadlock between two renames that swap names. So a create of the old name waits until the rename commits. It rejects a name that another organization uses or reserved. `Update` returns that as `NewErrAlreadyExistsStr("organization already exists")`, like `Create`. It sets the new name and adds the old name to `org_previous_names`. When the same organization reserved the old name before, the insert does nothing. It never deletes a row of `org_previous_names`. So a name that an organization takes back stays reserved, also after the organization is deleted.
 
 | Input | Result |
 |-------|--------|
 | New name is the current name (read under the lock) | No change |
 | New name is free | Renamed, old name reserved |
-| New name is a previous name of the same organization | Renamed, that row dropped, old name reserved |
+| New name is a previous name of the same organization | Renamed, that row kept, old name reserved |
 | Another organization uses or reserved the new name | `AlreadyExists` |
 | New name is `admin`, `default`, or not DNS-1123 | Validation error |
 
@@ -179,7 +179,7 @@ A new ent schema `OrgPreviousName` with `name` (unique), `organization_id` (fore
 | `app/controlplane/pkg/biz/organization.go` | `NewName` in `OrganizationUpdateOpts`, the name rules in `Update`. |
 | `app/controlplane/pkg/data/organization.go` | The rename transaction. |
 | `app/controlplane/pkg/biz/mocks/OrganizationRepo.go` | Regenerate. |
-| `app/controlplane/pkg/biz/organization_integration_test.go` | Add `TestRename` with the cases of the table above. Add a case for after the rename: the server accepts an existing API token and robot account, and lists the projects under the new name. Add `TestConcurrentRename`: two renames of the same organization at the same time both succeed, in order, and both old names stay reserved. A create and a rename that ask for the same name at the same time: exactly one succeeds. |
+| `app/controlplane/pkg/biz/organization_integration_test.go` | Add `TestRename` with the cases of the table above. Add a case for after the rename: the server accepts an existing API token and robot account, and lists the projects under the new name. Add `TestConcurrentRename`: two renames of the same organization at the same time both succeed, in order, and both old names stay reserved. A create and a rename that ask for the same name at the same time: exactly one succeeds. A create of the old name during a rename: it fails. A rename back and a delete: the name stays reserved. Two organizations that swap names at the same time: both get `AlreadyExists`, with no deadlock. |
 
 </details>
 
@@ -200,13 +200,15 @@ A new event `OrgRenamed` embeds `OrgBase` (the new name and the ID) and adds `Ol
 <details>
 <summary><strong>04 / 05 · Accept a new name in the Update RPC (R-001)</strong></summary>
 
-Add `optional string new_name = 12` as in the API snippet. The service passes it to `OrganizationUpdateOpts.NewName`. The existing admin authorization of `Update` applies.
+Add `optional string new_name = 12` as in the API snippet. The service passes it to `OrganizationUpdateOpts.NewName`. When `new_name` is set, the service also checks a new owner-only policy `PolicyOrganizationRename`, with `withForceRBAC()`, the same way as `Delete`. An admin who is not an owner gets a permission error.
 
 | File | Change |
 |------|--------|
 | `app/controlplane/api/controlplane/v1/organization.proto` | Add `new_name`. |
 | `app/controlplane/api/` generated code | Regenerate with `make api`. |
-| `app/controlplane/internal/service/organization.go` | Pass `NewName`. |
+| `app/controlplane/pkg/authz/authz.go` | Add `PolicyOrganizationRename`, granted to `RoleOwner` only. |
+| `app/controlplane/internal/service/organization.go` | Check the policy when `new_name` is set, and pass `NewName`. |
+| `app/controlplane/internal/service/organization_test.go` | Add a test: an admin who is not an owner gets a permission error for a rename, and the other settings still update. |
 
 </details>
 
@@ -218,7 +220,7 @@ Add `optional string new_name = 12` as in the API snippet. The service passes it
 | File | Change |
 |------|--------|
 | `app/cli/cmd/organization_update.go` | Add the flag, the saved organization update, and the info line. |
-| `app/cli/pkg/action/org_update.go` | Send `NewName`, call `checkRenamed`. |
+| `app/cli/pkg/action/org_update.go` | Send `NewName` only when `--new-name` is set, and call `checkRenamed`. |
 | `app/cli/pkg/action/org_update_test.go` | New file. Add `TestCheckRenamed`. |
 
 </details>
@@ -241,6 +243,6 @@ Not checked: the cross-org rules of the public policy provider for `org/name` re
 
 | Risk | Mitigation |
 |------|------------|
-| A create and a rename at the same time get the same name, because each unique index covers one table | Both take `pg_advisory_xact_lock` on the name in their transaction, before they check and write. |
+| A create and a rename at the same time get the same name, because each unique index covers one table | Both take `pg_advisory_xact_lock` on each name they read or reserve, before they check and write. A rename locks the old and the new name, sorted by lock key. |
 | Two renames of the same organization at the same time read the same old name | The rename locks the row of the organization before it reads the current name. |
 | The CLI prints a link to a docs page that is not live yet | The docs page goes live before the release. |
