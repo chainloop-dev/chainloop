@@ -101,10 +101,13 @@ func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts 
 		updateOpts = &biz.OrganizationUpdateOpts{}
 	}
 
-	var oldName string
-	var err error
+	var (
+		oldName string
+		saved   *ent.Organization
+		err     error
+	)
 	if updateOpts.NewName == nil {
-		err = saveOrgUpdate(ctx, r.data.DB, id, updateOpts, "")
+		saved, err = saveOrgUpdate(ctx, r.data.DB, id, updateOpts, "")
 	} else {
 		err = WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
 			current, err := tx.Organization.Query().
@@ -121,23 +124,21 @@ func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts 
 				oldName, newName = current.Name, *updateOpts.NewName
 			}
 
-			return saveOrgUpdate(ctx, tx.Client(), id, updateOpts, newName)
+			// Return the row that this transaction wrote, not a later read that a second rename can change
+			saved, err = saveOrgUpdate(ctx, tx.Client(), id, updateOpts, newName)
+			return err
 		})
 	}
 	if err != nil {
 		return nil, "", err
 	}
 
-	org, err := r.FindByID(ctx, id)
-	if err != nil {
-		return nil, "", err
-	}
-
-	return org, oldName, nil
+	return entOrgToBizOrg(saved), oldName, nil
 }
 
 // saveOrgUpdate writes the settings of updateOpts, and the name when newName is not empty.
-func saveOrgUpdate(ctx context.Context, client *ent.Client, id uuid.UUID, updateOpts *biz.OrganizationUpdateOpts, newName string) error {
+// It returns the updated row.
+func saveOrgUpdate(ctx context.Context, client *ent.Client, id uuid.UUID, updateOpts *biz.OrganizationUpdateOpts, newName string) (*ent.Organization, error) {
 	query := client.Organization.UpdateOneID(id).
 		Where(organization.DeletedAtIsNil()).
 		SetNillableBlockOnPolicyViolation(updateOpts.BlockOnPolicyViolation).
@@ -172,16 +173,17 @@ func saveOrgUpdate(ctx context.Context, client *ent.Client, id uuid.UUID, update
 		}
 	}
 
-	if _, err := query.Save(ctx); err != nil {
+	org, err := query.Save(ctx)
+	if err != nil {
 		// The unique index on the name rejects a name that another organization uses
 		if ent.IsConstraintError(err) {
-			return biz.NewErrAlreadyExists(err)
+			return nil, biz.NewErrAlreadyExists(err)
 		}
 
-		return fmt.Errorf("failed to update organization: %w", err)
+		return nil, fmt.Errorf("failed to update organization: %w", err)
 	}
 
-	return nil
+	return org, nil
 }
 
 // FindWithTokenInactivityThreshold returns organizations that have the api_token_inactivity_threshold_days set.

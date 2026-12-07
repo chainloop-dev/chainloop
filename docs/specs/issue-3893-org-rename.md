@@ -103,7 +103,7 @@ The rename changes only the name of the organization. It does not update copies 
 
 ### D-002: Free the old name, and document what to update first
 After a rename, the old name is free, as the name of a deleted organization is today. Another organization can take it.
-- Why: the control plane finds API tokens, robot accounts and integrations by the ID of the organization, so they never reach another organization. The policy provider of Chainloop finds a policy reference with an organization only in the organization of the caller. Only two copies find an organization by its name: the SSO group names and the organization onboarding of the deployment configuration. The operator of the instance controls both, and the docs tell the owner to update them before the rename.
+- Why: the control plane finds API tokens, robot accounts and integrations by the ID of the organization, so they never reach another organization. The policy provider of Chainloop finds a policy reference with an organization only in the organization of the caller. The CLI configuration, the organization flag, and the organization in contracts and manifests select an organization by name in a request of a user. So they reach another organization only when the user is a member of it. Only the deployment configuration, and the IdP group names that it maps to organizations, find an organization by its name for all users. The operator of the instance and the IdP administrator control them.
 - Alternatives considered:
   - Reserve old names forever: it closes the takeover through configuration that nobody updated. It costs a list of old names, and locks in creation and rename. It also costs an error that confuses users who want a name that another organization used once. The operator controls this risk.
   - Hold the old name for a fixed time: configuration with the old name can stay for years. So a hold makes the risk only a little smaller.
@@ -119,7 +119,7 @@ None.
 |------|------------|
 | An owner renames without knowing what keeps the old name | The CLI prints the docs link after the rename. The docs list each place. |
 | Old CI pipelines fail after the rename, because their API tokens and configuration have the old name | The docs tell the owner to update the configuration and create new API tokens. |
-| Another organization takes the old name, and SSO groups or onboarding configuration with the old name then point to it | The docs tell the owner to update them before the rename. The operator of the instance controls both. |
+| Another organization takes the old name, and IdP groups or deployment configuration with the old name then point to it | The docs tell the owner to update them before the rename. The operator of the instance and the IdP administrator control them. |
 
 ## Appendix: What keeps the old name
 
@@ -130,6 +130,6 @@ None.
 | Contracts and manifests with an organization in their metadata, policy and framework references with an organization | Applying them fails. | Update the organization in the files. |
 | SSO group names that contain the organization name | Login provisioning skips the users, or fails. If another organization takes the old name, the groups add users to it. | Rename the IdP groups before the rename. |
 | Organization onboarding in the deployment configuration | The control plane skips the organization. If another organization takes the old name, the onboarding adds users to it. | Update the configuration before the rename. |
-| Metrics configuration by organization name | Metrics stop for the organization. | Update the configuration. |
+| Metrics configuration by organization name | Metrics stop for the organization. If another organization takes the old name, the metrics of that organization go to the old configuration. | Update the configuration before the rename. |
 | Signed attestations | They keep the old name. | Nothing. They cannot change. |
 | Links in notifications and webhooks | They keep the old name. | Nothing. New links use the new name. |
