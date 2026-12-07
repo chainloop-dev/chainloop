@@ -29,17 +29,17 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 
 ## Summary
 
-Org admins get the ability to rename their organization, from the API and the CLI. The rename changes only the name. Copies of the old name in API tokens, attestations, user files and sent links stay as they are (D-001). The old name stays reserved, so no other organization can take it. Each rename adds an audit log entry. Today an admin who picked a temporary name must keep it, or create a new organization and move everything to it.
+Org owners get the ability to rename their organization, from the API and the CLI. The rename changes only the name. Copies of the old name in API tokens, attestations, user files and sent links stay as they are (D-001). The old name stays reserved, so no other organization can take it. Each rename adds an audit log entry. Today an owner who picked a temporary name must keep it, or create a new organization and move everything to it.
 
 ## Problem
 
 - The control plane has no way to change the name of an organization. It had a rename, and the project took it out in 2024.
-- Since then, more parts of the product keep a copy of the name. Examples are API tokens, signed attestations, policy references, contracts, CLI configuration, and SSO group names. A rename that does not say what it leaves behind breaks these in ways the admin does not expect.
+- Since then, more parts of the product keep a copy of the name. Examples are API tokens, signed attestations, policy references, contracts, CLI configuration, and SSO group names. A rename that does not say what it leaves behind breaks these in ways the owner does not expect.
 - When an organization releases a name, a different organization can take it. Old references and SSO group mappings with that name then go to the other organization.
 
 ## Goals and Non-Goals
 
-- Goal: an org admin renames the organization, and knows what to update before the rename.
+- Goal: an org owner renames the organization, and knows what to update before the rename.
 - Goal: the old name never resolves to a different organization.
 - Non-goal: update the copies of the old name (D-001).
 - Non-goal: accept the old name as an alias. Follow-up: none.
@@ -50,15 +50,15 @@ Org admins get the ability to rename their organization, from the API and the CL
 
 ## Requirements
 
-### R-001: Org admins can rename the organization
-The control plane MUST let an org admin of the organization change its name, from the API and the CLI. Members who are not admins MUST get a permission error. Projects, workflows, API tokens, robot accounts and integrations MUST keep working on the server after the rename. An older control plane ignores the new name. Then the CLI MUST report that the control plane does not support renaming organizations.
+### R-001: Org owners can rename the organization
+The control plane MUST let an org owner of the organization change its name, from the API and the CLI. Members who are not owners, admins included, MUST get a permission error. Projects, workflows, API tokens, robot accounts and integrations MUST keep working on the server after the rename. An older control plane ignores the new name. Then the CLI MUST report that the control plane does not support renaming organizations.
 - Done when: after a rename, the server accepts the existing API tokens and robot accounts. It lists the projects of the organization under the new name.
 
 ### R-002: The new name follows the rules of a new organization name
 The control plane MUST reject a new name that the creation of an organization rejects. These are an invalid format, a reserved name, and a name that another organization uses.
 
 ### R-003: Old names stay reserved
-The control plane MUST reject an old name of an organization when a different organization tries to take it, at creation or at rename. The reservation MUST stay after the organization is deleted. The organization that had the name MUST be able to take it back.
+The control plane MUST reject an old name of an organization when a different organization tries to take it, at creation or at rename. The reservation MUST stay after the organization is deleted. The organization that had the name MUST be able to take it back. Its reservation stays after it takes the name back.
 - Done when: a creation and a rename that run at the same time cannot both get the same name.
 
 ### R-004: Each rename adds an audit log entry
@@ -74,28 +74,28 @@ After a rename, the CLI SHOULD move its saved organization to the new name. It S
 
 ## Proposal
 
-**What the user does.** An org admin runs the organization update command with a new name. The CLI saves the new name as its selected organization, and prints the docs link.
+**What the user does.** An org owner runs the organization update command with a new name. The CLI saves the new name as its selected organization, and prints the docs link.
 
 **Architecture.**
 
-- **Control plane.** The existing organization update request gets an optional new name. That request already has the admin check and the selected-organization check that a rename needs. The control plane runs the checks of R-002, and checks the list of reserved old names (R-003). In one transaction, it locks the organization, changes the name and adds the old name to the list. Creation and rename lock the name in the database for the length of the transaction, so two requests cannot take the same name. After the commit, the control plane sends the rename event to the audit log, like the existing organization events.
+- **Control plane.** The existing organization update request gets an optional new name. That request already has the selected-organization check. A rename also needs the owner role, with the same check as the deletion of an organization. The control plane runs the checks of R-002, and checks the list of reserved old names (R-003). In one transaction, it locks the organization, changes the name and adds the old name to the list. Creation and rename lock each name that they read or reserve, for the length of the transaction. A rename locks both its old and its new name. So a creation of the old name waits until the rename commits, and two requests cannot take the same name. After the commit, the control plane sends the rename event to the audit log, like the existing organization events.
 - **CLI.** The update command gets a new name option. It compares the name in the response with the new name, because an older control plane ignores the field and returns the old name.
 
 ```mermaid
 sequenceDiagram
-  actor Admin as Org admin
+  actor Owner as Org owner
   participant CLI
   participant CP as Control plane
   participant DB as Database
   participant Audit as Audit log
-  Admin->>CLI: Renames the organization
+  Owner->>CLI: Renames the organization
   CLI->>CP: Sends the update with the new name
-  CP->>CP: Checks admin role and name rules
-  CP->>DB: Locks the organization and the name, checks reserved names
+  CP->>CP: Checks owner role and name rules
+  CP->>DB: Locks the organization, then the old and new names, checks reserved names
   CP->>DB: Changes the name, reserves the old name
   CP->>Audit: Records the rename with the old and new name
   CP-->>CLI: Returns the organization with the new name
-  CLI-->>Admin: Saves the new name, prints the docs link
+  CLI-->>Owner: Saves the new name, prints the docs link
 ```
 
 ## Decision Record
@@ -124,8 +124,8 @@ None.
 
 | Risk | Mitigation |
 |------|------------|
-| An admin renames without knowing what keeps the old name | The CLI prints the docs link after the rename. The docs list each place. |
-| Old CI pipelines fail after the rename, because their API tokens and configuration have the old name | The docs tell the admin to update the configuration and create new API tokens. |
+| An owner renames without knowing what keeps the old name | The CLI prints the docs link after the rename. The docs list each place. |
+| Old CI pipelines fail after the rename, because their API tokens and configuration have the old name | The docs tell the owner to update the configuration and create new API tokens. |
 | Reserved names grow without limit | Renames are rare. The reserved names are one short record each. |
 
 ## Appendix: What keeps the old name
