@@ -47,6 +47,7 @@ const (
 	ActionUpdate       = "update"
 	ActionDelete       = "delete"
 	ActionManageOwners = "manage_owners"
+	ActionRename       = "rename"
 
 	// Resources
 
@@ -157,6 +158,7 @@ var (
 	// Organization
 	PolicyOrganizationCreate = &Policy{Organization, ActionCreate}
 	PolicyOrganizationDelete = &Policy{Organization, ActionDelete}
+	PolicyOrganizationRename = &Policy{Organization, ActionRename}
 	// User Membership
 	PolicyOrganizationRead            = &Policy{Organization, ActionRead}
 	PolicyOrganizationListMemberships = &Policy{OrganizationMemberships, ActionList}
@@ -201,6 +203,7 @@ var RolesMap = map[Role][]*Policy{
 	RoleOwner: {
 		PolicyOrganizationDelete,
 		PolicyOrganizationManageOwners,
+		PolicyOrganizationRename,
 	},
 	// RoleAdmin is an org-scoped role that provides super admin privileges (it's the higher role)
 	RoleAdmin: {

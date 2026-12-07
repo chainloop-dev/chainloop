@@ -1,0 +1,17 @@
+{
+  "ActionType": "OrganizationRenamed",
+  "TargetType": "Organization",
+  "TargetID": "2089bb36-e27b-428b-8009-d015c8737c54",
+  "ActorType": "USER",
+  "ActorID": "1089bb36-e27b-428b-8009-d015c8737c54",
+  "ActorEmail": "john@cyberdyne.io",
+  "ActorName": "John Connor",
+  "OrgID": "2089bb36-e27b-428b-8009-d015c8737c54",
+  "Description": "John Connor renamed the organization cyberdyne to skynet",
+  "Info": {
+    "org_id": "2089bb36-e27b-428b-8009-d015c8737c54",
+    "org_name": "skynet",
+    "old_name": "cyberdyne"
+  },
+  "Digest": "sha256:aa8ed1917386b7e108abc219c49cf2af2ea37d443e07d998888a9efa5d23d92e"
+}

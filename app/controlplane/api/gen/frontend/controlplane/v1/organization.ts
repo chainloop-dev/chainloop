@@ -103,6 +103,11 @@ export interface OrganizationServiceUpdateRequest {
     | undefined;
   /** Redaction of environment variable values in new attestations. Not set means no change. */
   envVarRedaction?: EnvVarRedaction;
+  /**
+   * New name of the organization. Not set means no change.
+   * The old name becomes free, so another organization can take it.
+   */
+  newName?: string | undefined;
 }
 
 export interface OrganizationServiceUpdateResponse {
@@ -697,6 +702,7 @@ function createBaseOrganizationServiceUpdateRequest(): OrganizationServiceUpdate
     blockAttestationsOnReleasedVersions: undefined,
     skipRunnerEnvVars: undefined,
     envVarRedaction: undefined,
+    newName: undefined,
   };
 }
 
@@ -734,6 +740,9 @@ export const OrganizationServiceUpdateRequest = {
     }
     if (message.envVarRedaction !== undefined) {
       EnvVarRedaction.encode(message.envVarRedaction, writer.uint32(90).fork()).ldelim();
+    }
+    if (message.newName !== undefined) {
+      writer.uint32(98).string(message.newName);
     }
     return writer;
   },
@@ -822,6 +831,13 @@ export const OrganizationServiceUpdateRequest = {
 
           message.envVarRedaction = EnvVarRedaction.decode(reader, reader.uint32());
           continue;
+        case 12:
+          if (tag !== 98) {
+            break;
+          }
+
+          message.newName = reader.string();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -856,6 +872,7 @@ export const OrganizationServiceUpdateRequest = {
         : undefined,
       skipRunnerEnvVars: isSet(object.skipRunnerEnvVars) ? Boolean(object.skipRunnerEnvVars) : undefined,
       envVarRedaction: isSet(object.envVarRedaction) ? EnvVarRedaction.fromJSON(object.envVarRedaction) : undefined,
+      newName: isSet(object.newName) ? String(object.newName) : undefined,
     };
   },
 
@@ -882,6 +899,7 @@ export const OrganizationServiceUpdateRequest = {
     message.skipRunnerEnvVars !== undefined && (obj.skipRunnerEnvVars = message.skipRunnerEnvVars);
     message.envVarRedaction !== undefined &&
       (obj.envVarRedaction = message.envVarRedaction ? EnvVarRedaction.toJSON(message.envVarRedaction) : undefined);
+    message.newName !== undefined && (obj.newName = message.newName);
     return obj;
   },
 
@@ -908,6 +926,7 @@ export const OrganizationServiceUpdateRequest = {
     message.envVarRedaction = (object.envVarRedaction !== undefined && object.envVarRedaction !== null)
       ? EnvVarRedaction.fromPartial(object.envVarRedaction)
       : undefined;
+    message.newName = object.newName ?? undefined;
     return message;
   },
 };

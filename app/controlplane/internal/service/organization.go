@@ -96,6 +96,19 @@ func (s *OrganizationService) Update(ctx context.Context, req *pb.OrganizationSe
 		return nil, errors.Forbidden("forbidden", "the organization to update must be the currently selected one")
 	}
 
+	// A rename affects the organization as much as its deletion, so only owners can do it.
+	// Force RBAC so that the admin role does not skip the check.
+	if req.NewName != nil {
+		orgUUID, err := uuid.Parse(currentOrg.ID)
+		if err != nil {
+			return nil, handleUseCaseErr(ctx, biz.NewErrInvalidUUID(err), s.log)
+		}
+
+		if err := s.authorizeResource(ctx, authz.PolicyOrganizationRename, authz.ResourceTypeOrganization, orgUUID, withForceRBAC()); err != nil {
+			return nil, errors.Forbidden("forbidden", "only organization owners can rename the organization")
+		}
+	}
+
 	// we want to differentiate between setting the value to empty or not setting it at all
 	// to do that we will use a nil slice to represent not setting it at all
 	var policiesAllowedHostnames []string
@@ -126,6 +139,7 @@ func (s *OrganizationService) Update(ctx context.Context, req *pb.OrganizationSe
 		BlockAttestationsOnReleasedVersions: req.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   req.SkipRunnerEnvVars,
 		EnvVarRedaction:                     pbEnvVarRedactionToBiz(req.EnvVarRedaction),
+		NewName:                             req.NewName,
 	})
 	if err != nil {
 		return nil, handleUseCaseErr(ctx, err, s.log)

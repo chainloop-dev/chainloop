@@ -25,6 +25,10 @@
       "$ref": "controlplane.v1.EnvVarRedaction.schema.json",
       "description": "Redaction of environment variable values in new attestations. Not set means no change."
     },
+    "^(newName)$": {
+      "description": "New name of the organization. Not set means no change.\n The old name becomes free, so another organization can take it.",
+      "type": "string"
+    },
     "^(policiesAllowedHostnames)$": {
       "description": "array of hostnames that are allowed to be used in the policies",
       "items": {
@@ -74,6 +78,10 @@
     },
     "name": {
       "minLength": 1,
+      "type": "string"
+    },
+    "new_name": {
+      "description": "New name of the organization. Not set means no change.\n The old name becomes free, so another organization can take it.",
       "type": "string"
     },
     "policies_allowed_hostnames": {

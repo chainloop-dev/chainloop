@@ -24,6 +24,7 @@ import (
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/runners"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 func newOrganizationUpdateCmd() *cobra.Command {
@@ -39,6 +40,7 @@ func newOrganizationUpdateCmd() *cobra.Command {
 		skipRunnerEnvVars                   bool
 		envVarRedaction                     string
 		redactedEnvVars                     []string
+		newName                             string
 	)
 
 	cmd := &cobra.Command{
@@ -93,12 +95,28 @@ func newOrganizationUpdateCmd() *cobra.Command {
 				opts.APITokenMaxDaysInactive = &days
 			}
 
-			_, err := action.NewOrgUpdate(ActionOpts).Run(cmd.Context(), orgName, opts)
+			if cmd.Flags().Changed("new-name") {
+				opts.NewName = &newName
+			}
+
+			org, err := action.NewOrgUpdate(ActionOpts).Run(cmd.Context(), orgName, opts)
 			if err != nil {
 				return err
 			}
 
 			logger.Info().Msg("Organization updated!")
+
+			if org.Name != orgName {
+				// Move the saved organization to the new name
+				if viper.GetString(confOptions.organization.viperKey) == orgName {
+					if err := setLocalOrganization(org.Name); err != nil {
+						return fmt.Errorf("writing config file: %w", err)
+					}
+				}
+
+				logger.Info().Msgf("References to %q keep the old name, and another organization can now take it: https://docs.chainloop.dev/guides/rename-organization", orgName)
+			}
+
 			return nil
 		},
 	}
@@ -119,6 +137,7 @@ func newOrganizationUpdateCmd() *cobra.Command {
 		"replace the values of environment variables with %s in new attestations, one of: %s, %s (variables that identify a person: %s), %s (the variables in --redacted-env-var)",
 		envredaction.RedactedValue, envredaction.ModeNone, envredaction.ModeKnownIdentity,
 		strings.Join(runners.KnownIdentityEnvVars(), ", "), envredaction.ModeCustom))
+	cmd.Flags().StringVar(&newName, "new-name", "", "rename the organization. References to the old name keep it, and another organization can take it")
 	cmd.Flags().StringArrayVar(&redactedEnvVars, "redacted-env-var", nil, "exact name of an environment variable to redact, can be set multiple times. Requires --env-var-redaction custom")
 	return cmd
 }

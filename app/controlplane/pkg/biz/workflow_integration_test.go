@@ -200,7 +200,7 @@ func (s *workflowIntegrationTestSuite) TestCreate() {
 
 	// Enable implicit workflow creation prevention for testing
 	orgID, _ := uuid.Parse(s.org.ID)
-	_, err = s.Repos.OrganizationRepo.Update(ctx, orgID, &biz.OrganizationUpdateOpts{
+	_, _, err = s.Repos.OrganizationRepo.Update(ctx, orgID, &biz.OrganizationUpdateOpts{
 		PreventImplicitWorkflowCreation: toPtrBool(true),
 	})
 	s.Require().NoError(err)

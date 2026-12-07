@@ -2848,6 +2848,7 @@ Options
 --env-var-redaction string                               replace the values of environment variables with [REDACTED] in new attestations, one of: none, known-identity (variables that identify a person: BUILD_REQUESTEDFOR, BUILD_REQUESTEDFOREMAIL, GITHUB_ACTOR, GITLAB_USER_EMAIL, GITLAB_USER_LOGIN, HOME, USER), custom (the variables in --redacted-env-var)
 -h, --help[=true|false]                                      help for update
 --name string                                            organization name
+--new-name string                                        rename the organization. References to the old name keep it, and another organization can take it
 --policies-allowed-hostnames strings                     set the allowed hostnames for the policy engine
 --prevent-implicit-workflow-creation[=true|false]        prevent workflows and projects from being created implicitly during attestation init
 --redacted-env-var stringArray                           exact name of an environment variable to redact, can be set multiple times. Requires --env-var-redaction custom
