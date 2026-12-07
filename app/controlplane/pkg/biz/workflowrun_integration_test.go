@@ -353,7 +353,7 @@ func (s *workflowRunIntegrationTestSuite) TestSaveAttestationDependentAttestatio
 func (s *workflowRunIntegrationTestSuite) setOrgBlockReleasedVersions(ctx context.Context, orgID string, enabled bool) {
 	orgUUID, err := uuid.Parse(orgID)
 	s.Require().NoError(err)
-	_, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{
+	_, _, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{
 		BlockAttestationsOnReleasedVersions: &enabled,
 	})
 	s.Require().NoError(err)

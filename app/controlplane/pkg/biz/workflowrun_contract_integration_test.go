@@ -345,7 +345,7 @@ func (s *workflowRunContractIntegrationTestSuite) setOrgEnvVarRedaction(ctx cont
 	if r == nil {
 		r = &biz.EnvVarRedaction{Mode: envredaction.ModeNone}
 	}
-	_, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{EnvVarRedaction: r})
+	_, _, err = s.Repos.OrganizationRepo.Update(ctx, orgUUID, &biz.OrganizationUpdateOpts{EnvVarRedaction: r})
 	require.NoError(s.T(), err)
 }
 

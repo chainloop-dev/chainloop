@@ -15,9 +15,31 @@
 
 package biz
 
-import "time"
+import (
+	"time"
+
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/auditor"
+)
 
 // SetNow overrides the clock of the use case in tests
 func (uc *LoginHandoffUseCase) SetNow(now func() time.Time) {
 	uc.now = now
+}
+
+// RecordAuditEvents makes the use case record the audit events that it dispatches.
+// The returned function lists the recorded events of the given action type.
+func (uc *OrganizationUseCase) RecordAuditEvents(actionType string) func() []*auditor.AuditEventPayload {
+	a, p := newRecordingAuditor()
+	uc.auditor = a
+
+	return func() []*auditor.AuditEventPayload {
+		var events []*auditor.AuditEventPayload
+		for _, e := range p.published {
+			if e.Data.ActionType == actionType {
+				events = append(events, e.Data)
+			}
+		}
+
+		return events
+	}
 }
