@@ -41,6 +41,7 @@ func TestValidateNames(t *testing.T) {
 		{name: "exact names", names: []string{fooVar, "BAR"}},
 		{name: "empty name", names: []string{fooVar, " "}, wantErr: true},
 		{name: "name with surrounding whitespace", names: []string{" " + fooVar}, wantErr: true},
+		{name: "name with an equals sign", names: []string{fooVar + "=1"}, wantErr: true},
 	}
 
 	for _, tc := range testCases {

@@ -980,8 +980,9 @@ export interface OrgItem {
    */
   piiRedaction: boolean;
   /**
-   * More environment variables whose values are replaced with "[REDACTED]" in new attestations,
-   * in addition to the ones of pii_redaction
+   * Exact names of more environment variables whose values are replaced with "[REDACTED]" in new
+   * attestations, in addition to the ones of pii_redaction. It applies to the runner-discovered
+   * variables and to the contract's env allow list.
    */
   redactedEnvVars: string[];
 }

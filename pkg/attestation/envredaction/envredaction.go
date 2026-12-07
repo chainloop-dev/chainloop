@@ -29,7 +29,7 @@ import (
 const RedactedValue = "[REDACTED]"
 
 // ValidateNames checks the exact variable names of an organization redaction list.
-// An empty name, or a name with surrounding whitespace, never matches a variable, so its value stays clear.
+// An empty name, a name with surrounding whitespace, or a name with "=" never matches a variable, so its value stays clear.
 func ValidateNames(names []string) error {
 	for _, name := range names {
 		trimmed := strings.TrimSpace(name)
@@ -38,6 +38,9 @@ func ValidateNames(names []string) error {
 		}
 		if trimmed != name {
 			return fmt.Errorf("redacted env var name %q has leading or trailing whitespace", name)
+		}
+		if strings.Contains(name, "=") {
+			return fmt.Errorf("redacted env var name %q contains '=', which an environment variable name cannot have", name)
 		}
 	}
 	return nil

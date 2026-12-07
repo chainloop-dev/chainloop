@@ -51,7 +51,7 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 ## Requirements
 
 ### R-001: PII redaction setting
-An organization admin MUST be able to turn PII redaction on and off. The organization details MUST show the value. The default is off. When the setting is on, it redacts the known identity variables of [Spec issue-3841](issue-3841-runner-env-var-redaction.md) (R-004 and D-001 there). It also redacts the commit author (R-004) and the PR/MR identities (R-005).
+An organization admin MUST be able to turn PII redaction on and off. The organization details MUST show the value. The default is off. When the setting is on, it redacts the known identity variables of [Spec issue-3841](issue-3841-runner-env-var-redaction.md) (R-004 and D-001 there). It also redacts the commit author (R-004) and the PR/MR logins (R-005).
 - Done when: `chainloop org update --pii-redaction=true` turns it on, and the organization details show it.
 
 ### R-002: Redacted env var list adds to PII redaction
@@ -124,7 +124,7 @@ sequenceDiagram
 ## Decision Record
 
 ### D-001: One PII redaction setting replaces the known identity mode
-PII redaction is one on/off organization setting for all the personal data that Chainloop knows about. The env var redaction setting keeps only a list of variable names, which adds to it.
+PII redaction is one on/off organization setting for the personal data of R-001. The env var redaction setting keeps only a list of variable names, which adds to it.
 - Why: the known identity mode and the commit and PR/MR redaction have the same goal. With one setting, an admin turns on one control to hide people. The redacted env var list then adds variables of the organization, which the custom mode of #3841 cannot do with the known identity list.
 - Alternatives considered:
   - A separate on/off setting for the commit author and the PR/MR logins, next to the env var modes. An admin turns on two settings for one goal. Also, the custom mode still replaces the known identity list.

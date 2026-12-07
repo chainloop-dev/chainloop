@@ -53,7 +53,7 @@
       "type": "boolean"
     },
     "^(redactedEnvVars)$": {
-      "description": "More environment variables whose values are replaced with \"[REDACTED]\" in new attestations,\n in addition to the ones of pii_redaction",
+      "description": "Exact names of more environment variables whose values are replaced with \"[REDACTED]\" in new\n attestations, in addition to the ones of pii_redaction. It applies to the runner-discovered\n variables and to the contract's env allow list.",
       "items": {
         "type": "string"
       },
@@ -128,7 +128,7 @@
       "type": "boolean"
     },
     "redacted_env_vars": {
-      "description": "More environment variables whose values are replaced with \"[REDACTED]\" in new attestations,\n in addition to the ones of pii_redaction",
+      "description": "Exact names of more environment variables whose values are replaced with \"[REDACTED]\" in new\n attestations, in addition to the ones of pii_redaction. It applies to the runner-discovered\n variables and to the contract's env allow list.",
       "items": {
         "type": "string"
       },

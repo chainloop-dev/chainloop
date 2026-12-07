@@ -2471,8 +2471,9 @@ type OrgItem struct {
 	// Whether personal data is replaced with "[REDACTED]" in new attestations: the env vars that identify a person,
 	// the head commit author, and the PR/MR author and reviewer logins
 	PiiRedaction bool `protobuf:"varint,14,opt,name=pii_redaction,json=piiRedaction,proto3" json:"pii_redaction,omitempty"`
-	// More environment variables whose values are replaced with "[REDACTED]" in new attestations,
-	// in addition to the ones of pii_redaction
+	// Exact names of more environment variables whose values are replaced with "[REDACTED]" in new
+	// attestations, in addition to the ones of pii_redaction. It applies to the runner-discovered
+	// variables and to the contract's env allow list.
 	RedactedEnvVars []string `protobuf:"bytes,15,rep,name=redacted_env_vars,json=redactedEnvVars,proto3" json:"redacted_env_vars,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
