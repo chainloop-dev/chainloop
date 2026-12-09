@@ -133,13 +133,13 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 	s.Run("org not accessible to user", func() {
 		org2, err := s.Organization.CreateWithRandomName(ctx)
 		require.NoError(s.T(), err)
-		_, err = s.Organization.Update(ctx, s.user.ID, org2.Name, &biz.OrganizationUpdateOpts{})
+		_, err = s.Organization.Update(ctx, s.user.ID, org2.ID, &biz.OrganizationUpdateOpts{})
 		s.Error(err)
 		s.True(biz.IsNotFound(err))
 	})
 
 	s.Run("valid block on policy violation update", func() {
-		got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			BlockOnPolicyViolation: toPtrBool(true),
 		})
 		s.NoError(err)
@@ -147,7 +147,7 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 	})
 
 	s.Run("valid policy allowed hostnames update", func() {
-		got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			PoliciesAllowedHostnames: []string{"foo.com", "bar.com"},
 		})
 		s.NoError(err)
@@ -155,7 +155,7 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 	})
 
 	s.Run("clear policy allowed hostnames", func() {
-		got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			PoliciesAllowedHostnames: []string{},
 		})
 		s.NoError(err)
@@ -163,13 +163,13 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 	})
 
 	s.Run("valid enable AI agent collector update", func() {
-		got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			EnableAIAgentCollector: toPtrBool(true),
 		})
 		s.NoError(err)
 		s.True(got.EnableAIAgentCollector)
 
-		got, err = s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err = s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			EnableAIAgentCollector: toPtrBool(false),
 		})
 		s.NoError(err)
@@ -177,13 +177,13 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 	})
 
 	s.Run("valid skip runner env vars update", func() {
-		got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			SkipRunnerEnvVars: toPtrBool(true),
 		})
 		s.NoError(err)
 		s.True(got.SkipRunnerEnvVars)
 
-		got, err = s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err = s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			SkipRunnerEnvVars: toPtrBool(false),
 		})
 		s.NoError(err)
@@ -231,7 +231,7 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 
 		for _, tc := range testCases {
 			s.Run(tc.name, func() {
-				got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+				got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 					EnvVarRedaction: tc.in,
 				})
 				if tc.wantErr {
@@ -250,25 +250,25 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 		}
 
 		s.Run("not passing a value doesn't change it", func() {
-			_, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+			_, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 				EnvVarRedaction: &biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity},
 			})
 			s.NoError(err)
 
-			got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{SkipRunnerEnvVars: toPtrBool(false)})
+			got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{SkipRunnerEnvVars: toPtrBool(false)})
 			s.NoError(err)
 			s.Equal(&biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity}, got.EnvVarRedaction)
 		})
 	})
 
 	s.Run("but not passing a value doesn't clear the hostnames value", func() {
-		got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
+		got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			PoliciesAllowedHostnames: []string{"foo.com", "bar.com"},
 		})
 		s.NoError(err)
 		s.Equal([]string{"foo.com", "bar.com"}, got.PoliciesAllowedHostnames)
 
-		got, err = s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{})
+		got, err = s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{})
 		s.NoError(err)
 		s.Equal([]string{"foo.com", "bar.com"}, got.PoliciesAllowedHostnames)
 	})
@@ -305,7 +305,7 @@ func (s *OrgIntegrationTestSuite) TestUpdateRequiresAdminMembership() {
 			_, err = s.Membership.Create(ctx, org.ID, user.ID, biz.WithMembershipRole(tc.role))
 			require.NoError(s.T(), err)
 
-			got, err := s.Organization.Update(ctx, user.ID, org.Name, &biz.OrganizationUpdateOpts{
+			got, err := s.Organization.Update(ctx, user.ID, org.ID, &biz.OrganizationUpdateOpts{
 				BlockOnPolicyViolation: toPtrBool(false),
 			})
 
@@ -346,7 +346,7 @@ func (s *OrgIntegrationTestSuite) TestUpdateCrossOrgTampering() {
 	_, err = s.Membership.Create(ctx, victimOrg.ID, attacker.ID, biz.WithMembershipRole(authz.RoleViewer))
 	require.NoError(s.T(), err)
 
-	got, err := s.Organization.Update(ctx, attacker.ID, victimOrg.Name, &biz.OrganizationUpdateOpts{
+	got, err := s.Organization.Update(ctx, attacker.ID, victimOrg.ID, &biz.OrganizationUpdateOpts{
 		BlockOnPolicyViolation:   toPtrBool(false),
 		PoliciesAllowedHostnames: []string{"evil.example.com"},
 		SkipRunnerEnvVars:        toPtrBool(false),
@@ -368,8 +368,8 @@ func (s *OrgIntegrationTestSuite) TestRename() {
 	recorded := s.Organization.RecordAuditEvents("OrganizationRenamed")
 	oldName := s.org.Name
 
-	rename := func(orgName, newName string) (*biz.Organization, error) {
-		return s.Organization.Update(ctx, s.user.ID, orgName, &biz.OrganizationUpdateOpts{NewName: &newName})
+	rename := func(newName string) (*biz.Organization, error) {
+		return s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{NewName: &newName})
 	}
 
 	// Credentials that exist before the rename
@@ -382,7 +382,7 @@ func (s *OrgIntegrationTestSuite) TestRename() {
 	require.NoError(s.T(), err)
 
 	s.Run("the current name does not change anything", func() {
-		got, err := rename(oldName, oldName)
+		got, err := rename(oldName)
 		s.Require().NoError(err)
 		s.Equal(oldName, got.Name)
 		s.Empty(recorded())
@@ -390,7 +390,7 @@ func (s *OrgIntegrationTestSuite) TestRename() {
 
 	s.Run("names that the creation of an organization rejects", func() {
 		for _, name := range []string{"admin", "default", "Invalid_Name"} {
-			_, err := rename(oldName, name)
+			_, err := rename(name)
 			s.True(biz.IsErrValidation(err), "want validation error for %q, got %v", name, err)
 		}
 		s.Empty(recorded())
@@ -400,7 +400,7 @@ func (s *OrgIntegrationTestSuite) TestRename() {
 		other, err := s.Organization.Create(ctx, "taken-org")
 		s.Require().NoError(err)
 
-		got, err := s.Organization.Update(ctx, s.user.ID, oldName, &biz.OrganizationUpdateOpts{
+		got, err := s.Organization.Update(ctx, s.user.ID, s.org.ID, &biz.OrganizationUpdateOpts{
 			NewName:                biz.ToPtr(other.Name),
 			BlockOnPolicyViolation: toPtrBool(true),
 		})
@@ -416,7 +416,7 @@ func (s *OrgIntegrationTestSuite) TestRename() {
 	})
 
 	s.Run("a free name renames the organization", func() {
-		got, err := rename(oldName, "renamed-org")
+		got, err := rename("renamed-org")
 		s.Require().NoError(err)
 		s.Equal("renamed-org", got.Name)
 		s.Equal(s.org.ID, got.ID)
@@ -480,10 +480,10 @@ func (s *OrgIntegrationTestSuite) TestRename() {
 		s.Require().NoError(err)
 		_, err = s.Membership.Create(ctx, other.ID, s.user.ID, biz.WithMembershipRole(authz.RoleOwner))
 		s.Require().NoError(err)
-		_, err = rename(other.Name, "other-org-2")
+		_, err = s.Organization.Update(ctx, s.user.ID, other.ID, &biz.OrganizationUpdateOpts{NewName: biz.ToPtr("other-org-2")})
 		s.Require().NoError(err)
 
-		got, err := rename("renamed-org", "other-org")
+		got, err := rename("other-org")
 		s.Require().NoError(err)
 		s.Equal("other-org", got.Name)
 	})
@@ -543,7 +543,7 @@ func (s *OrgIntegrationTestSuite) TestConcurrentRename() {
 				_, createErr = s.Organization.Create(ctx, target)
 			})
 			wg.Go(func() {
-				_, renameErr = s.Organization.Update(ctx, s.user.ID, org.Name, &biz.OrganizationUpdateOpts{NewName: &target})
+				_, renameErr = s.Organization.Update(ctx, s.user.ID, org.ID, &biz.OrganizationUpdateOpts{NewName: &target})
 			})
 			wg.Wait()
 
