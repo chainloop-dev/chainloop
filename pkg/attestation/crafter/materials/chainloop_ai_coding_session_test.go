@@ -24,6 +24,7 @@ import (
 
 	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
 	"github.com/chainloop-dev/chainloop/internal/schemavalidators"
+	api "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials/aicodingsession"
 	"github.com/chainloop-dev/chainloop/pkg/casclient"
 	mUploader "github.com/chainloop-dev/chainloop/pkg/casclient/mocks"
@@ -295,11 +296,13 @@ func TestChainloopAICodingSessionCrafter_Annotations(t *testing.T) {
 		filePath          string
 		expectedAgentName string
 		expectedModel     string
+		expectedSessionID string
 		modelPresent      bool
 	}{
 		{
 			name:              "full session with model",
 			filePath:          "./testdata/ai-coding-session.json",
+			expectedSessionID: "fa8acbe6-a176-4c2a-b51e-fd4541615eb5",
 			expectedAgentName: "claude-code",
 			expectedModel:     "claude-opus-4-6",
 			modelPresent:      true,
@@ -307,6 +310,7 @@ func TestChainloopAICodingSessionCrafter_Annotations(t *testing.T) {
 		{
 			name:              "session with AI attribution fields",
 			filePath:          "./testdata/ai-coding-session-with-attribution.json",
+			expectedSessionID: "1dea3f43-4c8f-4625-8732-349613261162",
 			expectedAgentName: "claude-code",
 			expectedModel:     "claude-opus-4-6",
 			modelPresent:      true,
@@ -314,6 +318,7 @@ func TestChainloopAICodingSessionCrafter_Annotations(t *testing.T) {
 		{
 			name:              "minimal session without model",
 			filePath:          "./testdata/ai-coding-session-minimal.json",
+			expectedSessionID: "abc-123",
 			expectedAgentName: "cursor",
 			modelPresent:      false,
 		},
@@ -343,6 +348,7 @@ func TestChainloopAICodingSessionCrafter_Annotations(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.expectedAgentName, got.Annotations[annotationAIAgentName])
+			assert.Equal(t, tc.expectedSessionID, got.Annotations[api.AnnotationMaterialAISessionID])
 			if tc.modelPresent {
 				assert.Equal(t, tc.expectedModel, got.Annotations[annotationAICodingModel])
 			} else {

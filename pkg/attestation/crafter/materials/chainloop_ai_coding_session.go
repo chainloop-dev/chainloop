@@ -144,6 +144,10 @@ func (c *ChainloopAICodingSessionCrafter) Craft(ctx context.Context, artifactPat
 		material.Annotations[annotationAICodingModel] = data.Model.Primary
 	}
 
+	if data.Session.ID != "" {
+		material.Annotations[api.AnnotationMaterialAISessionID] = data.Session.ID
+	}
+
 	// Surface how the session was run
 	material.Annotations[annotationAICodingSessionMode] = aicodingsession.ResolveMode(data.Session.Mode)
 

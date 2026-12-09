@@ -789,10 +789,9 @@ func RunTracePush(ctx context.Context, log zerolog.Logger, opts RunTracePushOpts
 		return nil
 	}
 
-	// Push attestation, with the ids of its sessions as an attestation
-	// annotation so that discover returns them (PFM-8484).
+	// Push attestation
 	log.Debug().Msg("pushing attestation")
-	res, err := pushSessionAttestation(ctx, executor, sessions, attestedSessions)
+	res, err := executor.Push(ctx)
 	if err != nil {
 		return fmt.Errorf("attestation push: %w", err)
 	}

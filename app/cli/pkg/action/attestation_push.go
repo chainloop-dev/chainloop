@@ -154,6 +154,12 @@ func (action *AttestationPush) Run(ctx context.Context, attestationID string, ru
 		craftedAnnotations[k] = v
 	}
 
+	// 1c - List the AI coding session ids of the materials, so that discover
+	// returns them without a download of each session from CAS.
+	if ids := v1.AISessionIDs(crafter.CraftingState.GetAttestation().GetMaterials()); ids != "" {
+		craftedAnnotations[v1.AnnotationAISessionIDs] = ids
+	}
+
 	// 2 - Populate annotation values from the ones provided at runtime
 	// a) we do not allow overriding values that come from the contract
 	// b) we allow runtime annotations not specified in the contract

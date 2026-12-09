@@ -260,10 +260,8 @@ func (e *AttestationExecutor) Reset(ctx context.Context, trigger, reason string)
 }
 
 // Push finalizes and pushes the attestation, returning the push result so
-// callers can report where the evidence landed. annotations are added to the
-// attestation as runtime annotations; they cannot override a value that the
-// contract sets.
-func (e *AttestationExecutor) Push(ctx context.Context, annotations map[string]string) (*AttestationResult, error) {
+// callers can report where the evidence landed.
+func (e *AttestationExecutor) Push(ctx context.Context) (*AttestationResult, error) {
 	cliVersion, cliDigest, err := e.executableInfo()
 	if err != nil {
 		return nil, fmt.Errorf("resolve executable info: %w", err)
@@ -282,7 +280,7 @@ func (e *AttestationExecutor) Push(ctx context.Context, annotations map[string]s
 		return nil, fmt.Errorf("create attestation push action: %w", err)
 	}
 
-	res, err := a.Run(ctx, "", annotations, false)
+	res, err := a.Run(ctx, "", nil, false)
 	if err != nil {
 		return nil, fmt.Errorf("attestation push: %w", err)
 	}
