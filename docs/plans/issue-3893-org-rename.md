@@ -60,7 +60,7 @@ Yellow: changed. No color: unchanged. No code layers diagram: this flow already 
 | Users | Org owners can rename the organization. After a rename, API tokens fail in the CLI when `.chainloop.yml` or `--org` has the new name, because the CLI compares the token organization with it. Members must update `--org`, `.chainloop.yml`, contracts with `metadata.organization`, and `org/name` policy and framework refs. SSO users must rename their IdP groups before the rename, because another organization can take the old name. See User-facing changes. | `app/controlplane/`, `app/cli/` |
 | Other parts of the product | Not changed by this plan, listed in the docs: the Prometheus scrape and the server registries by `org_name` stop for the old name. Organization onboarding in the server config skips an organization with a name it cannot find. Old attestations keep the old name. | None. |
 | Data and migrations | None. The rename uses the existing `organizations.name` column and its unique index. | None. |
-| Rollout | One release of the control plane and the CLI. Publish the migration guide and check that the CLI link opens it before the release. | `app/controlplane/`, `app/cli/`, `platform-docs/guides/rename-organization.mdx` |
+| Rollout | One release of the control plane and the CLI. Publish the migration guide from the separate docs repository and check that the CLI link opens it before the release. | `app/controlplane/`, `app/cli/` |
 | Compatibility | An older CLI does not send `new_name`. An older control plane ignores `new_name` and returns the old name. The new CLI reports an error. It sends no settings in the rename request, so the older server cannot apply a partial update. | `app/cli/cmd/`, `app/cli/pkg/action/` |
 | Rollback | Rename the organization back to its old name, when no other organization took it. Rolling back the release needs no data change. | None. |
 
@@ -199,7 +199,6 @@ Add `optional string new_name = 12` as in the API snippet. The service passes it
 | `app/cli/pkg/action/org_update.go` | Send `NewName` only when `--new-name` is set, and call `checkRenamed`. |
 | `app/cli/pkg/action/org_update_test.go` | New file. Add `TestCheckRenamed`. |
 | `app/cli/documentation/cli-reference.md` | Regenerate. |
-| `platform-docs/guides/rename-organization.mdx` | Document where the old name remains and what to update before and after the rename. Publish the guide before releasing the CLI. |
 
 </details>
 
