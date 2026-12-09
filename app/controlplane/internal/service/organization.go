@@ -129,7 +129,7 @@ func (s *OrganizationService) Update(ctx context.Context, req *pb.OrganizationSe
 		apiTokenMaxDaysInactive = &days
 	}
 
-	org, err := s.orgUC.Update(ctx, currentUser.ID, currentOrg.Name, &biz.OrganizationUpdateOpts{
+	org, err := s.orgUC.Update(ctx, currentUser.ID, currentOrg.ID, &biz.OrganizationUpdateOpts{
 		BlockOnPolicyViolation:              req.BlockOnPolicyViolation,
 		PoliciesAllowedHostnames:            policiesAllowedHostnames,
 		PreventImplicitWorkflowCreation:     req.PreventImplicitWorkflowCreation,

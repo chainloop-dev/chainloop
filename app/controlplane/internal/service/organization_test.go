@@ -75,14 +75,16 @@ func TestUpdateIsPinnedToCurrentOrg(t *testing.T) {
 	}
 }
 
-// membershipRepoStub returns one membership for any organization name and user.
-// The use case calls only FindByOrgNameAndUser in Update.
+// membershipRepoStub returns the membership for the selected organization.
 type membershipRepoStub struct {
 	biz.MembershipRepo
 	membership *biz.Membership
 }
 
-func (m *membershipRepoStub) FindByOrgNameAndUser(_ context.Context, _ string, _ uuid.UUID) (*biz.Membership, error) {
+func (m *membershipRepoStub) FindByOrgAndUser(_ context.Context, orgID, _ uuid.UUID) (*biz.Membership, error) {
+	if m.membership.Org.ID != orgID.String() {
+		return nil, nil
+	}
 	return m.membership, nil
 }
 
@@ -143,6 +145,18 @@ func TestUpdateRenameRequiresOwner(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, pb.OrgItem_POLICY_VIOLATION_BLOCKING_STRATEGY_BLOCK, got.Result.DefaultPolicyViolationStrategy)
+	})
+
+	t.Run("a stale owner role in the request cannot override the stored membership", func(t *testing.T) {
+		svc, _ := newSvc(t, authz.RoleAdmin)
+
+		got, err := svc.Update(ctxWithRole(authz.RoleOwner), &pb.OrganizationServiceUpdateRequest{
+			Name:    org.Name,
+			NewName: biz.ToPtr("new-name"),
+		})
+		require.Error(t, err)
+		assert.Nil(t, got)
+		assert.True(t, errors.IsForbidden(err), "want forbidden, got %v", err)
 	})
 
 	t.Run("an owner can rename", func(t *testing.T) {

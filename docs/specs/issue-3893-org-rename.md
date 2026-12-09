@@ -39,7 +39,8 @@ Org owners get the ability to rename their organization, from the API and the CL
 ## Goals and Non-Goals
 
 - Goal: an org owner renames the organization, and the docs list what to update first.
-- Non-goal: update the copies of the old name (D-001).
+- In scope: the CLI that performs the rename updates its matching saved selection so the owner's next command still selects the same organization (R-004).
+- Non-goal: update other copies of the old name (D-001).
 - Non-goal: accept the old name as an alias. Follow-up: none.
 - Non-goal: reserve the old name (D-002).
 - Non-goal: change the CLI check that compares the organization in an API token with the selected organization. The docs say to create new API tokens. Follow-up: none.
@@ -58,8 +59,9 @@ The control plane MUST reject a new name that the creation of an organization re
 ### R-003: Each rename adds an audit log entry
 The control plane MUST add an audit log entry for each rename, with the actor, the organization, the old name and the new name.
 
-### R-004: The CLI follows the rename
-After a rename, the CLI SHOULD move its saved organization to the new name. It SHOULD print a link to the docs that list what keeps the old name.
+### R-004: The CLI warns the owner and updates the saved selection
+Before sending a rename, the CLI MUST explain the impact, link to the migration guide, and ask for confirmation. The owner can skip the prompt with `--yes`. After the rename, the CLI SHOULD update the saved organization if it matches the old name. The CLI SHOULD print the guide link after the rename so owners who skip the prompt still get it.
+- Done when: the migration guide lists where the old name remains and what to update before and after a rename.
 
 ## Constraints
 
@@ -68,12 +70,12 @@ After a rename, the CLI SHOULD move its saved organization to the new name. It S
 
 ## Proposal
 
-**What the user does.** An org owner runs the organization update command with a new name. The CLI saves the new name as its selected organization, and prints the docs link.
+**What the user does.** An org owner runs the organization update command with a new name and answers the prompt.
 
 **Architecture.**
 
-- **Control plane.** The existing organization update request gets an optional new name. That request already has the selected-organization check. A rename also needs the owner role, with the same check as the deletion of an organization. The control plane runs the checks of R-002. In one transaction, it locks the organization and changes the name. The lock makes two renames of the same organization run one after the other, so each audit entry has the right old name. The existing unique name rule rejects a name that another organization uses, also when two requests ask for the same name at the same time. After the commit, the control plane sends the rename event to the audit log, like the existing organization events.
-- **CLI.** The update command gets a new name option. It compares the name in the response with the new name, because an older control plane ignores the field and returns the old name.
+- **Control plane.** The existing organization update request gets an optional new name. The control plane checks the selected organization's ID for owner permission and uses that ID for the update. It runs the checks of R-002. In one transaction, it locks the organization and changes the name. The lock makes two renames of the same organization run one after the other, so each audit entry has the right old name. The existing unique name rule rejects a name that another organization uses, also when two requests ask for the same name at the same time. After the commit, the control plane sends the rename event to the audit log, like the existing organization events.
+- **CLI.** The update command gets a new name option. It compares the name in the response with the new name, because an older control plane ignores the field and returns the old name. The CLI rejects settings flags in a rename so an older control plane cannot apply those settings while ignoring the rename.
 
 ```mermaid
 sequenceDiagram
@@ -82,19 +84,21 @@ sequenceDiagram
   participant CP as Control plane
   participant DB as Database
   participant Audit as Audit log
-  Owner->>CLI: Renames the organization
+  Owner->>CLI: Requests a rename
+  CLI-->>Owner: Shows the impact and asks for confirmation
+  Owner->>CLI: Confirms the rename
   CLI->>CP: Sends the update with the new name
   CP->>CP: Checks owner role and name rules
   CP->>DB: Locks the organization, changes the name
   CP->>Audit: Records the rename with the old and new name
   CP-->>CLI: Returns the organization with the new name
-  CLI-->>Owner: Saves the new name, prints the docs link
+  CLI-->>Owner: Updates the saved name if it matches, prints the guide link
 ```
 
 ## Decision Record
 
 ### D-001: Keep the copies of the old name, and document them
-The rename changes only the name of the organization. It does not update copies of the old name. The docs list them.
+The control plane changes only the name of the organization. The docs list the copies of the old name. The CLI can update its saved selection as described in R-004.
 - Why: many copies are out of reach of the control plane (signed attestations, user files, CI configuration, IdP groups, sent links). Updating only some copies does not make the rename safe, and it adds a sync path for each copy.
 - Alternatives considered:
   - Update every copy that the control plane stores: it cannot reach the copies outside the product, and signatures forbid changes to attestations.
@@ -103,7 +107,7 @@ The rename changes only the name of the organization. It does not update copies 
 
 ### D-002: Free the old name, and document what to update first
 After a rename, the old name is free, as the name of a deleted organization is today. Another organization can take it.
-- Why: the control plane finds API tokens, robot accounts and integrations by the ID of the organization, so they never reach another organization. The policy provider of Chainloop finds a policy reference with an organization only in the organization of the caller. The CLI configuration, the organization flag, and the organization in contracts and manifests select an organization by name in a request of a user. So they reach another organization only when the user is a member of it. Only the deployment configuration, and the IdP group names that it maps to organizations, find an organization by its name for all users. The operator of the instance and the IdP administrator control them.
+- Why: API tokens, robot accounts and integrations use the organization ID. Reusing the name does not move them. Stale user configuration and links can select the new holder of the name when the user has access to it. The policy provider checks references within the caller's organization. Stale SSO, onboarding and metrics configuration can also point to the new holder. Operators and IdP administrators can update that configuration before the rename.
 - Alternatives considered:
   - Reserve old names forever: it closes the takeover through configuration that nobody updated. It costs a list of old names, and locks in creation and rename. It also costs an error that confuses users who want a name that another organization used once. The operator controls this risk.
   - Hold the old name for a fixed time: configuration with the old name can stay for years. So a hold makes the risk only a little smaller.
@@ -117,19 +121,19 @@ None.
 
 | Risk | Mitigation |
 |------|------------|
-| An owner renames without knowing what keeps the old name | The CLI prints the docs link after the rename. The docs list each place. |
+| An owner renames without knowing what keeps the old name | The CLI warns the owner and links the migration guide before the rename. |
 | Old CI pipelines fail after the rename, because their API tokens and configuration have the old name | The docs tell the owner to update the configuration and create new API tokens. |
-| Another organization takes the old name, and IdP groups or deployment configuration with the old name then point to it | The docs tell the owner to update them before the rename. The operator of the instance and the IdP administrator control them. |
+| Another organization takes the old name, and IdP groups, onboarding, or metrics configuration then point to it | The guide tells operators to disable those entries before the rename. |
 
 ## Appendix: What keeps the old name
 
 | Where | After a rename | What the user does |
 |-------|----------------|--------------------|
 | API tokens (the organization name in the token) | The CLI rejects the token when the selected organization has the new name. The server still accepts it. | Create new API tokens. |
-| CLI selected organization, the organization flag, the CLI configuration file in the repository | The lookup by name fails. | Update to the new name. The CLI updates its own saved value. |
-| Contracts and manifests with an organization in their metadata, policy and framework references with an organization | Applying them fails. | Update the organization in the files. |
+| CLI selected organization, the organization flag and environment variable, and the CLI configuration file in the repository | A lookup for the old name can fail or select its new holder if the user has access. | Update explicit selections and repository config. The renaming CLI updates its saved value when it matches the old name. |
+| Contracts and manifests with an organization in their metadata, policy and framework references with an organization | Old references can fail. Name-based resource commands can select the new holder if the user has access. | Update the organization in the files. |
 | SSO group names that contain the organization name | Login provisioning skips the users, or fails. If another organization takes the old name, the groups add users to it. | Rename the IdP groups before the rename. |
 | Organization onboarding in the deployment configuration | The control plane skips the organization. If another organization takes the old name, the onboarding adds users to it. | Update the configuration before the rename. |
 | Metrics configuration by organization name | Metrics stop for the organization. If another organization takes the old name, the metrics of that organization go to the old configuration. | Update the configuration before the rename. |
 | Signed attestations | They keep the old name. | Nothing. They cannot change. |
-| Links in notifications and webhooks | They keep the old name. | Nothing. New links use the new name. |
+| Links in notifications and webhooks | Links keep the old name. A name-based link can fail or lead to the new holder if the user has access. | Replace old bookmarks or shared links with new ones. |

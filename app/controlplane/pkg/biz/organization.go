@@ -275,7 +275,7 @@ func (uc *OrganizationUseCase) doCreate(ctx context.Context, name string, opts .
 	return org, nil
 }
 
-func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgName string, opts *OrganizationUpdateOpts) (*Organization, error) {
+func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgID string, opts *OrganizationUpdateOpts) (*Organization, error) {
 	ctx, span := otelx.Start(ctx, organizationTracer, "OrganizationUseCase.Update")
 	defer span.End()
 
@@ -305,25 +305,25 @@ func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgName strin
 		return nil, NewErrInvalidUUID(err)
 	}
 
-	// Make sure that the organization exists and that the user is a member of it
-	membership, err := uc.membershipRepo.FindByOrgNameAndUser(ctx, orgName, userUUID)
+	orgUUID, err := uuid.Parse(orgID)
+	if err != nil {
+		return nil, NewErrInvalidUUID(err)
+	}
+
+	// Keep the membership lookup and the write scoped to the same organization ID.
+	membership, err := uc.membershipRepo.FindByOrgAndUser(ctx, orgUUID, userUUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find memberships: %w", err)
 	} else if membership == nil {
 		return nil, NewErrNotFound("membership")
 	}
 
-	// These settings are organization-wide security controls, so they require an
-	// admin membership in the organization being updated. Authorizing against this
-	// membership, and not against the caller's current role, is what keeps a user
-	// from tampering with another organization they happen to belong to.
-	if !membership.Role.IsAdmin() {
-		return nil, NewErrUnauthorizedStr("only organization admins can update the organization settings")
+	if opts.NewName != nil && membership.Role != authz.RoleOwner {
+		return nil, NewErrUnauthorizedStr("only organization owners can rename the organization")
 	}
 
-	orgUUID, err := uuid.Parse(membership.Org.ID)
-	if err != nil {
-		return nil, NewErrInvalidUUID(err)
+	if !membership.Role.IsAdmin() {
+		return nil, NewErrUnauthorizedStr("only organization admins can update the organization settings")
 	}
 
 	// Perform the update
