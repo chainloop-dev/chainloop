@@ -93,12 +93,16 @@ var (
 	AnnotationAISessionIDs = CreateAnnotation("aisession.ids")
 )
 
-// AISessionIDs returns the value of AnnotationAISessionIDs for the given
-// materials, or "" when none has a session id. An id that contains a comma is
+// AISessionIDs returns the value of AnnotationAISessionIDs for the AI coding
+// session materials, or "" when none has a session id. An id that contains a comma is
 // left out, because it cannot be read back from the list.
 func AISessionIDs(materials map[string]*Attestation_Material) string {
 	ids := make([]string, 0, len(materials))
 	for _, m := range materials {
+		if m.GetMaterialType() != v1.CraftingSchema_Material_CHAINLOOP_AI_CODING_SESSION {
+			continue
+		}
+
 		id := m.GetAnnotations()[AnnotationMaterialAISessionID]
 		if id == "" || strings.Contains(id, ",") {
 			continue

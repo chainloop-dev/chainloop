@@ -1080,7 +1080,10 @@ func ptrTo[T any](v T) *T { return &v }
 
 func TestAISessionIDs(t *testing.T) {
 	session := func(id string) *Attestation_Material {
-		return &Attestation_Material{Annotations: map[string]string{AnnotationMaterialAISessionID: id}}
+		return &Attestation_Material{
+			MaterialType: schemaapi.CraftingSchema_Material_CHAINLOOP_AI_CODING_SESSION,
+			Annotations:  map[string]string{AnnotationMaterialAISessionID: id},
+		}
 	}
 
 	testCases := []struct {
@@ -1091,23 +1094,31 @@ func TestAISessionIDs(t *testing.T) {
 		{name: "no materials", want: ""},
 		{
 			name:      "materials without a session id",
-			materials: map[string]*Attestation_Material{"junit": {Annotations: map[string]string{"other": "x"}}},
+			materials: map[string]*Attestation_Material{"report": {Annotations: map[string]string{"other": "x"}}},
 			want:      "",
 		},
 		{
 			name:      "one session",
-			materials: map[string]*Attestation_Material{"a": session("ses_a"), "junit": {}},
-			want:      "ses_a",
+			materials: map[string]*Attestation_Material{"s1": session("ses_one"), "other": {}},
+			want:      "ses_one",
 		},
 		{
 			name:      "several sessions are sorted and deduplicated",
-			materials: map[string]*Attestation_Material{"c": session("ses_c"), "a": session("ses_a"), "a2": session("ses_a")},
-			want:      "ses_a,ses_c",
+			materials: map[string]*Attestation_Material{"s1": session("ses_c"), "s2": session("ses_b"), "s3": session("ses_b")},
+			want:      "ses_b,ses_c",
+		},
+		{
+			name: "a session id on another material type is ignored",
+			materials: map[string]*Attestation_Material{
+				"s1":    session("ses_kept"),
+				"tests": {MaterialType: schemaapi.CraftingSchema_Material_JUNIT_XML, Annotations: map[string]string{AnnotationMaterialAISessionID: "ses_x"}},
+			},
+			want: "ses_kept",
 		},
 		{
 			name:      "an empty id or an id with a comma is left out",
-			materials: map[string]*Attestation_Material{"a": session("ses_a"), "b": session(""), "c": session("x,y")},
-			want:      "ses_a",
+			materials: map[string]*Attestation_Material{"s1": session("ses_ok"), "s2": session(""), "s3": session("x,y")},
+			want:      "ses_ok",
 		},
 	}
 
