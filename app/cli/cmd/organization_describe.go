@@ -64,11 +64,10 @@ func contextTableOutput(config *action.ConfigContextItem) error {
 			orgInfo += "\nBlock attestations on released versions: enabled"
 		}
 
-		if r := m.Org.EnvVarRedaction; r != nil {
-			orgInfo += fmt.Sprintf("\nEnv var redaction: %s", r.Mode)
-			if len(r.EnvVars) > 0 {
-				orgInfo += fmt.Sprintf(" (%s)", strings.Join(r.EnvVars, ", "))
-			}
+		orgInfo += fmt.Sprintf("\nPII redaction: %s", enabledDisabled(m.Org.PIIRedaction))
+
+		if len(m.Org.RedactedEnvVars) > 0 {
+			orgInfo += fmt.Sprintf("\nRedacted env vars: %s", strings.Join(m.Org.RedactedEnvVars, ", "))
 		}
 
 		gt.AppendRow(table.Row{"Organization", orgInfo})
@@ -82,4 +81,11 @@ func contextTableOutput(config *action.ConfigContextItem) error {
 
 	gt.Render()
 	return nil
+}
+
+func enabledDisabled(on bool) string {
+	if on {
+		return "enabled"
+	}
+	return "disabled"
 }

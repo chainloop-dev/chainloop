@@ -30,7 +30,6 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	"github.com/chainloop-dev/chainloop/pkg/credentials"
 	creds "github.com/chainloop-dev/chainloop/pkg/credentials/mocks"
 
@@ -39,6 +38,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
+
+// a custom env var that the redaction tests use
+const ownerEnvVar = "MY_OWNER"
 
 func (s *OrgIntegrationTestSuite) TestCreateWithRandomName() {
 	// It can create thousands of orgs without any problem
@@ -185,41 +187,50 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 		s.False(got.SkipRunnerEnvVars)
 	})
 
-	s.Run("env var redaction update", func() {
+	s.Run("redacted env vars and PII redaction update", func() {
 		testCases := []struct {
 			name    string
-			in      *biz.EnvVarRedaction
-			want    *biz.EnvVarRedaction
+			in      []string
+			inPII   *bool
+			want    []string
+			wantPII bool
 			wantErr bool
 		}{
 			{
-				name: "known identity",
-				in:   &biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity},
-				want: &biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity},
+				name:    "PII redaction on",
+				inPII:   toPtrBool(true),
+				wantPII: true,
 			},
 			{
-				name: "custom list",
-				in:   &biz.EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: []string{"BUILD_REQUESTEDFOR", "MY_OWNER"}},
-				want: &biz.EnvVarRedaction{Mode: envredaction.ModeCustom, EnvVars: []string{"BUILD_REQUESTEDFOR", "MY_OWNER"}},
+				name:  "PII redaction off",
+				inPII: toPtrBool(false),
 			},
 			{
-				name:    "custom without variables is rejected",
-				in:      &biz.EnvVarRedaction{Mode: envredaction.ModeCustom},
+				name:    "list and PII redaction together",
+				in:      []string{"BUILD_REQUESTEDFOR", ownerEnvVar},
+				inPII:   toPtrBool(true),
+				want:    []string{"BUILD_REQUESTEDFOR", ownerEnvVar},
+				wantPII: true,
+			},
+			{
+				name:  "list replaces the previous one",
+				in:    []string{ownerEnvVar},
+				inPII: toPtrBool(false),
+				want:  []string{ownerEnvVar},
+			},
+			{
+				name:    "empty name is rejected",
+				in:      []string{ownerEnvVar, " "},
 				wantErr: true,
 			},
 			{
-				name:    "unknown mode is rejected",
-				in:      &biz.EnvVarRedaction{Mode: "foo"},
+				name:    "name with surrounding whitespace is rejected",
+				in:      []string{" " + ownerEnvVar},
 				wantErr: true,
 			},
 			{
-				name: "known identity drops a custom list",
-				in:   &biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity, EnvVars: []string{"OTHER_VAR"}},
-				want: &biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity},
-			},
-			{
-				name: "none clears the setting",
-				in:   &biz.EnvVarRedaction{Mode: envredaction.ModeNone},
+				name: "empty list clears it",
+				in:   []string{},
 				want: nil,
 			},
 		}
@@ -227,7 +238,8 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 		for _, tc := range testCases {
 			s.Run(tc.name, func() {
 				got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
-					EnvVarRedaction: tc.in,
+					RedactedEnvVars: tc.in,
+					PIIRedaction:    tc.inPII,
 				})
 				if tc.wantErr {
 					s.Error(err)
@@ -235,24 +247,28 @@ func (s *OrgIntegrationTestSuite) TestUpdate() {
 					return
 				}
 				s.NoError(err)
-				s.Equal(tc.want, got.EnvVarRedaction)
+				s.Equal(tc.want, got.RedactedEnvVars)
+				s.Equal(tc.wantPII, got.PIIRedaction)
 
 				// it is persisted
 				stored, err := s.Organization.FindByName(ctx, s.org.Name)
 				s.NoError(err)
-				s.Equal(tc.want, stored.EnvVarRedaction)
+				s.Equal(tc.want, stored.RedactedEnvVars)
+				s.Equal(tc.wantPII, stored.PIIRedaction)
 			})
 		}
 
 		s.Run("not passing a value doesn't change it", func() {
 			_, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{
-				EnvVarRedaction: &biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity},
+				RedactedEnvVars: []string{ownerEnvVar},
+				PIIRedaction:    toPtrBool(true),
 			})
 			s.NoError(err)
 
 			got, err := s.Organization.Update(ctx, s.user.ID, s.org.Name, &biz.OrganizationUpdateOpts{SkipRunnerEnvVars: toPtrBool(false)})
 			s.NoError(err)
-			s.Equal(&biz.EnvVarRedaction{Mode: envredaction.ModeKnownIdentity}, got.EnvVarRedaction)
+			s.Equal([]string{ownerEnvVar}, got.RedactedEnvVars)
+			s.True(got.PIIRedaction)
 		})
 	})
 

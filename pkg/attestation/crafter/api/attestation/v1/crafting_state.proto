@@ -172,6 +172,10 @@ message Attestation {
   // It applies to the runner env vars and to the contract's env_allow_list.
   repeated string redacted_env_vars = 21;
 
+  // replace the head commit author and the PR/MR author and reviewer logins with "[REDACTED]",
+  // as set by the organization PII redaction setting
+  bool pii_redaction = 22;
+
   message Auth {
     AuthType type = 1 [(buf.validate.field).enum = {
       not_in: [0]

@@ -276,10 +276,16 @@ func ExtractPredicate(envelope *dsse.Envelope) (NormalizablePredicate, error) {
 	}
 
 	// 2 - Extract the Chainloop predicate from the in-toto statement
+	return PredicateFromStatement(statement)
+}
+
+// PredicateFromStatement extracts the Chainloop attestation predicate from an in-toto statement
+// that the caller already decoded, for callers that also read the statement itself.
+func PredicateFromStatement(statement *intoto.Statement) (NormalizablePredicate, error) {
 	switch statement.PredicateType {
 	case PredicateTypeV02:
 		var predicate ProvenancePredicateV02
-		if err = extractPredicate(statement, &predicate); err != nil {
+		if err := extractPredicate(statement, &predicate); err != nil {
 			return nil, fmt.Errorf("extracting predicate: %w", err)
 		}
 
@@ -357,8 +363,8 @@ func (p *ProvenancePredicateCommon) GetMetadata() *Metadata {
 const (
 	// Subject names
 	SubjectGitHead                               = "git.head"
-	subjectGitAnnotationAuthorEmail              = "author.email"
-	subjectGitAnnotationAuthorName               = "author.name"
+	SubjectGitAnnotationAuthorEmail              = "author.email"
+	SubjectGitAnnotationAuthorName               = "author.name"
 	subjectGitAnnotationAuthorVerificationStatus = "author.verification_status"
 	subjectGitAnnotationWhen                     = "date"
 	subjectGitAnnotationMessage                  = "message"
@@ -366,3 +372,45 @@ const (
 	subjectGitAnnotationSignature                = "signature"
 	subjectGitAnnotationSignatureAlgorithm       = "signature.algorithm"
 )
+
+// GitAuthor is the commit author that a git.head subject records
+type GitAuthor struct {
+	Name, Email string
+}
+
+// GitHeadAuthors returns the author of each git.head subject of a statement.
+// A value that is not a string is returned in its JSON form, so that a caller
+// that checks the values does not read it as empty.
+func GitHeadAuthors(statement *intoto.Statement) []GitAuthor {
+	var authors []GitAuthor
+	for _, subject := range statement.GetSubject() {
+		if subject.GetName() != SubjectGitHead {
+			continue
+		}
+
+		fields := subject.GetAnnotations().GetFields()
+		authors = append(authors, GitAuthor{
+			Name:  annotationText(fields[SubjectGitAnnotationAuthorName]),
+			Email: annotationText(fields[SubjectGitAnnotationAuthorEmail]),
+		})
+	}
+
+	return authors
+}
+
+// annotationText returns the text of an annotation value: empty for a missing or
+// null value, the string for a string, and the JSON form for any other kind.
+func annotationText(v *structpb.Value) string {
+	switch v.GetKind().(type) {
+	case nil, *structpb.Value_NullValue:
+		return ""
+	case *structpb.Value_StringValue:
+		return v.GetStringValue()
+	default:
+		b, err := protojson.Marshal(v)
+		if err != nil {
+			return v.String()
+		}
+		return string(b)
+	}
+}

@@ -39,8 +39,10 @@ const (
 	FieldBlockAttestationsOnReleasedVersions = "block_attestations_on_released_versions"
 	// FieldSkipRunnerEnvVars holds the string denoting the skip_runner_env_vars field in the database.
 	FieldSkipRunnerEnvVars = "skip_runner_env_vars"
-	// FieldEnvVarRedaction holds the string denoting the env_var_redaction field in the database.
-	FieldEnvVarRedaction = "env_var_redaction"
+	// FieldRedactedEnvVars holds the string denoting the redacted_env_vars field in the database.
+	FieldRedactedEnvVars = "env_var_redaction"
+	// FieldPiiRedaction holds the string denoting the pii_redaction field in the database.
+	FieldPiiRedaction = "pii_redaction"
 	// FieldSuspended holds the string denoting the suspended field in the database.
 	FieldSuspended = "suspended"
 	// EdgeMemberships holds the string denoting the memberships edge name in mutations.
@@ -143,7 +145,8 @@ var Columns = []string{
 	FieldEnableAiAgentCollector,
 	FieldBlockAttestationsOnReleasedVersions,
 	FieldSkipRunnerEnvVars,
-	FieldEnvVarRedaction,
+	FieldRedactedEnvVars,
+	FieldPiiRedaction,
 	FieldSuspended,
 }
 
@@ -174,6 +177,8 @@ var (
 	DefaultBlockAttestationsOnReleasedVersions bool
 	// DefaultSkipRunnerEnvVars holds the default value on creation for the "skip_runner_env_vars" field.
 	DefaultSkipRunnerEnvVars bool
+	// DefaultPiiRedaction holds the default value on creation for the "pii_redaction" field.
+	DefaultPiiRedaction bool
 	// DefaultSuspended holds the default value on creation for the "suspended" field.
 	DefaultSuspended bool
 	// DefaultID holds the default value on creation for the "id" field.
@@ -241,6 +246,11 @@ func ByBlockAttestationsOnReleasedVersions(opts ...sql.OrderTermOption) OrderOpt
 // BySkipRunnerEnvVars orders the results by the skip_runner_env_vars field.
 func BySkipRunnerEnvVars(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSkipRunnerEnvVars, opts...).ToFunc()
+}
+
+// ByPiiRedaction orders the results by the pii_redaction field.
+func ByPiiRedaction(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPiiRedaction, opts...).ToFunc()
 }
 
 // BySuspended orders the results by the suspended field.

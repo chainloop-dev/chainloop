@@ -159,7 +159,7 @@ func TestVerifyCommitWithPlatformLogsUnavailableReason(t *testing.T) {
 
 // KnownIdentityEnvVars keeps its own list of runners, because the runners package
 // cannot import this one. A runner added here but not there would leave its
-// identity variables out of the known identity redaction mode.
+// identity variables out of PII redaction.
 func TestKnownIdentityEnvVarsCoversEveryRunner(t *testing.T) {
 	known := runners.KnownIdentityEnvVars()
 	logger := zerolog.Nop()

@@ -20,11 +20,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/auditor/events"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/authz"
 	config "github.com/chainloop-dev/chainloop/app/controlplane/pkg/conf/controlplane/config/v1"
+	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/runners"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	"github.com/chainloop-dev/chainloop/pkg/otelx"
 	"github.com/chainloop-dev/chainloop/pkg/servicelogger"
@@ -55,47 +57,36 @@ type Organization struct {
 	BlockAttestationsOnReleasedVersions bool
 	// SkipRunnerEnvVars opts out of storing the environment variables automatically discovered by the CI runner in the attestation
 	SkipRunnerEnvVars bool
-	// EnvVarRedaction replaces the values of selected env vars with a placeholder in new attestations. nil = no redaction
-	EnvVarRedaction *EnvVarRedaction
+	// PIIRedaction replaces personal data with a placeholder in new attestations: the env vars
+	// that identify a person, the head commit author, and the PR/MR author and reviewer logins
+	PIIRedaction bool
+	// RedactedEnvVars are more env vars whose values are replaced with a placeholder in new
+	// attestations, in addition to the ones of PIIRedaction
+	RedactedEnvVars []string
 	// Suspended indicates whether the organization is suspended
 	Suspended bool
 }
 
-// EnvVarRedaction is the org-level setting that redacts environment variable values in attestations.
-type EnvVarRedaction struct {
-	Mode envredaction.Mode `json:"mode"`
-	// EnvVars holds the exact variable names, only for envredaction.ModeCustom
-	EnvVars []string `json:"env_vars,omitempty"`
-}
-
-// Names returns the variable names that the setting redacts. A nil setting redacts nothing.
-func (r *EnvVarRedaction) Names() ([]string, error) {
-	if r == nil {
-		return nil, nil
-	}
-	return envredaction.Names(r.Mode, r.EnvVars)
-}
-
-// normalize validates the setting and returns the value to store. Only the custom mode keeps
-// the variable list, and an empty mode becomes ModeNone, which the repository clears.
-func (r *EnvVarRedaction) normalize() (*EnvVarRedaction, error) {
-	if _, err := r.Names(); err != nil {
-		return nil, NewErrValidation(err)
+// EnvVarsToRedact returns, sorted, the names of the env vars that the organization redacts:
+// the ones that identify a person when PII redaction is on, and the RedactedEnvVars list.
+func (o *Organization) EnvVarsToRedact() []string {
+	if o == nil {
+		return nil
 	}
 
-	switch r.Mode {
-	case envredaction.ModeKnownIdentity:
-		return &EnvVarRedaction{Mode: r.Mode}, nil
-	case envredaction.ModeCustom:
-		return &EnvVarRedaction{Mode: r.Mode, EnvVars: r.EnvVars}, nil
-	default:
-		return &EnvVarRedaction{Mode: envredaction.ModeNone}, nil
+	// Clone so that sorting does not change the stored list
+	names := slices.Clone(o.RedactedEnvVars)
+	if o.PIIRedaction {
+		names = append(names, runners.KnownIdentityEnvVars()...)
 	}
+
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // OrganizationUpdateOpts holds optional fields for updating an organization.
-// Pointer fields use nil to indicate "no change". For PoliciesAllowedHostnames,
-// nil means "no change" while an empty slice means "clear the list".
+// Pointer fields use nil to indicate "no change". For the PoliciesAllowedHostnames and
+// RedactedEnvVars lists, nil means "no change" while an empty slice means "clear the list".
 type OrganizationUpdateOpts struct {
 	BlockOnPolicyViolation              *bool
 	PoliciesAllowedHostnames            []string
@@ -105,8 +96,8 @@ type OrganizationUpdateOpts struct {
 	EnableAIAgentCollector              *bool
 	BlockAttestationsOnReleasedVersions *bool
 	SkipRunnerEnvVars                   *bool
-	// EnvVarRedaction nil means no change. A value with envredaction.ModeNone clears the setting.
-	EnvVarRedaction *EnvVarRedaction
+	PIIRedaction                        *bool
+	RedactedEnvVars                     []string
 }
 
 type OrganizationRepo interface {
@@ -269,15 +260,8 @@ func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgName strin
 		opts = &OrganizationUpdateOpts{}
 	}
 
-	if opts.EnvVarRedaction != nil {
-		normalized, err := opts.EnvVarRedaction.normalize()
-		if err != nil {
-			return nil, err
-		}
-		// Copy so the caller's opts are not changed
-		o := *opts
-		o.EnvVarRedaction = normalized
-		opts = &o
+	if err := envredaction.ValidateNames(opts.RedactedEnvVars); err != nil {
+		return nil, NewErrValidation(err)
 	}
 
 	userUUID, err := uuid.Parse(userID)

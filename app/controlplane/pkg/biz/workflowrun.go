@@ -43,6 +43,7 @@ import (
 	"github.com/go-kratos/kratos/v2/log"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/uuid"
+	intoto "github.com/in-toto/attestation/go/v1"
 )
 
 var workflowRunTracer = otelx.Tracer("chainloop-controlplane", "biz/workflowrun")
@@ -448,13 +449,17 @@ func (uc *WorkflowRunUseCase) runOrg(ctx context.Context, run *WorkflowRun) (*Or
 // ValidateAttestationContract call it, so they reach the same verdict.
 // org is the organization of the run, nil when the run has no workflow loaded.
 // It returns the contract schema it validated against.
-func (uc *WorkflowRunUseCase) validatePredicate(ctx context.Context, run *WorkflowRun, org *Organization, predicate chainloop.NormalizablePredicate) (*schemaapi.CraftingSchema, error) {
+func (uc *WorkflowRunUseCase) validatePredicate(ctx context.Context, run *WorkflowRun, org *Organization, statement *intoto.Statement, predicate chainloop.NormalizablePredicate) (*schemaapi.CraftingSchema, error) {
 	schema, err := uc.validateAgainstContract(ctx, run, predicate)
 	if err != nil {
 		return nil, err
 	}
 
 	if err := validateEnvVarRedaction(org, predicate); err != nil {
+		return nil, err
+	}
+
+	if err := validatePIIRedaction(org, statement, predicate); err != nil {
 		return nil, err
 	}
 
@@ -472,15 +477,52 @@ func validateEnvVarRedaction(org *Organization, predicate chainloop.Normalizable
 		return nil
 	}
 
-	names, err := org.EnvVarRedaction.Names()
-	if err != nil {
-		return fmt.Errorf("resolving env var redaction: %w", err)
+	if violations := envredaction.Violations(predicate.GetEnvVars(), org.EnvVarsToRedact()); len(violations) > 0 {
+		return NewErrValidation(fmt.Errorf(
+			"environment variables %s must have the value %s because of the organization redaction settings. Update the Chainloop CLI, or run the attestation again if the setting changed during the run",
+			strings.Join(violations, ", "), envredaction.RedactedValue))
 	}
 
-	if violations := envredaction.Violations(predicate.GetEnvVars(), names); len(violations) > 0 {
+	return nil
+}
+
+// validatePIIRedaction rejects an attestation that stores the clear author of the
+// head commit, or a PR info material that the CLI did not redact, when the
+// organization has PII redaction on.
+//
+// The commit author is in the signed statement, so the check reads it. The control
+// plane sees only the digest of an uploaded PR info material, so the check reads
+// the redaction mark that the CLI adds to the material.
+func validatePIIRedaction(org *Organization, statement *intoto.Statement, predicate chainloop.NormalizablePredicate) error {
+	if org == nil || !org.PIIRedaction {
+		return nil
+	}
+
+	var clearName, clearEmail bool
+	for _, author := range chainloop.GitHeadAuthors(statement) {
+		clearName = clearName || envredaction.IsClear(author.Name)
+		clearEmail = clearEmail || envredaction.IsClear(author.Email)
+	}
+
+	var violations []string
+	if clearName {
+		violations = append(violations, "the commit author name")
+	}
+	if clearEmail {
+		violations = append(violations, "the commit author email")
+	}
+
+	for _, m := range predicate.GetMaterials() {
+		if m.Type == schemaapi.CraftingSchema_Material_CHAINLOOP_PR_INFO.String() &&
+			m.Annotations[attestationapi.AnnotationMaterialPIIRedacted] != attestationapi.AnnotationValueTrue {
+			violations = append(violations, fmt.Sprintf("the PR info material %q", m.Name))
+		}
+	}
+
+	if len(violations) > 0 {
 		return NewErrValidation(fmt.Errorf(
-			"environment variables %s must have the value %s because of the organization env var redaction setting. Update the Chainloop CLI, or run the attestation again if the setting changed during the run",
-			strings.Join(violations, ", "), envredaction.RedactedValue))
+			"%s must be redacted because of the organization PII redaction setting. Update the Chainloop CLI, or run the attestation again if the setting changed during the run",
+			strings.Join(violations, ", ")))
 	}
 
 	return nil
@@ -518,7 +560,12 @@ func (uc *WorkflowRunUseCase) ValidateAttestationContract(ctx context.Context, r
 		return fmt.Errorf("extracting DSSE envelope: %w", err)
 	}
 
-	predicate, err := chainloop.ExtractPredicate(dsseEnv)
+	statement, err := chainloop.ExtractStatement(dsseEnv)
+	if err != nil {
+		return fmt.Errorf("extracting statement: %w", err)
+	}
+
+	predicate, err := chainloop.PredicateFromStatement(statement)
 	if err != nil {
 		return fmt.Errorf("extracting predicate: %w", err)
 	}
@@ -528,7 +575,7 @@ func (uc *WorkflowRunUseCase) ValidateAttestationContract(ctx context.Context, r
 		return err
 	}
 
-	_, err = uc.validatePredicate(ctx, run, org, predicate)
+	_, err = uc.validatePredicate(ctx, run, org, statement, predicate)
 	return err
 }
 
@@ -623,7 +670,12 @@ func (uc *WorkflowRunUseCase) SaveAttestation(ctx context.Context, id string, bu
 	}
 
 	// extract statement to run some validations in the content
-	predicate, err := chainloop.ExtractPredicate(dsseEnv)
+	statement, err := chainloop.ExtractStatement(dsseEnv)
+	if err != nil {
+		return nil, fmt.Errorf("extracting statement: %w", err)
+	}
+
+	predicate, err := chainloop.PredicateFromStatement(statement)
 	if err != nil {
 		return nil, fmt.Errorf("extracting predicate: %w", err)
 	}
@@ -646,7 +698,7 @@ func (uc *WorkflowRunUseCase) SaveAttestation(ctx context.Context, id string, bu
 		}
 	}
 
-	contractSchema, err := uc.validatePredicate(ctx, run, org, predicate)
+	contractSchema, err := uc.validatePredicate(ctx, run, org, statement, predicate)
 	if err != nil {
 		return nil, err
 	}

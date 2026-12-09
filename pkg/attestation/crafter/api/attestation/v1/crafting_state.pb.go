@@ -193,8 +193,11 @@ type Attestation struct {
 	// as resolved by the control plane from the organization setting.
 	// It applies to the runner env vars and to the contract's env_allow_list.
 	RedactedEnvVars []string `protobuf:"bytes,21,rep,name=redacted_env_vars,json=redactedEnvVars,proto3" json:"redacted_env_vars,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// replace the head commit author and the PR/MR author and reviewer logins with "[REDACTED]",
+	// as set by the organization PII redaction setting
+	PiiRedaction  bool `protobuf:"varint,22,opt,name=pii_redaction,json=piiRedaction,proto3" json:"pii_redaction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Attestation) Reset() {
@@ -358,6 +361,13 @@ func (x *Attestation) GetRedactedEnvVars() []string {
 		return x.RedactedEnvVars
 	}
 	return nil
+}
+
+func (x *Attestation) GetPiiRedaction() bool {
+	if x != nil {
+		return x.PiiRedaction
+	}
+	return false
 }
 
 // The runner environment in which the attestation was crafted
@@ -2853,7 +2863,7 @@ var File_attestation_v1_crafting_state_proto protoreflect.FileDescriptor
 
 const file_attestation_v1_crafting_state_proto_rawDesc = "" +
 	"\n" +
-	"#attestation/v1/crafting_state.proto\x12\x0eattestation.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1egoogle/protobuf/wrappers.proto\x1a)workflowcontract/v1/crafting_schema.proto\"\xe9\x1c\n" +
+	"#attestation/v1/crafting_state.proto\x12\x0eattestation.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1egoogle/protobuf/wrappers.proto\x1a)workflowcontract/v1/crafting_schema.proto\"\x8e\x1d\n" +
 	"\vAttestation\x12I\n" +
 	"\x0einitialized_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\rinitializedAt\x12;\n" +
 	"\vfinished_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -2878,7 +2888,8 @@ const file_attestation_v1_crafting_state_proto_rawDesc = "" +
 	"\vcas_backend\x18\x13 \x01(\v2&.attestation.v1.Attestation.CASBackendR\n" +
 	"casBackend\x12/\n" +
 	"\x14skip_runner_env_vars\x18\x14 \x01(\bR\x11skipRunnerEnvVars\x12*\n" +
-	"\x11redacted_env_vars\x18\x15 \x03(\tR\x0fredactedEnvVars\x1ab\n" +
+	"\x11redacted_env_vars\x18\x15 \x03(\tR\x0fredactedEnvVars\x12#\n" +
+	"\rpii_redaction\x18\x16 \x01(\bR\fpiiRedaction\x1ab\n" +
 	"\x0eMaterialsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12:\n" +
 	"\x05value\x18\x02 \x01(\v2$.attestation.v1.Attestation.MaterialR\x05value:\x028\x01\x1a>\n" +

@@ -2117,8 +2117,11 @@ type AttestationServiceInitResponse_Result struct {
 	// Names of the environment variables whose values the CLI replaces with "[REDACTED]".
 	// The control plane resolves them from the org setting and enforces the same list at push.
 	RedactedEnvVars []string `protobuf:"bytes,10,rep,name=redacted_env_vars,json=redactedEnvVars,proto3" json:"redacted_env_vars,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Replace the head commit author and the PR/MR author and reviewer logins with "[REDACTED]".
+	// The control plane enforces it at push.
+	PiiRedaction  bool `protobuf:"varint,11,opt,name=pii_redaction,json=piiRedaction,proto3" json:"pii_redaction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AttestationServiceInitResponse_Result) Reset() {
@@ -2212,6 +2215,13 @@ func (x *AttestationServiceInitResponse_Result) GetRedactedEnvVars() []string {
 		return x.RedactedEnvVars
 	}
 	return nil
+}
+
+func (x *AttestationServiceInitResponse_Result) GetPiiRedaction() bool {
+	if x != nil {
+		return x.PiiRedaction
+	}
+	return false
 }
 
 type AttestationServiceInitResponse_SigningOptions struct {
@@ -3052,9 +3062,9 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x18require_existing_version\x18\a \x01(\bR\x16requireExistingVersion\x12,\n" +
 	"\x12use_latest_version\x18\b \x01(\bR\x10useLatestVersion\x12)\n" +
 	"\x0emark_as_latest\x18\t \x01(\bH\x00R\fmarkAsLatest\x88\x01\x01B\x11\n" +
-	"\x0f_mark_as_latest\"\xf1\x05\n" +
+	"\x0f_mark_as_latest\"\x96\x06\n" +
 	"\x1eAttestationServiceInitResponse\x12N\n" +
-	"\x06result\x18\x01 \x01(\v26.controlplane.v1.AttestationServiceInitResponse.ResultR\x06result\x1a\x95\x04\n" +
+	"\x06result\x18\x01 \x01(\v26.controlplane.v1.AttestationServiceInitResponse.ResultR\x06result\x1a\xba\x04\n" +
 	"\x06Result\x12C\n" +
 	"\fworkflow_run\x18\x02 \x01(\v2 .controlplane.v1.WorkflowRunItemR\vworkflowRun\x12\"\n" +
 	"\forganization\x18\x03 \x01(\tR\forganization\x129\n" +
@@ -3065,7 +3075,8 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\x19enable_ai_agent_collector\x18\b \x01(\bR\x16enableAiAgentCollector\x12/\n" +
 	"\x14skip_runner_env_vars\x18\t \x01(\bR\x11skipRunnerEnvVars\x12*\n" +
 	"\x11redacted_env_vars\x18\n" +
-	" \x03(\tR\x0fredactedEnvVars\x1ag\n" +
+	" \x03(\tR\x0fredactedEnvVars\x12#\n" +
+	"\rpii_redaction\x18\v \x01(\bR\fpiiRedaction\x1ag\n" +
 	"\x0eSigningOptions\x126\n" +
 	"\x17timestamp_authority_url\x18\x01 \x01(\tR\x15timestampAuthorityUrl\x12\x1d\n" +
 	"\n" +

@@ -59,6 +59,11 @@ export interface Attestation {
    * It applies to the runner env vars and to the contract's env_allow_list.
    */
   redactedEnvVars: string[];
+  /**
+   * replace the head commit author and the PR/MR author and reviewer logins with "[REDACTED]",
+   * as set by the organization PII redaction setting
+   */
+  piiRedaction: boolean;
 }
 
 export interface Attestation_MaterialsEntry {
@@ -670,6 +675,7 @@ function createBaseAttestation(): Attestation {
     casBackend: undefined,
     skipRunnerEnvVars: false,
     redactedEnvVars: [],
+    piiRedaction: false,
   };
 }
 
@@ -731,6 +737,9 @@ export const Attestation = {
     }
     for (const v of message.redactedEnvVars) {
       writer.uint32(170).string(v!);
+    }
+    if (message.piiRedaction === true) {
+      writer.uint32(176).bool(message.piiRedaction);
     }
     return writer;
   },
@@ -884,6 +893,13 @@ export const Attestation = {
 
           message.redactedEnvVars.push(reader.string());
           continue;
+        case 22:
+          if (tag !== 176) {
+            break;
+          }
+
+          message.piiRedaction = reader.bool();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -937,6 +953,7 @@ export const Attestation = {
       casBackend: isSet(object.casBackend) ? Attestation_CASBackend.fromJSON(object.casBackend) : undefined,
       skipRunnerEnvVars: isSet(object.skipRunnerEnvVars) ? Boolean(object.skipRunnerEnvVars) : false,
       redactedEnvVars: Array.isArray(object?.redactedEnvVars) ? object.redactedEnvVars.map((e: any) => String(e)) : [],
+      piiRedaction: isSet(object.piiRedaction) ? Boolean(object.piiRedaction) : false,
     };
   },
 
@@ -994,6 +1011,7 @@ export const Attestation = {
     } else {
       obj.redactedEnvVars = [];
     }
+    message.piiRedaction !== undefined && (obj.piiRedaction = message.piiRedaction);
     return obj;
   },
 
@@ -1053,6 +1071,7 @@ export const Attestation = {
       : undefined;
     message.skipRunnerEnvVars = object.skipRunnerEnvVars ?? false;
     message.redactedEnvVars = object.redactedEnvVars?.map((e) => e) || [];
+    message.piiRedaction = object.piiRedaction ?? false;
     return message;
   },
 };

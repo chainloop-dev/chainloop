@@ -221,6 +221,79 @@ func (s *crafterSuite) TestInit() {
 	}
 }
 
+// With PII redaction on, the head commit keeps its hash but stores the
+// redacted author. With it off, the author stays as it is.
+func (s *crafterSuite) TestInitPIIRedaction() {
+	testCases := []struct {
+		name      string
+		redact    bool
+		wantName  string
+		wantEmail string
+	}{
+		{name: "redaction on", redact: true, wantName: envredaction.RedactedValue, wantEmail: envredaction.RedactedValue},
+		{name: "redaction off", wantName: "John Doe", wantEmail: "john@doe.org"},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			contract, err := loadSchema("testdata/contracts/empty_generic.yaml")
+			require.NoError(s.T(), err)
+
+			statePath := fmt.Sprintf("%s/attestation.json", s.T().TempDir())
+			c, err := crafter.NewCrafter(testingStateManager(s.T(), statePath), nil, crafter.WithWorkingDirPath(s.repoPath))
+			require.NoError(s.T(), err)
+
+			require.NoError(s.T(), c.Init(context.Background(), &crafter.InitOpts{
+				SchemaV1: contract, WfInfo: s.workflowMetadata, DryRun: true,
+				Runner: runners.NewGeneric(), PIIRedaction: tc.redact,
+			}))
+
+			head := c.CraftingState.GetAttestation().GetHead()
+			s.Equal(s.repoHead, head.GetHash())
+			s.Equal(tc.wantName, head.GetAuthorName())
+			s.Equal(tc.wantEmail, head.GetAuthorEmail())
+			s.Equal(tc.redact, c.CraftingState.GetAttestation().GetPiiRedaction())
+		})
+	}
+}
+
+// Only the crafter sets the PII redaction mark of a PR info material: a runtime
+// annotation can neither set it nor keep it when the crafter did not redact.
+func (s *crafterSuite) TestAddMaterialPRInfoPIIRedactionMark() {
+	const evidence = `{"chainloop.material.evidence.id":"CHAINLOOP_PR_INFO","schema":"https://schemas.chainloop.dev/prinfo/1.3/pr-info.schema.json",` +
+		`"data":{"platform":"github","type":"pull_request","number":"1","url":"https://github.com/org/repo/pull/1","author":{"login":"jdoe","type":"User"}}}`
+
+	testCases := []struct {
+		name     string
+		redact   bool
+		wantMark bool
+	}{
+		{name: "redaction on sets the mark", redact: true, wantMark: true},
+		{name: "redaction off drops a runtime mark"},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			path := filepath.Join(s.T().TempDir(), "pr-info.json")
+			require.NoError(s.T(), os.WriteFile(path, []byte(evidence), 0o600))
+
+			c, err := newInitializedCrafter(s.T(), "testdata/contracts/empty_generic.yaml", &v1.WorkflowMetadata{}, true, "", runners.NewGeneric())
+			require.NoError(s.T(), err)
+			c.CraftingState.Attestation.PiiRedaction = tc.redact
+
+			m, err := c.AddMaterialContractFree(context.Background(), "",
+				schemaapi.CraftingSchema_Material_CHAINLOOP_PR_INFO.String(), "pr", path,
+				&casclient.CASBackend{Name: "inline"},
+				map[string]string{v1.AnnotationMaterialPIIRedacted: v1.AnnotationValueTrue})
+			require.NoError(s.T(), err)
+
+			_, marked := m.Annotations[v1.AnnotationMaterialPIIRedacted]
+			s.Equal(tc.wantMark, marked)
+			s.Equal(tc.redact, strings.Contains(string(m.GetArtifact().GetContent()), envredaction.RedactedValue))
+		})
+	}
+}
+
 func (s *crafterSuite) TestInitPRMode() {
 	// PR mode sets the chainloop.dev/is-pull-request=true annotation on the
 	// attestation. When PR mode is off, no such annotation is present.
@@ -561,7 +634,7 @@ func (s *crafterSuite) TestResolveEnvVars() {
 				"CUSTOM_VAR_2": "custom_value_2",
 			},
 		}, {
-			name:            "known identity redaction keeps the key and hides the value",
+			name:            "identity env var redaction keeps the key and hides the value",
 			inGithubEnv:     true,
 			redactedEnvVars: runners.KnownIdentityEnvVars(),
 			envVars: map[string]string{

@@ -44,8 +44,11 @@ type NewOrgUpdateOpts struct {
 	BlockAttestationsOnReleasedVersions *bool
 	// SkipRunnerEnvVars opts out of storing the environment variables automatically discovered by the CI runner in the attestation
 	SkipRunnerEnvVars *bool
-	// EnvVarRedaction sets the redaction of env var values in new attestations. nil means no change
-	EnvVarRedaction *pb.EnvVarRedaction
+	// PIIRedaction sets the redaction of personal data in new attestations. nil means no change
+	PIIRedaction *bool
+	// RedactedEnvVars sets the list of more env vars to redact in new attestations.
+	// nil means no change, and an empty list clears it
+	RedactedEnvVars *[]string
 }
 
 func (action *OrgUpdate) Run(ctx context.Context, name string, opts *NewOrgUpdateOpts) (*OrgItem, error) {
@@ -59,7 +62,12 @@ func (action *OrgUpdate) Run(ctx context.Context, name string, opts *NewOrgUpdat
 		EnableAiAgentCollector:              opts.EnableAIAgentCollector,
 		BlockAttestationsOnReleasedVersions: opts.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   opts.SkipRunnerEnvVars,
-		EnvVarRedaction:                     opts.EnvVarRedaction,
+		PiiRedaction:                        opts.PIIRedaction,
+	}
+
+	if opts.RedactedEnvVars != nil {
+		payload.RedactedEnvVars = *opts.RedactedEnvVars
+		payload.UpdateRedactedEnvVars = true
 	}
 
 	if opts.PoliciesAllowedHostnames != nil {

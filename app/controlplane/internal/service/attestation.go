@@ -233,11 +233,8 @@ func (s *AttestationService) Init(ctx context.Context, req *cpAPI.AttestationSer
 		UiDashboardUrl:           s.bootstrapConfig.UiDashboardUrl,
 		EnableAiAgentCollector:   org.EnableAIAgentCollector,
 		SkipRunnerEnvVars:        org.SkipRunnerEnvVars,
-	}
-
-	resp.RedactedEnvVars, err = org.EnvVarRedaction.Names()
-	if err != nil {
-		return nil, handleUseCaseErr(ctx, err, s.log)
+		RedactedEnvVars:          org.EnvVarsToRedact(),
+		PiiRedaction:             org.PIIRedaction,
 	}
 
 	resp.SigningOptions = &cpAPI.AttestationServiceInitResponse_SigningOptions{}

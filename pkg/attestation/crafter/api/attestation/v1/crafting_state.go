@@ -84,6 +84,11 @@ var (
 	// redaction because the operator explicitly asked for it. Recorded so the
 	// bypass is visible to policies rather than silent.
 	AnnotationMaterialRedactionSkipped = CreateAnnotation("material.redaction.skipped")
+	// AnnotationMaterialPIIRedacted marks a material whose personal data the CLI
+	// replaced because of the organization PII redaction setting. The control
+	// plane only sees the digest of an uploaded material, so it checks this mark
+	// at push.
+	AnnotationMaterialPIIRedacted = CreateAnnotation("material.pii.redacted")
 )
 
 type NormalizedMaterialOutput struct {

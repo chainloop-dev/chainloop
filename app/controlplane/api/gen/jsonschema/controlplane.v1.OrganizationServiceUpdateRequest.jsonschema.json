@@ -21,9 +21,9 @@
       "description": "Enable automatic AI agent config collection during attestation init",
       "type": "boolean"
     },
-    "^(env_var_redaction)$": {
-      "$ref": "controlplane.v1.EnvVarRedaction.jsonschema.json",
-      "description": "Redaction of environment variable values in new attestations. Not set means no change."
+    "^(pii_redaction)$": {
+      "description": "Replace personal data with \"[REDACTED]\" in new attestations: the env vars that identify a person,\n the head commit author, and the PR/MR author and reviewer logins. Not set means no change.",
+      "type": "boolean"
     },
     "^(policies_allowed_hostnames)$": {
       "description": "array of hostnames that are allowed to be used in the policies",
@@ -36,6 +36,13 @@
       "description": "prevent workflows and projects from being created implicitly during attestation init",
       "type": "boolean"
     },
+    "^(redacted_env_vars)$": {
+      "description": "Exact names of more environment variables whose values are replaced with \"[REDACTED]\" in new\n attestations, in addition to the ones of pii_redaction",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "^(restrict_contract_creation_to_org_admins)$": {
       "description": "restrict_contract_creation_to_org_admins restricts contract creation (org-level and project-level) to only organization admins (owner/admin roles)",
       "type": "boolean"
@@ -46,6 +53,10 @@
     },
     "^(update_policies_allowed_hostnames)$": {
       "description": "flag that allows us to detect if the value is explicitly set\n since repeated fields can not be optional",
+      "type": "boolean"
+    },
+    "^(update_redacted_env_vars)$": {
+      "description": "Set redacted_env_vars. An empty list clears it.",
       "type": "boolean"
     }
   },
@@ -68,13 +79,13 @@
       "description": "Enable automatic AI agent config collection during attestation init",
       "type": "boolean"
     },
-    "envVarRedaction": {
-      "$ref": "controlplane.v1.EnvVarRedaction.jsonschema.json",
-      "description": "Redaction of environment variable values in new attestations. Not set means no change."
-    },
     "name": {
       "minLength": 1,
       "type": "string"
+    },
+    "piiRedaction": {
+      "description": "Replace personal data with \"[REDACTED]\" in new attestations: the env vars that identify a person,\n the head commit author, and the PR/MR author and reviewer logins. Not set means no change.",
+      "type": "boolean"
     },
     "policiesAllowedHostnames": {
       "description": "array of hostnames that are allowed to be used in the policies",
@@ -87,6 +98,13 @@
       "description": "prevent workflows and projects from being created implicitly during attestation init",
       "type": "boolean"
     },
+    "redactedEnvVars": {
+      "description": "Exact names of more environment variables whose values are replaced with \"[REDACTED]\" in new\n attestations, in addition to the ones of pii_redaction",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "restrictContractCreationToOrgAdmins": {
       "description": "restrict_contract_creation_to_org_admins restricts contract creation (org-level and project-level) to only organization admins (owner/admin roles)",
       "type": "boolean"
@@ -97,6 +115,10 @@
     },
     "updatePoliciesAllowedHostnames": {
       "description": "flag that allows us to detect if the value is explicitly set\n since repeated fields can not be optional",
+      "type": "boolean"
+    },
+    "updateRedactedEnvVars": {
+      "description": "Set redacted_env_vars. An empty list clears it.",
       "type": "boolean"
     }
   },

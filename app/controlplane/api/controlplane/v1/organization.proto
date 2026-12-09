@@ -112,8 +112,18 @@ message OrganizationServiceUpdateRequest {
   // Opt out of storing the environment variables automatically discovered by the CI runner in the attestation
   optional bool skip_runner_env_vars = 10;
 
-  // Redaction of environment variable values in new attestations. Not set means no change.
-  EnvVarRedaction env_var_redaction = 11;
+  reserved 11;
+  reserved "env_var_redaction";
+
+  // Replace personal data with "[REDACTED]" in new attestations: the env vars that identify a person,
+  // the head commit author, and the PR/MR author and reviewer logins. Not set means no change.
+  optional bool pii_redaction = 12;
+
+  // Exact names of more environment variables whose values are replaced with "[REDACTED]" in new
+  // attestations, in addition to the ones of pii_redaction
+  repeated string redacted_env_vars = 13;
+  // Set redacted_env_vars. An empty list clears it.
+  bool update_redacted_env_vars = 14;
 }
 
 message OrganizationServiceUpdateResponse {

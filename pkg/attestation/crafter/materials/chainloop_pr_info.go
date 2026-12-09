@@ -22,6 +22,8 @@ import (
 	"os"
 
 	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
+	api "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
+	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	"github.com/chainloop-dev/chainloop/pkg/casclient"
 	"github.com/chainloop-dev/chainloop/pkg/prinfo"
 
@@ -30,19 +32,33 @@ import (
 
 type ChainloopPRInfoCrafter struct {
 	*crafterCommon
-	backend *casclient.CASBackend
+	backend      *casclient.CASBackend
+	piiRedaction bool
+}
+
+type ChainloopPRInfoCrafterOption func(*ChainloopPRInfoCrafter)
+
+// WithPRInfoPIIRedaction replaces the author and reviewer logins with a placeholder
+// before the material is stored.
+func WithPRInfoPIIRedaction(redact bool) ChainloopPRInfoCrafterOption {
+	return func(c *ChainloopPRInfoCrafter) { c.piiRedaction = redact }
 }
 
 // NewChainloopPRInfoCrafter generates a new CHAINLOOP_PR_INFO material.
 // This material type contains Pull Request or Merge Request metadata
 // collected automatically during attestation in a PR/MR context.
-func NewChainloopPRInfoCrafter(schema *schemaapi.CraftingSchema_Material, backend *casclient.CASBackend, l *zerolog.Logger) (*ChainloopPRInfoCrafter, error) {
+func NewChainloopPRInfoCrafter(schema *schemaapi.CraftingSchema_Material, backend *casclient.CASBackend, l *zerolog.Logger, opts ...ChainloopPRInfoCrafterOption) (*ChainloopPRInfoCrafter, error) {
 	if schema.Type != schemaapi.CraftingSchema_Material_CHAINLOOP_PR_INFO {
 		return nil, fmt.Errorf("material type is not chainloop_pr_info")
 	}
 
 	craftCommon := &crafterCommon{logger: l, input: schema}
-	return &ChainloopPRInfoCrafter{backend: backend, crafterCommon: craftCommon}, nil
+	c := &ChainloopPRInfoCrafter{backend: backend, crafterCommon: craftCommon}
+	for _, opt := range opts {
+		opt(c)
+	}
+
+	return c, nil
 }
 
 // Craft will validate the PR info against the JSON schema, calculate the digest of the artifact,
@@ -78,11 +94,24 @@ func (i *ChainloopPRInfoCrafter) Craft(ctx context.Context, artifactPath string)
 		return nil, fmt.Errorf("PR info validation failed: %w", err)
 	}
 
-	// Upload the artifact
-	material, err := uploadAndCraft(ctx, i.input, i.backend, artifactPath, i.logger)
+	// With PII redaction, store and evaluate only the redacted content
+	var redacted []byte
+	var craftOpts []uploadAndCraftOption
+	if i.piiRedaction {
+		if redacted, err = prinfo.RedactIdentities(f, envredaction.RedactedValue); err != nil {
+			return nil, fmt.Errorf("redacting PR info: %w", err)
+		}
+		craftOpts = append(craftOpts, withContentOverride(redacted))
+	}
+
+	material, err := uploadAndCraft(ctx, i.input, i.backend, artifactPath, i.logger, craftOpts...)
 	if err != nil {
 		return nil, err
 	}
 
-	return craftResult(material, nil)
+	if i.piiRedaction {
+		material.Annotations[api.AnnotationMaterialPIIRedacted] = api.AnnotationValueTrue
+	}
+
+	return &CraftResult{Material: material, Content: redacted}, nil
 }
