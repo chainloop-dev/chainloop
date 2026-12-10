@@ -25,7 +25,7 @@ An org owner cannot change the name of an organization. An owner who picked a te
 
 ### After this plan
 
-An org owner renames the organization with `chainloop organization update --new-name`. The CLI links the migration guide and asks for confirmation before sending the rename. It updates its saved organization if it matches the old name. The audit log records each rename with the old and the new name. The old name becomes free, as the name of a deleted organization does today.
+An org owner renames the organization with `chainloop organization update --new-name`. The CLI warns about the impact and asks for confirmation before sending the rename. It updates its saved organization if it matches the old name. The audit log records each rename with the old and the new name. The old name becomes free, as the name of a deleted organization does today.
 
 ### How
 
@@ -58,9 +58,9 @@ Yellow: changed. No color: unchanged. No code layers diagram: this flow already 
 | Impact on | What changes | Where |
 |-----------|--------------|-------|
 | Users | Org owners can rename the organization. After a rename, API tokens fail in the CLI when `.chainloop.yml` or `--org` has the new name, because the CLI compares the token organization with it. Members must update `--org`, `.chainloop.yml`, contracts with `metadata.organization`, and `org/name` policy and framework refs. SSO users must rename their IdP groups before the rename, because another organization can take the old name. See User-facing changes. | `app/controlplane/`, `app/cli/` |
-| Other parts of the product | Not changed by this plan, listed in the docs: the Prometheus scrape and the server registries by `org_name` stop for the old name. Organization onboarding in the server config skips an organization with a name it cannot find. Old attestations keep the old name. | None. |
+| Other parts of the product | Not changed by this plan, listed in the appendix of the spec: the Prometheus scrape and the server registries by `org_name` stop for the old name. Organization onboarding in the server config skips an organization with a name it cannot find. Old attestations keep the old name. | None. |
 | Data and migrations | None. The rename uses the existing `organizations.name` column and its unique index. | None. |
-| Rollout | One release of the control plane and the CLI. Publish the migration guide from the separate docs repository and check that the CLI link opens it before the release. | `app/controlplane/`, `app/cli/` |
+| Rollout | One release of the control plane and the CLI. The docs page is a follow-up. The spec appendix lists the consequences and the migration steps. | `app/controlplane/`, `app/cli/` |
 | Compatibility | An older CLI does not send `new_name`. An older control plane ignores `new_name` and returns the old name. The new CLI reports an error. It sends no settings in the rename request, so the older server cannot apply a partial update. | `app/cli/cmd/`, `app/cli/pkg/action/` |
 | Rollback | Rename the organization back to its old name, when no other organization took it. Rolling back the release needs no data change. | None. |
 
@@ -86,11 +86,11 @@ Yellow: changed. No color: unchanged. No code layers diagram: this flow already 
 
 ```console
 $ chainloop --org dan-demos organization update --name dan-demos --new-name demos
-Rename organization "dan-demos" to "demos"? Existing CLI automations may need new API tokens, and another organization can take the old name. See https://docs.chainloop.dev/guides/rename-organization
+Rename organization "dan-demos" to "demos"? Existing CLI automations may need new API tokens, and another organization can take the old name
 Please confirm to continue y/N
 y
 INF Organization updated!
-INF References to "dan-demos" keep the old name, and another organization can now take it. See https://docs.chainloop.dev/guides/rename-organization
+INF References to "dan-demos" keep the old name, and another organization can now take it
 
 $ chainloop --org demos organization update --name demos --new-name admin --yes
 ERR validation error: organization name 'admin' is reserved and cannot be used
@@ -130,7 +130,7 @@ ERR if any flags in the group [new-name block] are set none of the others can be
 
 ### M1: Let org owners rename an organization from the CLI
 
-**Done when:** an org owner runs `chainloop organization update --name a --new-name b`. The CLI links the guide and asks for confirmation. After the owner confirms, the organization is `b`, a saved selection of `a` becomes `b`, and the audit log has an `OrganizationRenamed` entry. The migration guide lists what to update before and after the rename.
+**Done when:** an org owner runs `chainloop organization update --name a --new-name b`. The CLI warns about the impact and asks for confirmation. After the owner confirms, the organization is `b`, a saved selection of `a` becomes `b`, and the audit log has an `OrganizationRenamed` entry.
 
 **Steps**, in build order. Open a step to see what changes and the files it touches.
 
@@ -190,11 +190,11 @@ Add `optional string new_name = 12` as in the API snippet. The service passes it
 <details>
 <summary><strong>04 / 04 · Add the --new-name flag, and move the saved organization to it (R-001, R-004)</strong></summary>
 
-`chainloop organization update` gets `--new-name`. The command rejects settings flags in the same invocation. Before sending a rename, it warns about old references and gives the migration guide link. It uses the existing confirmation prompt and accepts `--yes` to skip the prompt. An older control plane ignores the field. When the response name differs from the new name, the CLI reports that the control plane does not support renaming organizations. After a successful rename, the CLI prints the guide link and reads the saved organization from the config file. If it matches the old name, the CLI writes the new name. Flag and environment overrides apply only to the current invocation.
+`chainloop organization update` gets `--new-name`. The command rejects settings flags in the same invocation. Before sending a rename, it warns about old references. It uses the existing confirmation prompt and accepts `--yes` to skip the prompt. An older control plane ignores the field. When the response name differs from the new name, the CLI reports that the control plane does not support renaming organizations. After a successful rename, the CLI repeats the warning and reads the saved organization from the config file. If it matches the old name, the CLI writes the new name. Flag and environment overrides apply only to the current invocation.
 
 | File | Change |
 |------|--------|
-| `app/cli/cmd/organization_update.go` | Add the flag, confirmation prompt, saved organization update, and guide link. |
+| `app/cli/cmd/organization_update.go` | Add the flag, confirmation prompt, saved organization update, and warning. |
 | `app/cli/cmd/organization_update_test.go` | Cover a canceled rename, a rejected mixed update, and the update of a matching saved organization. |
 | `app/cli/pkg/action/org_update.go` | Send `NewName` only when `--new-name` is set, and call `checkRenamed`. |
 | `app/cli/pkg/action/org_update_test.go` | New file. Add `TestCheckRenamed`. |
@@ -220,4 +220,3 @@ None.
 |------|------------|
 | A create and a rename at the same time get the same name | The existing unique index on `name` rejects the second one. |
 | Two renames of the same organization at the same time read the same old name | The rename locks the row of the organization before it reads the current name. |
-| The CLI prints a link to a docs page that is not live yet | The docs page goes live before the release. |
