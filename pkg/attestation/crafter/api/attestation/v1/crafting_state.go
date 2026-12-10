@@ -84,7 +84,36 @@ var (
 	// redaction because the operator explicitly asked for it. Recorded so the
 	// bypass is visible to policies rather than silent.
 	AnnotationMaterialRedactionSkipped = CreateAnnotation("material.redaction.skipped")
+
+	// AnnotationMaterialAISessionID is the data.session.id of an AI coding
+	// session material.
+	AnnotationMaterialAISessionID = CreateAnnotation("material.aisession.id")
+	// AnnotationAISessionIDs is an attestation annotation: the sorted,
+	// comma-joined ids of the AI coding session materials of the attestation.
+	AnnotationAISessionIDs = CreateAnnotation("aisession.ids")
 )
+
+// AISessionIDs returns the value of AnnotationAISessionIDs for the AI coding
+// session materials, or "" when none has a session id. An id that contains a comma is
+// left out, because it cannot be read back from the list.
+func AISessionIDs(materials map[string]*Attestation_Material) string {
+	ids := make([]string, 0, len(materials))
+	for _, m := range materials {
+		if m.GetMaterialType() != v1.CraftingSchema_Material_CHAINLOOP_AI_CODING_SESSION {
+			continue
+		}
+
+		id := m.GetAnnotations()[AnnotationMaterialAISessionID]
+		if id == "" || strings.Contains(id, ",") {
+			continue
+		}
+		ids = append(ids, id)
+	}
+
+	slices.Sort(ids)
+
+	return strings.Join(slices.Compact(ids), ",")
+}
 
 type NormalizedMaterialOutput struct {
 	Name, Digest string
