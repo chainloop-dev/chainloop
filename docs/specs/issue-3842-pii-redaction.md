@@ -29,7 +29,7 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 
 ## Summary
 
-[Spec issue-3841](issue-3841-runner-env-var-redaction.md) lets an organization redact runner environment variables, with a known identity mode or a custom list. Attestations also store personal data that is not in environment variables. They store the name and email of the author of the head commit. They also store the logins of the author and the reviewers of the pull request or merge request (PR/MR). This spec replaces the known identity mode with one on/off PII redaction setting. It supersedes R-001, R-004, R-005, and D-003 of Spec issue-3841, and its compatibility constraint. The setting covers the known identity variables, the commit author, and the PR/MR logins. The env var redaction setting becomes a list of more variables to redact, and the list adds to PII redaction. Organizations that use the known identity mode move to PII redaction. The CLI applies the redaction, and the control plane rejects a push that does not obey the settings. A hash of the commit author email, outside the signed attestation, keeps the count of the commit authors of an organization.
+[Spec issue-3841](issue-3841-runner-env-var-redaction.md) lets an organization redact runner environment variables, with a known identity mode or a custom list. Attestations also store personal data that is not in environment variables. They store the name and email of the author of the head commit. They also store the logins of the author and the reviewers of the pull request or merge request (PR/MR). This spec replaces the known identity mode with one on/off PII redaction setting. It supersedes R-001, R-004, R-005, and D-003 of Spec issue-3841, and its compatibility constraint. The setting covers the known identity variables, the commit author, and the PR/MR logins. The env var redaction setting becomes a list of more variables to redact, and the list adds to PII redaction. Organizations that use the known identity mode move to PII redaction. The CLI applies the redaction. The control plane rejects a push with a variable in clear. For a commit author or PR/MR login in clear, this release logs a warning, and a later release rejects the push. A hash of the commit author email, outside the signed attestation, keeps the count of the commit authors of an organization.
 
 ## Problem
 
@@ -43,12 +43,13 @@ When your code goes against this spec, say so in your PR. Supersede the entry wh
 
 - Goal: an organization admin turns on one setting to hide the known personal data in new attestations. All other runner, commit, and PR/MR details stay.
 - In scope: the change to the env var redaction setting of #3841 (R-002, R-003). It changes the same setting, and the setting must stay one control for personal data.
-- In scope: push enforcement (R-006). It could ship after the CLI part, but the ticket asks for it, as #3841 did.
+- In scope: the push check (R-006). It could ship after the CLI part, but the ticket asks for it, as #3841 did.
 - In scope: the commit author hash (R-007, D-005). The ticket does not name it, but the first version cannot ship without it: the redaction makes the usage count of the commit authors wrong.
 - Non-goal: redact attestations that are already stored. The CLI signs each attestation, and a stored attestation does not change.
 - Non-goal: names and emails in the commit message, for example in `Signed-off-by` and `Co-authored-by` trailers. The ticket names only the commit author and the PR/MR people, and free text needs a different mechanism. Follow-up: a new issue, if an organization asks for it.
 - Non-goal: redaction of other materials or annotations. The user or the contract selects what they contain.
 - Non-goal: the change of the usage count outside this repository so that it reads the commit author hash (R-007). Follow-up: an issue in the repository of the usage count.
+- Non-goal: rejection of a push with a commit author or a PR/MR login in clear (R-006). Follow-up: a later release, after the warnings stop for the organizations that the migration moves.
 - Non-goal: an API to delete the commit author hash, and its retention period. The legal owners of the privacy notice and the data processing agreement decide them. Follow-up: a new issue after their decision.
 
 ## Requirements
@@ -73,16 +74,15 @@ When PII redaction is on, the head commit of a new attestation MUST store `[REDA
 When PII redaction is on, the CLI MUST change each PR info material that it records. It MUST replace the login of each person with a numbered placeholder: `[REDACTED-0]`, `[REDACTED-1]`, and so on. The author gets the first number, and the reviewers get the next numbers in their order. The same login MUST get the same number in one material. An account of a person with no login MUST get a placeholder with the next number, because the schema requires a login. A bot account MUST keep its login: an account with the type bot, or an author string that ends in `[bot]`. The material MUST keep the account type (user or bot), the requested flag, the review status, and the other PR/MR fields. This applies to the material that the CLI collects in a pull request. It also applies to a PR info material that a user adds.
 - Done when: a GitHub pull request has two approving reviewers. The PR info material has `[REDACTED-0]` for the author, and `[REDACTED-1]` and `[REDACTED-2]` for the reviewers, which keep the status `APPROVED`. An author who also reviews gets `[REDACTED-0]` in both places. A pull request from `dependabot[bot]` keeps that login. A PR info material that a user adds with `attestation add` gets the same placeholders.
 
-### R-006: Push enforcement
-The control plane MUST reject an attestation in these cases:
-- a variable that the settings redact (R-001, R-002) has a value that is not empty and not `[REDACTED]`. This is the check of #3841, with the new list.
-- PII redaction is on, and the head commit has an author name or email that is not empty and not `[REDACTED]`.
-- PII redaction is on, and the attestation has a PR info material without the redaction marker (D-002).
+### R-006: Push check
+The settings redact some variables (R-001, R-002). The control plane MUST reject an attestation when such a variable has a value that is not empty and not `[REDACTED]`. This is the check of #3841, with the new list.
 
-The check uses the settings at push time.
+When PII redaction is on, the control plane MUST NOT reject the attestation for these cases, and MUST log a warning:
+- the head commit has an author name or email that is not empty and not `[REDACTED]`.
+- the attestation has a PR info material without the redaction marker (D-002).
 
-The error MUST name the fields. It MUST tell the user to update the CLI, or to run the attestation again if the setting changed during the run.
-- Done when: a CLI without this feature pushes an attestation in a pull request, in an organization with PII redaction on. The push fails, and the error names the commit author fields and the PR info material, and tells the user to update the CLI.
+The warning MUST name the organization, the workflow run, and the fields. The check uses the settings at push time. The migration turns on PII redaction for organizations whose pipelines run a released CLI, which does not redact these values. The warning keeps those pipelines working until they update the CLI, and a later release rejects these cases.
+- Done when: a CLI without this feature pushes an attestation in a pull request, in an organization with PII redaction on. The control plane stores the attestation and logs a warning that names the commit author fields and the PR info material. An attestation with a redacted variable in clear fails the push.
 
 ### R-007: Commit author hash for the usage count
 This applies when PII redaction is on and the head commit has an author email. The CLI MUST send a hash of the email with the push, outside the signed attestation. The control plane MUST NOT receive the email. It MUST store a value with the workflow run, when PII redaction is on at push. The value is the same for the same email in one organization, and different in different organizations. The email comparison ignores letter case and leading and trailing spaces. The value MUST be in a record that the control plane can change and delete, and never in the attestation.
@@ -90,7 +90,7 @@ This applies when PII redaction is on and the head commit has an author email. T
 
 ## Constraints
 
-- Compatibility: the API replaces the env var redaction mode and list of #3841 with a plain list (R-002, R-003). No API client other than the Chainloop CLI uses the setting, so the modes have no deprecation period. A released CLI gets only the resolved list from `attestation init`, so it continues to redact. The PR info material stays valid for its existing schema.
+- Compatibility: the API replaces the env var redaction mode and list of #3841 with a plain list (R-002, R-003). The Chainloop CLI and the platform UI are the only API clients of the setting. Both change for this release, so the modes have no deprecation period. A released CLI gets only the resolved list from `attestation init`, so it continues to redact. The PR info material stays valid for its existing schema.
 - The settings are independent from the setting that drops all runner variables. All of them can be on at the same time.
 - Usage count: a usage count outside this repository counts the distinct commit authors of each organization. Today it reads the commit author email of each attestation. The redaction must keep a value that this count can use (R-007).
 - GDPR: GDPR treats a hash of an email as pseudonymised data, and thus as personal data. The CLI signs each attestation, and a stored attestation does not change. Thus nobody can delete a value in an attestation when a person asks for erasure. The attestation must not hold the personal data that the setting hides (D-003, D-005).
@@ -110,7 +110,7 @@ At push, the CLI sends the hash next to the signed attestation. The control plan
 
 The CLI replaces the logins of people in each PR info material with numbered placeholders before it computes the digest and uploads the material (D-003). It then adds the redaction marker to the material in the attestation. The marker is an annotation of the material, and only the CLI sets it. The redaction is in the CLI step that records a PR info material. Thus it covers the collected material and a material that a user adds.
 
-At push, the control plane runs the new check next to the env var redaction check (follows D-002 of [Spec issue-3841](issue-3841-runner-env-var-redaction.md)). Thus it runs before the upload of the attestation bundle, and again when the control plane saves the attestation. The commit author is in the signed attestation, so the control plane checks the values. For a PR info material, it checks the marker (D-002).
+At push, the control plane runs the new check next to the env var redaction check (follows D-002 of [Spec issue-3841](issue-3841-runner-env-var-redaction.md)). Thus it runs before the upload of the attestation bundle, and again when the control plane saves the attestation. The commit author is in the signed attestation, so the control plane checks the values. For a PR info material, it checks the marker (D-002). In this release, the check of the commit author and the PR info logs a warning and does not reject the push (R-006).
 
 Policies that the CLI or the control plane evaluates see the redacted values. A policy that counts the approving reviewers of a PR, or that compares a login with a list of bots, still works.
 
@@ -128,9 +128,10 @@ sequenceDiagram
     CLI->>CAS: Upload redacted PR info material
     CLI->>CLI: Add redaction marker to the material
     CLI->>CP: attestation push (signed), and the email hash (not signed)
-    CP->>CP: Check env vars and commit author are [REDACTED] or empty, and PR info has the marker
+    CP->>CP: Check env vars are [REDACTED] or empty
+    CP->>CP: Check commit author is [REDACTED] or empty, and PR info has the marker, else log a warning
     CP->>CP: Store the hash of the org ID and the email hash on the workflow run
-    CP-->>CLI: Stored, or rejected with the names of the fields
+    CP-->>CLI: Stored, or rejected with the names of the env vars
 ```
 
 ## Decision Record
@@ -144,11 +145,11 @@ This decision is the shape of the settings of R-001 and R-002.
 - Source: drafting
 
 ### D-002: The control plane checks a redaction marker on the PR info material
-The CLI adds a marker to each PR info material that it redacted. At push, the control plane rejects a PR info material without the marker. It does not read the content of the material.
-- Why: with a CAS backend that is not inline, the control plane sees only the digest of the material. The marker catches an older CLI, which is the threat of #3841, with no CAS read at push. A modified client can add a false marker, but such a client can also forge other data that the control plane does not check.
+The CLI adds a marker to each PR info material that it redacted. At push, the control plane checks the marker. R-006 says what happens when it is missing. It does not read the content of the material.
+- Why: with a CAS backend that is not inline, the control plane sees only the digest of the material. The marker detects an older CLI, which is the threat of #3841, with no CAS read at push. A modified client can add a false marker, but such a client can also forge other data that the control plane does not check.
 - Alternatives considered:
   - The control plane downloads the material from the CAS at push and checks each login. This is a full check. But each push in a pull request then depends on a read from the CAS backend.
-  - No push check for PR info, and a minimum CLI version in the release notes: nothing stops an older CLI.
+  - No push check for PR info, and a minimum CLI version in the release notes: the control plane does not detect an older CLI.
 - Source: drafting
 
 ### D-003: The attestation keeps placeholders, not pseudonyms
@@ -176,6 +177,7 @@ The CLI sends a hash of the commit author email next to the signed attestation. 
   - No value: the count of each organization with PII redaction is one.
 - Source: drafting
 
+
 ## Open Questions
 
 No open questions.
@@ -187,6 +189,6 @@ No open questions.
 | A policy that compares people across PRs, for example the same reviewer in two PRs, cannot match them. In one PR, the placeholder numbers keep counts and comparisons. | The organization admin turns on the setting and accepts the effect. The documentation of the setting says so. |
 | A person with access to the control plane database, the organization ID, and an email can find out if that email made a commit. | GDPR treats the value as pseudonymised personal data. It is only in the database, never in the attestation, and it can be deleted. The documentation of the setting says that it pseudonymises and does not anonymise. |
 | Until the usage count reads the commit author hash, it counts one commit author for each organization with PII redaction. | The follow-up issue of the Non-goals. |
-| Pipelines with an older CLI fail at push in organizations with PII redaction. After the upgrade, this includes the organizations that had the known identity mode (D-004). | The error names the fields and tells the user to update the CLI. The release notes give the minimum CLI version and name the migration. |
+| Until the later release, pipelines with an older CLI store the commit author and the PR/MR logins in clear, in organizations with PII redaction. This includes the organizations that had the known identity mode (D-004). | The control plane logs a warning for each such attestation (R-006). The release notes give the minimum CLI version and name the migration. The later release rejects these pushes. |
 | For all organizations, an older CLI shows no redaction in the organization details, because it cannot read PII redaction or the new list. | The release notes say so. The redaction itself still applies. |
-| An admin changes the setting while an attestation is in progress. | The same as in #3841: the push fails with the error from R-006, and a new run of the pipeline uses the new setting. |
+| An admin changes the setting while an attestation is in progress. | The push check of R-006 rejects a variable in clear, or logs a warning for the commit author and the PR info. A new run of the pipeline uses the new setting. |
