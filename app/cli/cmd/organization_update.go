@@ -27,8 +27,6 @@ import (
 	"github.com/spf13/viper"
 )
 
-const renameOrganizationGuide = "https://docs.chainloop.dev/guides/rename-organization"
-
 func newOrganizationUpdateCmd() *cobra.Command {
 	var (
 		orgName                             string
@@ -99,7 +97,7 @@ func newOrganizationUpdateCmd() *cobra.Command {
 
 			if cmd.Flags().Changed("new-name") {
 				if newName != orgName && !flagYes {
-					message := fmt.Sprintf("Rename organization %q to %q? Existing CLI automations may need new API tokens, and another organization can take the old name. See %s", orgName, newName, renameOrganizationGuide)
+					message := fmt.Sprintf("Rename organization %q to %q? Existing CLI automations may need new API tokens, and another organization can take the old name", orgName, newName)
 					if !confirmationPrompt(message) {
 						return fmt.Errorf("organization rename canceled")
 					}
@@ -115,7 +113,7 @@ func newOrganizationUpdateCmd() *cobra.Command {
 			logger.Info().Msg("Organization updated!")
 
 			if opts.NewName != nil && org.Name != orgName {
-				logger.Info().Msgf("References to %q keep the old name, and another organization can now take it. See %s", orgName, renameOrganizationGuide)
+				logger.Info().Msgf("References to %q keep the old name, and another organization can now take it", orgName)
 				if err := renameSavedOrganization(viper.ConfigFileUsed(), orgName, org.Name); err != nil {
 					return fmt.Errorf("organization renamed to %q, but updating the saved organization failed: %w", org.Name, err)
 				}
