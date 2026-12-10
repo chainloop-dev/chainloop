@@ -32,6 +32,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/jwt/user"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/usercontext/entities"
 	"github.com/chainloop-dev/chainloop/pkg/cache"
+	sentryhub "github.com/chainloop-dev/chainloop/pkg/sentrycontext"
 
 	"buf.build/go/protovalidate"
 	"github.com/chainloop-dev/chainloop/app/controlplane/internal/service"
@@ -263,8 +264,9 @@ func rejectUnsupportedStreams(srv interface{}, ss grpcLib.ServerStream, info *gr
 
 func craftMiddleware(opts *Opts) []middleware.Middleware {
 	middlewares := []middleware.Middleware{
-		// Give each request its own Sentry hub before anything can report to Sentry
-		sentrycontext.NewSentryHub(),
+		// Give each request its own Sentry hub before anything can report to Sentry.
+		// The otelgrpc stats handler runs first, so the hub uses the OTel trace ID of the request.
+		sentryhub.NewSentryHub(),
 		recovery.Recovery(
 			recovery.WithHandler(func(ctx context.Context, _, err interface{}) error {
 				// The hub is set by NewSentryHub, so the panic carries the scope of its request

@@ -308,13 +308,43 @@ const casAttestationUploadMaxElapsedTime = 1 * time.Minute
 func (s *AttestationService) uploadAttestationToCASWithRetry(ctx context.Context, bundle []byte, casBackend *biz.CASBackend, workflowRunID string, digest v1.Hash) error {
 	b := backoff.NewExponentialBackOff()
 	b.MaxElapsedTime = casAttestationUploadMaxElapsedTime
-	if err := backoff.Retry(func() error {
+
+	upload := func() error {
 		return s.attestationUseCase.UploadAttestationToCAS(ctx, bundle, casBackend, workflowRunID, digest)
-	}, b); err != nil {
+	}
+	notify := func(err error, next time.Duration) {
+		s.log.Warnw("msg", "attestation upload to CAS failed, retrying", "digest", digest, "runID", workflowRunID, "retryIn", next, "error", err)
+	}
+
+	if err := retryCASUpload(ctx, b, upload, notify); err != nil {
 		return err
 	}
 	s.log.Infow("msg", "attestation uploaded to CAS", "digest", digest, "runID", workflowRunID)
 	return nil
+}
+
+// retryCASUpload runs upload until it succeeds, b stops the retries, or ctx ends.
+// A client error, such as the FailedPrecondition that the CAS gives when its
+// storage refuses the credentials of the backend, fails again each time, so it
+// is returned at once. notify gets each failed attempt that is retried.
+// When ctx ends first, the error wraps the error of ctx and the error of the last
+// attempt, so that the report of the failure tells its cause.
+func retryCASUpload(ctx context.Context, b backoff.BackOff, upload func() error, notify backoff.Notify) error {
+	var lastErr error
+	err := backoff.RetryNotify(func() error {
+		lastErr = upload()
+		if _, ok := clientErrorStatus(lastErr); ok {
+			return backoff.Permanent(lastErr)
+		}
+
+		return lastErr
+	}, backoff.WithContext(b, ctx), notify)
+
+	if ctxErr := ctx.Err(); err != nil && lastErr != nil && errors.Is(err, ctxErr) && !errors.Is(lastErr, ctxErr) {
+		return fmt.Errorf("%w: last attempt: %w", ctxErr, lastErr)
+	}
+
+	return err
 }
 
 // storeAttestation stores and processes a Sigstore attestation bundle.

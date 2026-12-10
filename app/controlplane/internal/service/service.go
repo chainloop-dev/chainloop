@@ -571,21 +571,35 @@ func handleUseCaseErr(ctx context.Context, err error, l *log.Helper) error {
 		// than the one used to resume the attestation. Surface it as a known
 		// error instead of masking it and reporting it to Sentry.
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case servicelogger.IsMasked(err):
+		// The error was masked before (e.g. AttestationService.Store wraps storeAttestation),
+		// and its original error was already logged and reported to Sentry.
+		// Masking it again would only report a second event that has no cause.
+		return errors.FromError(err)
 	default:
 		// Client errors already converted by this function can be processed again
 		// (e.g. AttestationService.Store wraps storeAttestation, which converts internally).
 		// Propagate them instead of masking and reporting them to Sentry.
-		// We extract the status via GRPCStatus() instead of status.FromError because the latter
-		// rewrites the message of wrapped errors with the "rpc error: ..." prefix.
-		var gs interface{ GRPCStatus() *status.Status }
-		if errors.As(err, &gs) {
-			if s := gs.GRPCStatus(); isClientErrorCode(s.Code()) {
-				return s.Err()
-			}
+		if s, ok := clientErrorStatus(err); ok {
+			return s.Err()
 		}
 
 		return servicelogger.LogAndMaskErr(ctx, err, l)
 	}
+}
+
+// clientErrorStatus returns the gRPC status of err when err is, or wraps, a status
+// error with a client-error code (see isClientErrorCode).
+// It extracts the status via GRPCStatus() instead of status.FromError because the latter
+// rewrites the message of wrapped errors with the "rpc error: ..." prefix.
+func clientErrorStatus(err error) (*status.Status, bool) {
+	var gs interface{ GRPCStatus() *status.Status }
+	if !errors.As(err, &gs) {
+		return nil, false
+	}
+
+	s := gs.GRPCStatus()
+	return s, isClientErrorCode(s.Code())
 }
 
 // isClientErrorCode returns true for the gRPC client-error codes that handleUseCaseErr

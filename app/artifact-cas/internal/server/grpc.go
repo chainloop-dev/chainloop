@@ -29,7 +29,8 @@ import (
 	"github.com/chainloop-dev/chainloop/app/artifact-cas/internal/service"
 	casJWT "github.com/chainloop-dev/chainloop/internal/robotaccount/cas"
 	backend "github.com/chainloop-dev/chainloop/pkg/blobmanager"
-	"github.com/getsentry/sentry-go"
+	"github.com/chainloop-dev/chainloop/pkg/sentrycontext"
+	"github.com/chainloop-dev/chainloop/pkg/servicelogger"
 	"github.com/go-kratos/kratos/v2/errors"
 	jwtMiddleware "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
 	"github.com/go-kratos/kratos/v2/middleware/selector"
@@ -191,9 +192,13 @@ func newGRPCServer(settings *Opts, grpcServerOpts []grpcLib.ServerOption, extraO
 	var opts = []grpc.ServerOption{
 		// Kratos middleware are in practice unary interceptors
 		grpc.Middleware(
+			// Give each request its own Sentry hub before anything can report to Sentry.
+			// The otelgrpc stats handler runs first, so the hub uses the OTel trace ID of the
+			// request, which is the trace of the control plane request that called the CAS.
+			sentrycontext.NewSentryHub(),
 			recovery.Recovery(
-				recovery.WithHandler(func(ctx context.Context, req, err interface{}) error {
-					sentry.CaptureMessage(fmt.Sprintf("%v", err))
+				recovery.WithHandler(func(ctx context.Context, _, err any) error {
+					servicelogger.SentryHub(ctx).CaptureMessage(fmt.Sprintf("%v", err))
 					return errors.InternalServer("internal error", "there was an internal error")
 				}),
 			),
@@ -207,6 +212,8 @@ func newGRPCServer(settings *Opts, grpcServerOpts []grpcLib.ServerOption, extraO
 					jwtMiddleware.WithSigningMethod(casJWT.SigningMethod),
 					jwtMiddleware.WithClaims(func() jwt.Claims { return &casJWT.Claims{} })),
 			).Match(requireAuthentication()).Build(),
+			// After authentication, so that the scope gets the org of the token
+			sentrycontext.ConfigureScope(configureSentryScope),
 		),
 
 		// Streaming interceptors
@@ -215,6 +222,8 @@ func newGRPCServer(settings *Opts, grpcServerOpts []grpcLib.ServerOption, extraO
 				grpc_auth.StreamServerInterceptor(jwtAuthFunc(keyFunc, casJWT.SigningMethod)),
 				grpcselector.MatchFunc(allButReflectionAPI),
 			),
+			// After authentication, so that the scope gets the org of the token
+			sentrycontext.StreamServerInterceptor(configureSentryScope),
 			// grpc prometheus metrics
 			grpc_prometheus.StreamServerInterceptor,
 		),
