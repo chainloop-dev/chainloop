@@ -20,46 +20,16 @@ import (
 	"testing"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/usercontext/entities"
+	sentryhub "github.com/chainloop-dev/chainloop/pkg/sentrycontext"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/go-kratos/kratos/v2/middleware"
-	"github.com/go-kratos/kratos/v2/transport"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
-	"google.golang.org/grpc/metadata"
 )
 
-var _ transport.Transporter = (*testingTransport)(nil)
-
-type testingTransport struct {
-	kind      transport.Kind
-	endpoint  string
-	operation string
-}
-
-func (tr *testingTransport) Kind() transport.Kind {
-	return tr.kind
-}
-
-func (tr *testingTransport) Endpoint() string {
-	return tr.endpoint
-}
-
-func (tr *testingTransport) Operation() string {
-	return tr.operation
-}
-
-func (tr *testingTransport) RequestHeader() transport.Header {
-	return nil
-}
-
-func (tr *testingTransport) ReplyHeader() transport.Header {
-	return nil
-}
-
 func TestNewSentryContext(t *testing.T) {
-	handler := func(_ context.Context, _ interface{}) (interface{}, error) {
+	handler := func(_ context.Context, _ any) (any, error) {
 		return "response", nil
 	}
 
@@ -80,7 +50,7 @@ func scopeTags(ctx context.Context) map[string]string {
 
 func TestNewSentryContextOrgTags(t *testing.T) {
 	org := &entities.Org{ID: "org-id", Name: "my-org"}
-	orgTags := map[string]string{tagOrgID: "org-id", tagOrgName: "my-org"}
+	orgTags := map[string]string{sentryhub.TagOrgID: "org-id", sentryhub.TagOrgName: "my-org"}
 
 	testCases := []struct {
 		name        string
@@ -90,13 +60,13 @@ func TestNewSentryContextOrgTags(t *testing.T) {
 	}{
 		{
 			name:        "request with an org",
-			middlewares: []middleware.Middleware{NewSentryHub(), NewSentryContext()},
+			middlewares: []middleware.Middleware{sentryhub.NewSentryHub(), NewSentryContext()},
 			org:         org,
 			wantTags:    orgTags,
 		},
 		{
 			name:        "request without an org",
-			middlewares: []middleware.Middleware{NewSentryHub(), NewSentryContext()},
+			middlewares: []middleware.Middleware{sentryhub.NewSentryHub(), NewSentryContext()},
 			wantTags:    map[string]string{},
 		},
 		{
@@ -115,7 +85,7 @@ func TestNewSentryContextOrgTags(t *testing.T) {
 			}
 
 			var gotTags map[string]string
-			handler := func(ctx context.Context, _ interface{}) (interface{}, error) {
+			handler := func(ctx context.Context, _ any) (any, error) {
 				gotTags = scopeTags(ctx)
 				return nil, nil
 			}
@@ -131,7 +101,7 @@ func TestNewSentryContextOrgTags(t *testing.T) {
 // Two requests of different orgs overlap: the first one is still running when the second one
 // sets its scope. Each request must keep the tags of its own org.
 func TestNewSentryContextConcurrentRequests(t *testing.T) {
-	chain := middleware.Chain(NewSentryHub(), NewSentryContext())
+	chain := middleware.Chain(sentryhub.NewSentryHub(), NewSentryContext())
 	orgA := &entities.Org{ID: "org-a", Name: "org-a-name"}
 	orgB := &entities.Org{ID: "org-b", Name: "org-b-name"}
 
@@ -139,7 +109,7 @@ func TestNewSentryContextConcurrentRequests(t *testing.T) {
 	tagsA := make(chan map[string]string, 1)
 	errA := make(chan error, 1)
 	go func() {
-		_, err := chain(func(ctx context.Context, _ interface{}) (interface{}, error) {
+		_, err := chain(func(ctx context.Context, _ any) (any, error) {
 			close(started)
 			<-resume
 			tagsA <- scopeTags(ctx)
@@ -150,7 +120,7 @@ func TestNewSentryContextConcurrentRequests(t *testing.T) {
 
 	<-started
 	var tagsB map[string]string
-	_, err := chain(func(ctx context.Context, _ interface{}) (interface{}, error) {
+	_, err := chain(func(ctx context.Context, _ any) (any, error) {
 		tagsB = scopeTags(ctx)
 		return nil, nil
 	})(entities.WithCurrentOrg(context.Background(), orgB), "request-b")
@@ -158,8 +128,8 @@ func TestNewSentryContextConcurrentRequests(t *testing.T) {
 	close(resume)
 	require.NoError(t, <-errA)
 
-	assert.Equal(t, map[string]string{tagOrgID: "org-a", tagOrgName: "org-a-name"}, <-tagsA)
-	assert.Equal(t, map[string]string{tagOrgID: "org-b", tagOrgName: "org-b-name"}, tagsB)
+	assert.Equal(t, map[string]string{sentryhub.TagOrgID: "org-a", sentryhub.TagOrgName: "org-a-name"}, <-tagsA)
+	assert.Equal(t, map[string]string{sentryhub.TagOrgID: "org-b", sentryhub.TagOrgName: "org-b-name"}, tagsB)
 }
 
 func TestBuildAuthContext(t *testing.T) {
@@ -197,68 +167,4 @@ func TestBuildAuthContext(t *testing.T) {
 		authContext := buildAuthContext(nil, nil, org, role)
 		assert.NotNil(t, authContext)
 	})
-}
-
-func TestBuildRequestContext(t *testing.T) {
-	ctx := context.Background()
-	req := "request"
-
-	t.Run("with transport info", func(t *testing.T) {
-		ctx := transport.NewServerContext(ctx, &testingTransport{
-			kind:      transport.KindGRPC,
-			operation: "TestOperation",
-		})
-		requestContext := buildRequestContext(ctx, req)
-		assert.NotNil(t, requestContext)
-		assert.Equal(t, "grpc", requestContext["protocol"])
-		assert.Equal(t, "TestOperation", requestContext["operation"])
-	})
-
-	t.Run("without transport info", func(t *testing.T) {
-		requestContext := buildRequestContext(ctx, req)
-		assert.NotNil(t, requestContext)
-		assert.Equal(t, "", requestContext["protocol"])
-		assert.Equal(t, "", requestContext["operation"])
-	})
-
-	t.Run("with a valid otel span context", func(t *testing.T) {
-		traceID, _ := trace.TraceIDFromHex("36b9df80c3e0c37e920caef35fa6eca0")
-		spanID, _ := trace.SpanIDFromHex("a1b2c3d4e5f60718")
-		sc := trace.NewSpanContext(trace.SpanContextConfig{
-			TraceID: traceID,
-			SpanID:  spanID,
-		})
-		ctx := trace.ContextWithSpanContext(context.Background(), sc)
-
-		requestContext := buildRequestContext(ctx, req)
-		assert.Equal(t, "36b9df80c3e0c37e920caef35fa6eca0", requestContext["otel-trace-id"])
-		assert.Equal(t, "a1b2c3d4e5f60718", requestContext["otel-span-id"])
-	})
-
-	t.Run("without a valid otel span context", func(t *testing.T) {
-		requestContext := buildRequestContext(context.Background(), req)
-		assert.NotContains(t, requestContext, "otel-trace-id")
-		assert.NotContains(t, requestContext, "otel-span-id")
-	})
-}
-
-func TestExtractTracingIDFromMetadata(t *testing.T) {
-	t.Run("with tracing headers", func(t *testing.T) {
-		md := metadata.New(map[string]string{"X-Request-ID": "request-id"})
-		ctx := metadata.NewIncomingContext(context.Background(), md)
-		tracingID := extractTracingIDFromMetadata(ctx)
-		assert.Equal(t, "request-id", tracingID)
-	})
-
-	t.Run("without tracing headers", func(t *testing.T) {
-		ctx := context.Background()
-		tracingID := extractTracingIDFromMetadata(ctx)
-		assert.Equal(t, "", tracingID)
-	})
-}
-
-func TestExtractArgs(t *testing.T) {
-	req := "request"
-	args := extractArgs(req)
-	assert.Equal(t, "request", args)
 }

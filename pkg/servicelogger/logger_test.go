@@ -18,9 +18,11 @@ package servicelogger
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/getsentry/sentry-go"
+	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -80,6 +82,32 @@ func TestLogAndMaskErrCapturesOnTheRequestHub(t *testing.T) {
 			require.Len(t, *tc.wantEvents, 1)
 			assert.Equal(t, 1, len(requestEvents)+len(globalEvents), "the error must be reported on one hub only")
 			assert.Equal(t, tc.wantOrg, (*tc.wantEvents)[0].Tags["org.name"])
+		})
+	}
+}
+
+func TestIsMasked(t *testing.T) {
+	var events []*sentry.Event
+	ctx := sentry.SetHubOnContext(context.Background(), newRecordingHub(t, "org", &events))
+	masked := LogAndMaskErr(ctx, errors.New("failed to upload content"), nil)
+
+	testCases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil error", err: nil, want: false},
+		{name: "plain error", err: errors.New("failed to upload content"), want: false},
+		{name: "masked error", err: masked, want: true},
+		{name: "wrapped masked error", err: fmt.Errorf("storing attestation: %w", masked), want: true},
+		{name: "internal server error with another message", err: kerrors.InternalServer(MaskedErrReason, "there was an internal error"), want: false},
+		{name: "internal server error with another reason", err: kerrors.InternalServer("other", maskedErrMessage), want: false},
+		{name: "client error", err: kerrors.NotFound("not found", "workflow not found"), want: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, IsMasked(tc.err))
 		})
 	}
 }

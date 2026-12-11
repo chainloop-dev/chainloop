@@ -122,6 +122,24 @@ func newCommonService(backends backend.Providers, opts ...NewOpt) *commonService
 	return s
 }
 
+// errStorageAccessDenied is the message that a client gets when the storage refuses the
+// credentials of the CAS backend. It names the storage, not the token of the client.
+const errStorageAccessDenied = "the CAS backend can't access its storage"
+
+// storageErr reports err, a failure of the storage backend, to Sentry and returns the
+// error to send to the client. A storage that refuses the credentials of the backend
+// gives FailedPrecondition: the request fails again until the backend is fixed, so the
+// client must not send it again. It is not PermissionDenied, because the token of the
+// client is valid. Any other failure is masked as an internal error.
+func (s *commonService) storageErr(ctx context.Context, err error) error {
+	if backend.IsAccessDenied(err) {
+		servicelogger.LogAndReportErr(ctx, err, s.log)
+		return status.Error(codes.FailedPrecondition, errStorageAccessDenied)
+	}
+
+	return servicelogger.LogAndMaskErr(ctx, err, s.log)
+}
+
 // isClientDisconnect returns true if the error indicates the client has disconnected.
 // This includes context cancellation, gRPC canceled status, and network-level
 // errors such as "connection reset by peer" and "broken pipe".
