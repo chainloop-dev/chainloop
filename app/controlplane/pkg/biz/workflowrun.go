@@ -102,7 +102,8 @@ type WorkflowRunRepoCreateResult struct {
 type WorkflowRunRepo interface {
 	Create(ctx context.Context, opts *WorkflowRunRepoCreateOpts) (*WorkflowRunRepoCreateResult, error)
 	FindByID(ctx context.Context, ID uuid.UUID) (*WorkflowRun, error)
-	FindByAttestationDigest(ctx context.Context, digest string) (*WorkflowRun, error)
+	// FindByAttestationDigestInOrg returns nil when no run in the organization holds the digest
+	FindByAttestationDigestInOrg(ctx context.Context, orgID uuid.UUID, digest string) (*WorkflowRun, error)
 	FindByIDInOrg(ctx context.Context, orgID, ID uuid.UUID) (*WorkflowRun, error)
 	MarkAsFinished(ctx context.Context, ID uuid.UUID, status WorkflowRunStatus, reason string) error
 	// SaveAttestationBundle persists the digest and bundle. When
@@ -633,16 +634,23 @@ func (uc *WorkflowRunUseCase) SaveAttestation(ctx context.Context, id string, bu
 	}
 
 	// Run some validations on the predicate
-	// Attestations can include dependent attestations, and we want to make sure they exist in the system
-	// Find any material of kind attestation and make sure they exist already
+	// Attestations can include dependent attestations, and we want to make sure they exist in the system.
+	// A dependent attestation must belong to the organization of this run. One in another organization
+	// is reported exactly like a nonexistent one, so the response does not tell that it exists.
 	for _, m := range predicate.GetMaterials() {
-		if m.Type == schemaapi.CraftingSchema_Material_ATTESTATION.String() {
-			run, err := uc.wfRunRepo.FindByAttestationDigest(ctx, m.Hash.String())
-			if err != nil {
-				return nil, fmt.Errorf("finding attestation: %w", err)
-			} else if run == nil {
-				return nil, NewErrValidation(fmt.Errorf("dependent attestation not found: %s", m.Hash))
-			}
+		if m.Type != schemaapi.CraftingSchema_Material_ATTESTATION.String() {
+			continue
+		}
+
+		if run.Workflow == nil {
+			return nil, fmt.Errorf("workflow run %s has no workflow", runID)
+		}
+
+		dependentRun, err := uc.wfRunRepo.FindByAttestationDigestInOrg(ctx, run.Workflow.OrgID, m.Hash.String())
+		if err != nil {
+			return nil, fmt.Errorf("finding attestation: %w", err)
+		} else if dependentRun == nil {
+			return nil, NewErrValidation(fmt.Errorf("dependent attestation not found: %s", m.Hash))
 		}
 	}
 
@@ -919,12 +927,12 @@ func (uc *WorkflowRunUseCase) GetByDigestInOrg(ctx context.Context, orgID, diges
 		return nil, NewErrValidation(fmt.Errorf("invalid digest format: %w", err))
 	}
 
-	wfrun, err := uc.wfRunRepo.FindByAttestationDigest(ctx, digest)
+	wfrun, err := uc.wfRunRepo.FindByAttestationDigestInOrg(ctx, orgUUID, digest)
 	if err != nil {
 		return nil, fmt.Errorf("finding workflow run: %w", err)
 	}
 
-	if wfrun == nil || wfrun.Workflow.OrgID != orgUUID {
+	if wfrun == nil {
 		return nil, NewErrNotFound("workflow run")
 	}
 
