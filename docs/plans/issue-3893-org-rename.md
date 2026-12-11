@@ -58,6 +58,7 @@ Yellow: changed. No color: unchanged. No code layers diagram: this flow already 
 | Impact on | What changes | Where |
 |-----------|--------------|-------|
 | Users | Org owners can rename the organization. After a rename, API tokens fail in the CLI when `.chainloop.yml` or `--org` has the new name, because the CLI compares the token organization with it. Members must update `--org`, `.chainloop.yml`, contracts with `metadata.organization`, and `org/name` policy and framework refs. SSO users must rename their IdP groups before the rename, because another organization can take the old name. See User-facing changes. | `app/controlplane/`, `app/cli/` |
+| Metrics endpoint | The endpoint verifies the API token row and finds its organization by ID. It does not trust the `org_name` claim. | `app/controlplane/internal/service/prometheus.go`, `app/controlplane/internal/usercontext/apitoken_middleware.go` |
 | Other parts of the product | Not changed by this plan, listed in the appendix of the spec: the Prometheus metrics configuration by organization name stops for the old name. Organization onboarding in the server config skips an organization with a name it cannot find. Old attestations keep the old name. | None. |
 | Data and migrations | None. The rename uses the existing `organizations.name` column and its unique index. | None. |
 | Rollout | One release of the control plane and the CLI. The docs page is a follow-up. The spec appendix lists the consequences and the migration steps. | `app/controlplane/`, `app/cli/` |
