@@ -90,9 +90,8 @@ func (r *OrganizationRepo) FindByName(ctx context.Context, name string) (*biz.Or
 	return entOrgToBizOrg(org), nil
 }
 
-// Update applies the update. When updateOpts.NewName is set, it runs in a transaction that first
-// locks the organization row and reads its name under the lock, so that two renames of the same
-// organization run one after the other. It returns the old name only when the name changes.
+// Update applies the update. A rename locks the row first, so that two renames of the same
+// organization run one after the other and each one reads the right old name.
 func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts *biz.OrganizationUpdateOpts) (*biz.Organization, string, error) {
 	ctx, span := otelx.Start(ctx, organizationRepoTracer, "OrganizationRepo.Update")
 	defer span.End()

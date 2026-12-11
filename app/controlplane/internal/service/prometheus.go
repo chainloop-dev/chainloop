@@ -18,9 +18,9 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 
+	"github.com/chainloop-dev/chainloop/app/controlplane/internal/usercontext"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/jwt/apitoken"
 
@@ -78,7 +78,7 @@ func (p *PrometheusService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	org, err := p.organizationOfAPIToken(r.Context(), apiTokenClaims)
-	if errors.Is(err, errInvalidMetricsToken) {
+	if usercontext.IsInvalidAPIToken(err) || errors.Is(err, errNoTokenOrganization) || biz.IsNotFound(err) {
 		p.log.Debugw("msg", "metrics request rejected", "error", err)
 		http.Error(w, "Invalid API token", http.StatusUnauthorized)
 		return
@@ -128,40 +128,18 @@ func (p *PrometheusService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var errInvalidMetricsToken = errors.New("invalid API token")
-
-// organizationOfAPIToken loads the token row, rejects revoked tokens and tokens with no
-// organization, and returns the organization that the row points to by ID.
+// organizationOfAPIToken verifies the token row and returns the organization that it points to by ID.
 func (p *PrometheusService) organizationOfAPIToken(ctx context.Context, claims *apitoken.CustomClaims) (*biz.Organization, error) {
-	if claims.ID == "" {
-		return nil, fmt.Errorf("%w: no token ID", errInvalidMetricsToken)
-	}
-
-	token, err := p.apiTokenUseCase.FindByID(ctx, claims.ID)
-	if biz.IsNotFound(err) || biz.IsErrInvalidUUID(err) || (err == nil && token == nil) {
-		return nil, fmt.Errorf("%w: token not found", errInvalidMetricsToken)
-	} else if err != nil {
-		return nil, fmt.Errorf("finding API token: %w", err)
-	}
-
-	if err := token.VerifyClaims(claims); err != nil {
-		return nil, fmt.Errorf("%w: %w", errInvalidMetricsToken, err)
-	}
-
-	if token.RevokedAt != nil {
-		return nil, fmt.Errorf("%w: token revoked", errInvalidMetricsToken)
+	token, err := usercontext.VerifyAPIToken(ctx, p.apiTokenUseCase, claims, p.log)
+	if err != nil {
+		return nil, err
 	}
 
 	if token.OrganizationID == uuid.Nil {
-		return nil, fmt.Errorf("%w: token has no organization", errInvalidMetricsToken)
+		return nil, errNoTokenOrganization
 	}
 
-	org, err := p.organizationUseCase.FindByID(ctx, token.OrganizationID.String())
-	if biz.IsNotFound(err) || (err == nil && org == nil) {
-		return nil, fmt.Errorf("%w: organization not found", errInvalidMetricsToken)
-	} else if err != nil {
-		return nil, fmt.Errorf("finding organization: %w", err)
-	}
-
-	return org, nil
+	return p.organizationUseCase.FindByID(ctx, token.OrganizationID.String())
 }
+
+var errNoTokenOrganization = errors.New("API token has no organization")
