@@ -154,7 +154,8 @@ ERR if any flags in the group [new-name block] are set none of the others can be
 | `app/controlplane/pkg/biz/workflow_integration_test.go`, `workflowrun_integration_test.go`, `workflowrun_contract_integration_test.go` | Take the new return value of `Update`. |
 | `app/controlplane/pkg/biz/export_test.go` | A test helper that records the audit events. |
 | `app/controlplane/pkg/biz/organization_integration_test.go` | Add `TestRename` with the cases of the table above. Add a case for after the rename: the server accepts an existing API token and robot account, and lists the projects under the new name. A new organization can then take the old name. Add `TestConcurrentRename`: two renames of the same organization at the same time both succeed, in order. A create and a rename that ask for the same name at the same time: exactly one succeeds. |
-| `app/controlplane/internal/service/prometheus.go` | Find the organization of the API token by its ID, and reject revoked tokens. Do not trust the `org_name` claim, because another organization can take the old name. |
+| `app/controlplane/internal/usercontext/apitoken_middleware.go` | Export `VerifyAPIToken`: the token row checks of the gRPC middleware (lookup, claims, revocation), so that the metrics endpoint uses the same checks. |
+| `app/controlplane/internal/service/prometheus.go` | Verify the token with `VerifyAPIToken` and find its organization by ID. Do not trust the `org_name` claim, because another organization can take the old name. |
 | `app/controlplane/internal/service/prometheus_test.go` | A token of a renamed organization cannot read the metrics under the old name. Revoked and unknown tokens get an authentication error. |
 
 </details>

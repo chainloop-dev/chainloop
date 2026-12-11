@@ -88,9 +88,8 @@ func (m *membershipRepoStub) FindByOrgAndUser(_ context.Context, orgID, _ uuid.U
 	return m.membership, nil
 }
 
-// TestUpdateRenameRequiresOwner checks that only an org owner can rename the organization (R-001).
-// An admin who is not an owner gets a permission error, and the request changes no setting.
-// The same admin can still update the other settings.
+// TestUpdateRenameRequiresOwner checks that only an org owner can rename the organization (R-001),
+// and that an admin who is not an owner can still update the other settings.
 func TestUpdateRenameRequiresOwner(t *testing.T) {
 	logger := log.NewStdLogger(io.Discard)
 	enforcer, err := authz.NewCasbinEnforcer(&authz.Config{RolesMap: authz.RolesMap})
