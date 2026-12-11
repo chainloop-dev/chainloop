@@ -114,6 +114,10 @@ message OrganizationServiceUpdateRequest {
 
   // Redaction of environment variable values in new attestations. Not set means no change.
   EnvVarRedaction env_var_redaction = 11;
+
+  // New name of the organization. Not set means no change.
+  // The old name becomes free, so another organization can take it.
+  optional string new_name = 12;
 }
 
 message OrganizationServiceUpdateResponse {

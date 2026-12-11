@@ -426,7 +426,7 @@ func (_c *OrganizationRepo_SetSuspended_Call) RunAndReturn(run func(ctx context.
 }
 
 // Update provides a mock function for the type OrganizationRepo
-func (_mock *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, opts *biz.OrganizationUpdateOpts) (*biz.Organization, error) {
+func (_mock *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, opts *biz.OrganizationUpdateOpts) (*biz.Organization, string, error) {
 	ret := _mock.Called(ctx, id, opts)
 
 	if len(ret) == 0 {
@@ -434,8 +434,9 @@ func (_mock *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, opts *b
 	}
 
 	var r0 *biz.Organization
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, *biz.OrganizationUpdateOpts) (*biz.Organization, error)); ok {
+	var r1 string
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, *biz.OrganizationUpdateOpts) (*biz.Organization, string, error)); ok {
 		return returnFunc(ctx, id, opts)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, uuid.UUID, *biz.OrganizationUpdateOpts) *biz.Organization); ok {
@@ -445,12 +446,17 @@ func (_mock *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, opts *b
 			r0 = ret.Get(0).(*biz.Organization)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, *biz.OrganizationUpdateOpts) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, uuid.UUID, *biz.OrganizationUpdateOpts) string); ok {
 		r1 = returnFunc(ctx, id, opts)
 	} else {
-		r1 = ret.Error(1)
+		r1 = ret.Get(1).(string)
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, uuid.UUID, *biz.OrganizationUpdateOpts) error); ok {
+		r2 = returnFunc(ctx, id, opts)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // OrganizationRepo_Update_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Update'
@@ -489,12 +495,12 @@ func (_c *OrganizationRepo_Update_Call) Run(run func(ctx context.Context, id uui
 	return _c
 }
 
-func (_c *OrganizationRepo_Update_Call) Return(organization *biz.Organization, err error) *OrganizationRepo_Update_Call {
-	_c.Call.Return(organization, err)
+func (_c *OrganizationRepo_Update_Call) Return(org *biz.Organization, oldName string, err error) *OrganizationRepo_Update_Call {
+	_c.Call.Return(org, oldName, err)
 	return _c
 }
 
-func (_c *OrganizationRepo_Update_Call) RunAndReturn(run func(ctx context.Context, id uuid.UUID, opts *biz.OrganizationUpdateOpts) (*biz.Organization, error)) *OrganizationRepo_Update_Call {
+func (_c *OrganizationRepo_Update_Call) RunAndReturn(run func(ctx context.Context, id uuid.UUID, opts *biz.OrganizationUpdateOpts) (org *biz.Organization, oldName string, err error)) *OrganizationRepo_Update_Call {
 	_c.Call.Return(run)
 	return _c
 }

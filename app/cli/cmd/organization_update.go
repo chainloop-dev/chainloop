@@ -24,6 +24,8 @@ import (
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/runners"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/envredaction"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
 )
 
 func newOrganizationUpdateCmd() *cobra.Command {
@@ -39,6 +41,7 @@ func newOrganizationUpdateCmd() *cobra.Command {
 		skipRunnerEnvVars                   bool
 		envVarRedaction                     string
 		redactedEnvVars                     []string
+		newName                             string
 	)
 
 	cmd := &cobra.Command{
@@ -93,12 +96,30 @@ func newOrganizationUpdateCmd() *cobra.Command {
 				opts.APITokenMaxDaysInactive = &days
 			}
 
-			_, err := action.NewOrgUpdate(ActionOpts).Run(cmd.Context(), orgName, opts)
+			if cmd.Flags().Changed("new-name") {
+				if newName != orgName && !flagYes {
+					message := fmt.Sprintf("Rename organization %q to %q? Existing CLI automations may need new API tokens, and another organization can take the old name", orgName, newName)
+					if !confirmationPrompt(message) {
+						return fmt.Errorf("organization rename canceled")
+					}
+				}
+				opts.NewName = &newName
+			}
+
+			org, err := action.NewOrgUpdate(ActionOpts).Run(cmd.Context(), orgName, opts)
 			if err != nil {
 				return err
 			}
 
 			logger.Info().Msg("Organization updated!")
+
+			if opts.NewName != nil && newName != orgName {
+				logger.Info().Msgf("References to %q keep the old name, and another organization can now take it. Existing CLI automations may need new API tokens", orgName)
+				if err := renameSavedOrganization(viper.ConfigFileUsed(), orgName, org.Name); err != nil {
+					return fmt.Errorf("organization renamed to %q, but updating the saved organization failed: %w", org.Name, err)
+				}
+			}
+
 			return nil
 		},
 	}
@@ -119,6 +140,30 @@ func newOrganizationUpdateCmd() *cobra.Command {
 		"replace the values of environment variables with %s in new attestations, one of: %s, %s (variables that identify a person: %s), %s (the variables in --redacted-env-var)",
 		envredaction.RedactedValue, envredaction.ModeNone, envredaction.ModeKnownIdentity,
 		strings.Join(runners.KnownIdentityEnvVars(), ", "), envredaction.ModeCustom))
+	cmd.Flags().StringVar(&newName, "new-name", "", "rename the organization separately from settings updates. Use --yes to skip confirmation")
 	cmd.Flags().StringArrayVar(&redactedEnvVars, "redacted-env-var", nil, "exact name of an environment variable to redact, can be set multiple times. Requires --env-var-redaction custom")
+	// A rename is a request on its own, so that an older control plane cannot apply settings and ignore it
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Name != "name" && f.Name != "new-name" {
+			cmd.MarkFlagsMutuallyExclusive("new-name", f.Name)
+		}
+	})
 	return cmd
+}
+
+// renameSavedOrganization writes newName when the config file has oldName. A separate Viper
+// instance keeps flags and environment variables out of the comparison and the file.
+func renameSavedOrganization(path, oldName, newName string) error {
+	config := viper.New()
+	config.SetConfigFile(path)
+	if err := config.ReadInConfig(); err != nil {
+		return err
+	}
+	key := confOptions.organization.viperKey
+	if config.GetString(key) != oldName {
+		return nil
+	}
+
+	config.Set(key, newName)
+	return config.WriteConfig()
 }
