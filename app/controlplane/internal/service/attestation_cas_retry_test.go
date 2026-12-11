@@ -45,6 +45,8 @@ func TestRetryCASUpload(t *testing.T) {
 		wantCtxErr   error
 		wantAttempts int
 		wantNotified int
+		// wantGaveUp is true when the final error of the upload must be given to giveUp
+		wantGaveUp bool
 	}{
 		{
 			name:         "upload succeeds",
@@ -65,6 +67,7 @@ func TestRetryCASUpload(t *testing.T) {
 			errs:         []error{casInternal},
 			wantErr:      casInternal,
 			wantAttempts: 4,
+			wantGaveUp:   true,
 			wantNotified: 3,
 		},
 		{
@@ -73,6 +76,7 @@ func TestRetryCASUpload(t *testing.T) {
 			errs:         []error{storageDenied},
 			wantErr:      storageDenied,
 			wantAttempts: 1,
+			wantGaveUp:   true,
 		},
 		{
 			// The error tells that the request ended, and the cause of the last attempt
@@ -82,20 +86,23 @@ func TestRetryCASUpload(t *testing.T) {
 			wantErr:      casInternal,
 			wantCtxErr:   context.Canceled,
 			wantAttempts: 1,
+			wantGaveUp:   true,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var attempts, notified int
+			var gaveUp []error
 			upload := func() error {
 				err := tc.errs[min(attempts, len(tc.errs)-1)]
 				attempts++
 				return err
 			}
 			notify := func(error, time.Duration) { notified++ }
+			giveUp := func(err error) { gaveUp = append(gaveUp, err) }
 
-			err := retryCASUpload(tc.ctx, backoff.WithMaxRetries(&backoff.ZeroBackOff{}, 3), upload, notify)
+			err := retryCASUpload(tc.ctx, backoff.WithMaxRetries(&backoff.ZeroBackOff{}, 3), upload, notify, giveUp)
 
 			if tc.wantErr != nil {
 				assert.True(t, errors.Is(err, tc.wantErr), "got error %v", err)
@@ -107,6 +114,11 @@ func TestRetryCASUpload(t *testing.T) {
 			}
 			assert.Equal(t, tc.wantAttempts, attempts)
 			assert.Equal(t, tc.wantNotified, notified)
+			if tc.wantGaveUp {
+				assert.Equal(t, []error{err}, gaveUp, "the final error must be given to giveUp once")
+			} else {
+				assert.Empty(t, gaveUp)
+			}
 		})
 	}
 }
