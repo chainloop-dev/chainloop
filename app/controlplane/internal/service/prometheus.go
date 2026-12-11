@@ -16,6 +16,8 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -23,6 +25,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/jwt/apitoken"
 
 	jwtmiddleware "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
+	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/prometheus/common/expfmt"
 )
@@ -38,13 +41,15 @@ type PrometheusService struct {
 	// Use Cases
 	prometheusUseCase   *biz.PrometheusUseCase
 	organizationUseCase *biz.OrganizationUseCase
+	apiTokenUseCase     *biz.APITokenUseCase
 }
 
 // NewPrometheusService creates a new prometheus service
-func NewPrometheusService(orgUseCase *biz.OrganizationUseCase, prometheusUseCase *biz.PrometheusUseCase, opts ...NewOpt) *PrometheusService {
+func NewPrometheusService(orgUseCase *biz.OrganizationUseCase, prometheusUseCase *biz.PrometheusUseCase, apiTokenUseCase *biz.APITokenUseCase, opts ...NewOpt) *PrometheusService {
 	return &PrometheusService{
 		organizationUseCase: orgUseCase,
 		prometheusUseCase:   prometheusUseCase,
+		apiTokenUseCase:     apiTokenUseCase,
 		service:             newService(opts...),
 	}
 }
@@ -72,9 +77,20 @@ func (p *PrometheusService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check if the organization in the API Token matches the one in the request
-	if apiTokenClaims.OrgName != orgName {
-		http.Error(w, fmt.Sprintf("Organization [%v] on API Token does not match the organization in the request", apiTokenClaims.OrgName), http.StatusBadRequest)
+	org, err := p.organizationOfAPIToken(r.Context(), apiTokenClaims)
+	if errors.Is(err, errInvalidMetricsToken) {
+		p.log.Debugw("msg", "metrics request rejected", "error", err)
+		http.Error(w, "Invalid API token", http.StatusUnauthorized)
+		return
+	} else if err != nil {
+		p.log.Errorw("msg", "error checking the API token of a metrics request", "error", err)
+		http.Error(w, "Error checking the API token", http.StatusInternalServerError)
+		return
+	}
+
+	// The org_name claim is not trusted: a renamed organization frees its old name for another organization.
+	if org.Name != orgName {
+		http.Error(w, "The organization of the API token does not match the organization in the request", http.StatusForbidden)
 		return
 	}
 
@@ -110,4 +126,42 @@ func (p *PrometheusService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+var errInvalidMetricsToken = errors.New("invalid API token")
+
+// organizationOfAPIToken loads the token row, rejects revoked tokens and tokens with no
+// organization, and returns the organization that the row points to by ID.
+func (p *PrometheusService) organizationOfAPIToken(ctx context.Context, claims *apitoken.CustomClaims) (*biz.Organization, error) {
+	if claims.ID == "" {
+		return nil, fmt.Errorf("%w: no token ID", errInvalidMetricsToken)
+	}
+
+	token, err := p.apiTokenUseCase.FindByID(ctx, claims.ID)
+	if biz.IsNotFound(err) || biz.IsErrInvalidUUID(err) || (err == nil && token == nil) {
+		return nil, fmt.Errorf("%w: token not found", errInvalidMetricsToken)
+	} else if err != nil {
+		return nil, fmt.Errorf("finding API token: %w", err)
+	}
+
+	if err := token.VerifyClaims(claims); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidMetricsToken, err)
+	}
+
+	if token.RevokedAt != nil {
+		return nil, fmt.Errorf("%w: token revoked", errInvalidMetricsToken)
+	}
+
+	if token.OrganizationID == uuid.Nil {
+		return nil, fmt.Errorf("%w: token has no organization", errInvalidMetricsToken)
+	}
+
+	org, err := p.organizationUseCase.FindByID(ctx, token.OrganizationID.String())
+	if biz.IsNotFound(err) || (err == nil && org == nil) {
+		return nil, fmt.Errorf("%w: organization not found", errInvalidMetricsToken)
+	} else if err != nil {
+		return nil, fmt.Errorf("finding organization: %w", err)
+	}
+
+	return org, nil
 }

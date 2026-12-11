@@ -319,7 +319,7 @@ func wireApp(contextContext context.Context, bootstrap *conf.Bootstrap, readerWr
 	attestationStateService := service.NewAttestationStateService(newAttestationStateServiceOpt)
 	userService := service.NewUserService(membershipUseCase, organizationUseCase, v5...)
 	signingService := service.NewSigningService(signingUseCase, v5...)
-	prometheusService := service.NewPrometheusService(organizationUseCase, prometheusUseCase, v5...)
+	prometheusService := service.NewPrometheusService(organizationUseCase, prometheusUseCase, apiTokenUseCase, v5...)
 	groupService := service.NewGroupService(groupUseCase, v5...)
 	projectService := service.NewProjectService(v5...)
 	confServer := bootstrap.Server

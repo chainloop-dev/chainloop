@@ -113,7 +113,7 @@ func newOrganizationUpdateCmd() *cobra.Command {
 			logger.Info().Msg("Organization updated!")
 
 			if opts.NewName != nil && org.Name != orgName {
-				logger.Info().Msgf("References to %q keep the old name, and another organization can now take it", orgName)
+				logger.Info().Msgf("References to %q keep the old name, and another organization can now take it. Existing CLI automations may need new API tokens", orgName)
 				if err := renameSavedOrganization(viper.ConfigFileUsed(), orgName, org.Name); err != nil {
 					return fmt.Errorf("organization renamed to %q, but updating the saved organization failed: %w", org.Name, err)
 				}
