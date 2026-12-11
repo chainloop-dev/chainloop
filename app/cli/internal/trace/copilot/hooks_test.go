@@ -218,6 +218,11 @@ func TestReadHookInput(t *testing.T) {
 			want:    trace.HookInput{SessionID: testHookSession, Cwd: cwd, ToolName: toolBash, Command: "go test"},
 		},
 		{
+			name:    "pre tool, batched file and shell calls keep both",
+			payload: `{"sessionId":"s-1","cwd":"/work/repo","toolCalls":[{"id":"t1","name":"create","args":"{\"path\":\"/work/repo/a.md\",\"file_text\":\"x\"}"},{"id":"t2","name":"bash","args":"{\"command\":\"go test\"}"}]}`,
+			want:    trace.HookInput{SessionID: testHookSession, Cwd: cwd, ToolName: toolCreate, FilePath: "/work/repo/a.md", Command: "go test"},
+		},
+		{
 			name:    "post tool, apply_patch with the patch as a string",
 			payload: `{"sessionId":"s-1","cwd":"/work/repo","toolCallId":"c1","toolName":"apply_patch","toolArgs":"*** Begin Patch\n*** Add File: /work/repo/greeting.txt\n+hello\n*** End Patch\n"}`,
 			want:    trace.HookInput{SessionID: testHookSession, Cwd: cwd, ToolName: toolApplyPatch, FilePath: "/work/repo/greeting.txt"},
