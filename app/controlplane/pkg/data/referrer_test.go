@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
@@ -347,5 +348,41 @@ func BenchmarkHydrateWorkflowsInfo(b *testing.B) {
 	root, _ := referrerWithWorkflows([]uuid.UUID{uuid.New()}, 5000)
 	for b.Loop() {
 		hydrateWorkflowsInfo(root, &biz.StoredReferrer{})
+	}
+}
+
+func TestHydrateWorkflowsInfoSkipsDeletedWorkflows(t *testing.T) {
+	orgID, otherOrgID := uuid.New(), uuid.New()
+	live := &ent.Workflow{ID: uuid.New(), OrganizationID: orgID, ProjectID: uuid.New()}
+	deleted := &ent.Workflow{ID: uuid.New(), OrganizationID: otherOrgID, ProjectID: uuid.New(), DeletedAt: time.Now()}
+	for _, tc := range []struct {
+		name      string
+		workflows []*ent.Workflow
+		wantLive  bool
+	}{
+		{name: "deleted only", workflows: []*ent.Workflow{deleted}},
+		{name: "deleted before live", workflows: []*ent.Workflow{deleted, live}, wantLive: true},
+		{name: "deleted after live", workflows: []*ent.Workflow{live, deleted}, wantLive: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := &ent.Referrer{Edges: ent.ReferrerEdges{Workflows: tc.workflows}}
+			out := &biz.StoredReferrer{}
+			got := hydrateWorkflowsInfo(root, out)
+			assert.NotContains(t, got, otherOrgID, "deleted workflows must not contribute visibility")
+			assert.NotContains(t, out.WorkflowIDs, deleted.ID)
+			assert.NotContains(t, out.ProjectIDs, deleted.ProjectID)
+			assert.NotContains(t, out.OrgIDs, otherOrgID)
+			if tc.wantLive {
+				assert.Equal(t, map[uuid.UUID][]uuid.UUID{orgID: {live.ProjectID}}, got)
+				assert.Equal(t, []uuid.UUID{live.ID}, out.WorkflowIDs)
+				assert.Equal(t, []uuid.UUID{live.ProjectID}, out.ProjectIDs)
+				assert.Equal(t, []uuid.UUID{orgID}, out.OrgIDs)
+			} else {
+				assert.Empty(t, got)
+				assert.Empty(t, out.WorkflowIDs)
+				assert.Empty(t, out.ProjectIDs)
+				assert.Empty(t, out.OrgIDs)
+			}
+		})
 	}
 }
