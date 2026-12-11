@@ -51,8 +51,8 @@ Org owners get the ability to rename their organization, from the API and the CL
 ## Requirements
 
 ### R-001: Org owners can rename the organization
-The control plane MUST let an org owner of the organization change its name, from the API and the CLI. Members who are not owners, admins included, MUST get a permission error, because a rename affects the organization as much as its deletion does. Projects, workflows, API tokens, robot accounts and integrations MUST keep working on the server after the rename.
-- Done when: after a rename, the server accepts the existing API tokens and robot accounts. It lists the projects of the organization under the new name.
+The control plane MUST let an org owner of the organization change its name, from the API and the CLI. Members who are not owners, admins included, MUST get a permission error, because a rename affects the organization as much as its deletion does. Projects, workflows, API tokens, robot accounts and integrations MUST keep working on the server after the rename. The server MUST find the organization of an API token by its ID, never by the name in the token. An organization that takes the old name later MUST get nothing that the control plane stores for the renamed organization. Deployment configuration by organization name is out of scope (Risks).
+- Done when: after a rename, the server accepts the existing API tokens and robot accounts. It lists the projects of the organization under the new name. An old API token cannot read data or metrics of a new organization with the old name.
 
 ### R-002: The new name follows the rules of a new organization name
 The control plane MUST reject a new name that the creation of an organization rejects. These are an invalid format, a reserved name, and a name that another organization uses.
@@ -109,7 +109,7 @@ The control plane changes only the name of the organization. The appendix of thi
 
 ### D-002: Free the old name, and list what to update first
 After a rename, the old name is free, as the name of a deleted organization is today. Another organization can take it.
-- Why: API tokens, robot accounts and integrations use the organization ID. Reusing the name does not move them. Stale user configuration and links can select the new holder of the name when the user has access to it. The policy provider checks references within the caller's organization. Stale SSO, onboarding and metrics configuration can also point to the new holder. Operators and IdP administrators can update that configuration before the rename.
+- Why: R-001 keeps the stored data and the API tokens with the organization ID. Stale user configuration and links can select the new holder of the name when the user has access to it. The policy provider checks references within the caller's organization. Stale SSO, onboarding and metrics configuration can also point to the new holder. Operators and IdP administrators can update that configuration before the rename.
 - Alternatives considered:
   - Reserve old names forever: it closes the takeover through configuration that nobody updated. It costs a list of old names, and locks in creation and rename. It also costs an error that confuses users who want a name that another organization used once. The operator controls this risk.
   - Hold the old name for a fixed time: configuration with the old name can stay for years. So a hold makes the risk only a little smaller.
@@ -125,14 +125,14 @@ None.
 |------|------------|
 | An owner renames without knowing what keeps the old name | The CLI warns the owner and asks for confirmation before the rename. |
 | Old CI pipelines fail after the rename, because their API tokens and configuration have the old name | The CLI warning says that automations can need new API tokens. The appendix lists the migration steps, and the docs page is a follow-up. |
-| Another organization takes the old name, and IdP groups, onboarding, or metrics configuration then point to it | The CLI warning does not cover this configuration. The appendix of this spec lists what operators disable before the rename and configure with the new name afterward. The docs page is a follow-up. |
+| Another organization takes the old name, and IdP groups, onboarding, or metrics export configuration then point to it | The CLI warning does not cover this configuration. The appendix of this spec lists what operators disable before the rename and configure with the new name afterward. The docs page is a follow-up. Configuration by organization ID is a follow-up ([#3896](https://github.com/chainloop-dev/chainloop/issues/3896)). |
 
 ## Appendix: Consequences of a rename
 
 ### What changes
 
 - The name of the organization changes. Its ID does not change.
-- The old name becomes free. Another organization can take it (D-002).
+- The old name becomes free. Another organization can take it (D-002). That organization gets nothing that the control plane stores for the renamed organization (R-001).
 - The audit log gets a rename entry with the actor, the old name and the new name (R-003).
 
 ### What keeps working
@@ -144,6 +144,7 @@ These link to the organization by ID, so the rename does not affect them:
 - API tokens and robot accounts on the server.
 - Integrations, CAS backends and policies of the organization.
 - A pipeline that authenticates only with an API token and does not set the organization.
+- The metrics endpoint, with the new name in the URL (R-001).
 
 ### What keeps the old name
 
@@ -154,7 +155,8 @@ These link to the organization by ID, so the rename does not affect them:
 | Contracts and manifests with an organization in their metadata, policy and framework references with an organization | Old references can fail. Name-based resource commands can select the new holder if the user has access. | Update the organization in the files. |
 | SSO group names that contain the organization name | Login provisioning skips the users, or fails. If another organization takes the old name, the groups add users to it. | Disable mappings that use the old name before the rename. Configure the mappings with the new name afterward. |
 | Organization onboarding in the deployment configuration | The control plane skips the organization. If another organization takes the old name, the onboarding adds users to it. | Disable entries that use the old name before the rename. Configure the entries with the new name afterward. |
-| Metrics configuration by organization name | Metrics stop for the organization. If another organization takes the old name, the metrics of that organization go to the old configuration. | Disable entries that use the old name before the rename. Configure the entries with the new name afterward. |
+| The metrics endpoint URL in the scrape configuration of the user | The endpoint rejects the old name with the API token of the renamed organization. | Change the organization in the scrape URL to the new name. |
+| Metrics export configuration by organization name | Metrics stop for the organization. If another organization takes the old name, the metrics of that organization go to the old configuration. | Disable entries that use the old name before the rename. Configure the entries with the new name afterward. |
 | Signed attestations | They keep the old name. | Nothing. They cannot change. |
 | Links in notifications and webhooks | Links keep the old name. A name-based link can fail or lead to the new holder if the user has access. | Replace old bookmarks or shared links with new ones. |
 
@@ -163,7 +165,7 @@ These link to the organization by ID, so the rename does not affect them:
 Before the rename:
 
 1. Find the CI pipelines and the repository config files that set the organization by name.
-2. Ask the operator of the instance to disable the SSO group mappings, onboarding entries and metrics entries that use the old name.
+2. Ask the operator of the instance to disable the SSO group mappings, onboarding entries and metrics export entries that use the old name.
 3. Tell the members of the organization the new name.
 
 After the rename:
@@ -171,7 +173,8 @@ After the rename:
 1. Update the organization in repository config files, CI variables (`CHAINLOOP_ORGANIZATION`), `--org` flags, contracts, manifests and policy references.
 2. Create new API tokens for the pipelines that set the organization, and revoke the old tokens.
 3. Ask each member to select the new organization in the CLI. The CLI that ran the rename should update its own saved selection (R-004).
-4. Ask the operator to configure the SSO, onboarding and metrics entries with the new name.
-5. Replace bookmarks and shared links that contain the old name.
+4. Change the organization in the metrics scrape URL to the new name.
+5. Ask the operator to configure the SSO, onboarding and metrics export entries with the new name.
+6. Replace bookmarks and shared links that contain the old name.
 
 Pipelines that use only an API token, and the signed attestations, need no change.
