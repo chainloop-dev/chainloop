@@ -16,15 +16,21 @@
 package claude
 
 import (
-	"path/filepath"
 	"strings"
 )
 
-// encodeCWDForClaudePath encodes a directory path the way Claude Code does for project directories.
+// encodeCWDForClaudePath encodes a directory path the way Claude Code does for
+// project directories: every character that is not an ASCII letter or digit
+// becomes "-". Separators and dots are not the only ones; an underscore or a
+// space is replaced too.
 // Example: /Users/me/projects/myrepo -> -Users-me-projects-myrepo
-// Example: /home/user/project/.claude/worktrees/name -> -home-user-project--claude-worktrees-name
+// Example: /home/user/project/.claude/worktrees/my_name -> -home-user-project--claude-worktrees-my-name
 func encodeCWDForClaudePath(cwd string) string {
-	encoded := strings.ReplaceAll(cwd, string(filepath.Separator), "-")
+	return strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			return r
+		}
 
-	return strings.ReplaceAll(encoded, ".", "-")
+		return '-'
+	}, cwd)
 }

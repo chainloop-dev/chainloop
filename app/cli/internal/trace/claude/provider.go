@@ -35,6 +35,10 @@ import (
 // can refer to it without instantiating the provider.
 const Name = "claude-code"
 
+// remoteControlDir is the folder of a session folder where Claude Code files
+// the transcript of a Remote Control session.
+const remoteControlDir = "remote-control"
+
 // Compile-time check that Provider implements trace.Provider.
 var _ trace.Provider = (*Provider)(nil)
 var _ trace.ShellCommandTagger = (*Provider)(nil)
@@ -89,7 +93,10 @@ func (p *Provider) CopySessionData(store *state.Store, loc trace.SessionLocation
 // transcriptSourceDir returns the Claude project directory that holds the
 // transcripts of sessionID, given the transcript_path Claude reported. That
 // is either the main transcript, <dir>/<sessionID>.jsonl, or a subagent
-// transcript, <dir>/<sessionID>/subagents/<agent>.jsonl.
+// transcript, <dir>/<sessionID>/subagents/<agent>.jsonl. A Remote Control
+// session reports either one under <dir>/<sessionID>/remote-control/; the
+// project directory still holds the main transcript and its subagents, so
+// that directory is returned.
 //
 // The path comes from a hook payload, so it is checked before anything is
 // read from it: it must belong to sessionID and stay inside a project
@@ -113,6 +120,11 @@ func transcriptSourceDir(projectsDir, transcriptPath, sessionID string) (string,
 		dir = filepath.Dir(filepath.Dir(parent))
 	default:
 		return "", fmt.Errorf("transcript path %q does not belong to session %q", transcriptPath, sessionID)
+	}
+
+	// Remote Control layout: <project>/<sessionID>/remote-control.
+	if filepath.Base(dir) == remoteControlDir && filepath.Base(filepath.Dir(dir)) == sessionID {
+		dir = filepath.Dir(filepath.Dir(dir))
 	}
 
 	// The directory must be a project directory: a direct child of projectsDir.

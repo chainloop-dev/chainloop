@@ -6,7 +6,7 @@ This page lists the features of Trace, by area, and tells which agents support e
 
 In the tables, **Yes** means supported, **Partial** means supported with limits, **No** means not supported, and **Unknown** means not verified. Below each table, "Why not Yes" tells the reason for each cell that is not **Yes**.
 
-Claude Code has the most complete support.
+Claude Code has the most complete support. The provider reads the transcript from the project folder of the reported `transcript_path`. This includes the `remote-control` layout of a Remote Control session. When the path is missing, it falls back to the session's cwd. It encodes that cwd as Claude Code does, so every character that is not an ASCII letter or digit becomes `-`.
 
 Pi uses the project-local `.pi/extensions/chainloop-trace.ts` extension. Run `chainloop trace init --pi` or `chainloop trace run --local --pi -- pi …`. Review the extension before trusting the project. Interactive Pi asks before loading project-local files. A non-interactive run needs saved trust or `--approve`; Chainloop does not bypass this check. Pi must save a session, so `--no-session` cannot produce session evidence.
 

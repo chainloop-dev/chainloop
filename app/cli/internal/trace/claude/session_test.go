@@ -31,6 +31,12 @@ func TestEncodeCWDForClaudePath(t *testing.T) {
 		{"/a/b/c/d", "-a-b-c-d"},
 		{"/home/user/project/.claude/worktrees/name", "-home-user-project--claude-worktrees-name"},
 		{"/home/user/.config/test", "-home-user--config-test"},
+		// Claude Code replaces every character that is not a letter or a
+		// digit, not only separators and dots.
+		{"/home/user/project/.claude/worktrees/bridge_cse_01WNq", "-home-user-project--claude-worktrees-bridge-cse-01WNq"},
+		{"/home/user/my project", "-home-user-my-project"},
+		{"/home/user/a~b+c@d", "-home-user-a-b-c-d"},
+		{"/home/user/café", "-home-user-caf-"},
 	}
 
 	for _, tt := range tests {
