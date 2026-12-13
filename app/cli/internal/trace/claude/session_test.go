@@ -37,6 +37,9 @@ func TestEncodeCWDForClaudePath(t *testing.T) {
 		{"/home/user/my project", "-home-user-my-project"},
 		{"/home/user/a~b+c@d", "-home-user-a-b-c-d"},
 		{"/home/user/café", "-home-user-caf-"},
+		// Claude Code replaces UTF-16 code units, so a character outside the
+		// Basic Multilingual Plane, such as an emoji, becomes two dashes.
+		{"/work/😀/repo", "-work----repo"},
 	}
 
 	for _, tt := range tests {
