@@ -53,6 +53,33 @@ func TestTranscriptSourceDir(t *testing.T) {
 			want:           projectDir,
 		},
 		{
+			// A Remote Control session files its transcript in a
+			// remote-control folder of the session folder. The project
+			// directory still holds the main transcript.
+			name:           "remote control transcript",
+			transcriptPath: filepath.Join(projectDir, sid, "remote-control", sid+".jsonl"),
+			sessionID:      sid,
+			want:           projectDir,
+		},
+		{
+			name:           "remote control subagent transcript",
+			transcriptPath: filepath.Join(projectDir, sid, "remote-control", sid, "subagents", "agent-a3c253cd840e86aac.jsonl"),
+			sessionID:      sid,
+			want:           projectDir,
+		},
+		{
+			name:           "remote control folder of another session",
+			transcriptPath: filepath.Join(projectDir, "0000aaaa-b5f8-4ef7-bf44-ea2d44beda3a", "remote-control", sid+".jsonl"),
+			sessionID:      sid,
+			wantErr:        true,
+		},
+		{
+			name:           "remote control folder outside a project directory",
+			transcriptPath: filepath.Join(projects, sid, "remote-control", sid+".jsonl"),
+			sessionID:      sid,
+			wantErr:        true,
+		},
+		{
 			name:           "empty",
 			transcriptPath: "",
 			sessionID:      sid,
@@ -132,6 +159,13 @@ func TestCopySessionData(t *testing.T) {
 		{
 			name:             "reported transcript path",
 			transcriptPath:   func(reported string) string { return reported },
+			wantFromReported: true,
+		},
+		{
+			name: "remote control transcript path",
+			transcriptPath: func(reported string) string {
+				return filepath.Join(filepath.Dir(reported), sid, "remote-control", sid+".jsonl")
+			},
 			wantFromReported: true,
 		},
 		{
