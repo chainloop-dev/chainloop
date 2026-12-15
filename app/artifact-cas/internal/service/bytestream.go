@@ -129,8 +129,9 @@ func (s *ByteStreamService) Write(stream bytestream.ByteStream_WriteServer) erro
 	//   - A digest mismatch (digestMismatchError) is the client's fault: the
 	//     bytes do not hash to the key they declared, so the request is invalid
 	//     and no bytes were ever sent to the backend.
-	//   - A backend Upload failure (backendUploadError) is always masked as an
-	//     internal error. It must NOT be interpreted as a client disconnect even
+	//   - A backend Upload failure (backendUploadError) goes to storageErr: a
+	//     storage that refuses the credentials gives FailedPrecondition, anything
+	//     else is masked. It must NOT be interpreted as a client disconnect even
 	//     when it wraps a network reset/cancellation originating backend-side —
 	//     doing so would falsely report success and silently drop the artifact.
 	//   - A stream-read (spill) error is classified: a client disconnect is not a
@@ -144,7 +145,7 @@ func (s *ByteStreamService) Write(stream bytestream.ByteStream_WriteServer) erro
 		if backendErr, ok := errors.AsType[*backendUploadError](err); ok {
 			// the reused client may hold stale credentials
 			s.dropUploadBackend(info)
-			return sl.LogAndMaskErr(ctx, backendErr.err, s.log)
+			return s.storageErr(ctx, backendErr.err)
 		}
 		if isClientDisconnect(err) {
 			s.log.Infow("msg", "upload canceled", "digest", req.resource.Digest, "name", req.resource.FileName)
@@ -180,7 +181,7 @@ func (s *ByteStreamService) backendExists(ctx context.Context, info *casJWT.Clai
 		if err != nil && kerrors.IsNotFound(err) {
 			return nil, false, err
 		} else if err != nil {
-			return nil, false, sl.LogAndMaskErr(ctx, err, s.log)
+			return nil, false, s.storageErr(ctx, err)
 		}
 
 		exists, err := storageBackend.Exists(ctx, digest)
@@ -190,7 +191,7 @@ func (s *ByteStreamService) backendExists(ctx context.Context, info *casJWT.Clai
 
 		s.dropUploadBackend(info)
 		if !cached || attempt > 0 {
-			return nil, false, sl.LogAndMaskErr(ctx, err, s.log)
+			return nil, false, s.storageErr(ctx, err)
 		}
 		s.log.Warnw("msg", "reused backend client failed, loading it again", "digest", digest, "error", err)
 	}
@@ -347,7 +348,7 @@ func (s *ByteStreamService) Read(req *bytestream.ReadRequest, stream bytestream.
 	if err != nil && kerrors.IsNotFound(err) {
 		return err
 	} else if err != nil {
-		return sl.LogAndMaskErr(ctx, err, s.log)
+		return s.storageErr(ctx, err)
 	}
 
 	// Stage the backend egress on local disk and verify it against the requested
@@ -380,7 +381,7 @@ func (s *ByteStreamService) Read(req *bytestream.ReadRequest, stream bytestream.
 // status. A mismatch means the backend holds content that does not hash to its
 // key, corrupt or tampered, so it is reported as DataLoss with both digests
 // rather than blamed on the caller. A client that went away is not an error.
-// Anything else is masked.
+// Anything else goes to storageErr.
 func (s *ByteStreamService) downloadError(ctx context.Context, err error, digest string) error {
 	if _, ok := errors.AsType[*digestMismatchError](err); ok {
 		return status.Error(codes.DataLoss, err.Error())
@@ -390,7 +391,7 @@ func (s *ByteStreamService) downloadError(ctx context.Context, err error, digest
 		return nil
 	}
 
-	return sl.LogAndMaskErr(ctx, err, s.log)
+	return s.storageErr(ctx, err)
 }
 
 // checkUploadSize returns an ErrUploadSizeExceeded when total exceeds maxSize.

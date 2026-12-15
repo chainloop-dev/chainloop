@@ -17,6 +17,8 @@ package service_test
 
 import (
 	"context"
+	goerrors "errors"
+	"fmt"
 	"testing"
 
 	v1 "github.com/chainloop-dev/chainloop/app/artifact-cas/api/cas/v1"
@@ -28,6 +30,8 @@ import (
 	jwtmiddleware "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func (s *resourceSuite) TestDescribe() {
@@ -83,6 +87,41 @@ func (s *resourceSuite) TestDescribeAuthorization() {
 
 			s.NoError(err)
 			s.Equal(want, got.GetResult())
+		})
+	}
+}
+
+// A storage that refuses the credentials of the backend fails each time. The client gets a
+// permanent error that names the storage, not a masked internal error that it sends again.
+func (s *resourceSuite) TestDescribeStorageErrors() {
+	testCases := []struct {
+		name        string
+		backendErr  error
+		wantCode    codes.Code
+		wantMessage string
+	}{
+		{
+			name:        "storage access denied",
+			backendErr:  fmt.Errorf("reading from access point: %w", backend.NewErrAccessDenied(goerrors.New("403 Forbidden"))),
+			wantCode:    codes.FailedPrecondition,
+			wantMessage: "the CAS backend can't access its storage",
+		},
+		{
+			name:        "other storage error",
+			backendErr:  goerrors.New("connection reset by peer"),
+			wantCode:    codes.Internal,
+			wantMessage: "server error",
+		},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			s.ociBackend.On("Describe", mock.Anything, "deadbeef").Return(nil, tc.backendErr)
+			ctx := jwtmiddleware.NewContext(context.Background(), &casjwt.Claims{StoredSecretID: "secret-id", BackendType: "backend1", Role: casjwt.Downloader})
+
+			_, err := service.NewResourceService(s.backendProviders).Describe(ctx, &v1.ResourceServiceDescribeRequest{Digest: "deadbeef"})
+			s.Equal(tc.wantCode, status.Code(err))
+			s.Contains(err.Error(), tc.wantMessage)
 		})
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/authz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/usercontext/entities"
+	"github.com/getsentry/sentry-go"
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -77,6 +78,14 @@ func TestHandleUseCaseErr(t *testing.T) {
 			err:         handleUseCaseErr(context.Background(), biz.NewErrNotFound("workflow"), nil),
 			wantCode:    codes.NotFound,
 			wantMessage: "workflow not found",
+		},
+		{
+			// CONTROL-PLANE-8C: AttestationService.Store handles the error that storeAttestation
+			// already masked. It must keep the masked error instead of masking it again.
+			name:        "already masked error is propagated unchanged when processed again",
+			err:         handleUseCaseErr(context.Background(), errors.New("failed to upload content"), nil),
+			wantCode:    codes.Internal,
+			wantMessage: maskedClientMsg,
 		},
 		{
 			name:        "already converted already exists error is propagated unchanged when processed again",
@@ -161,6 +170,29 @@ func TestHandleUseCaseErr(t *testing.T) {
 			assert.Equal(t, tc.wantMessage, kerrors.FromError(got).GetMessage())
 		})
 	}
+}
+
+// TestHandleUseCaseErrReportsMaskedErrorOnce checks that an error handled again after
+// it was masked is not reported to Sentry a second time (CONTROL-PLANE-8C).
+func TestHandleUseCaseErrReportsMaskedErrorOnce(t *testing.T) {
+	t.Parallel()
+
+	var events []*sentry.Event
+	client, err := sentry.NewClient(sentry.ClientOptions{
+		BeforeSend: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
+			events = append(events, event)
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	ctx := sentry.SetHubOnContext(context.Background(), sentry.NewHub(client, sentry.NewScope()))
+
+	// storeAttestation handles the error first, and then AttestationService.Store does it again
+	got := handleUseCaseErr(ctx, handleUseCaseErr(ctx, errors.New("failed to upload content"), nil), nil)
+
+	assert.Equal(t, codes.Internal, status.Code(got))
+	assert.Equal(t, maskedClientMsg, kerrors.FromError(got).GetMessage())
+	assert.Len(t, events, 1, "the error must be reported to Sentry only once")
 }
 
 func TestRequireCurrentUser(t *testing.T) {

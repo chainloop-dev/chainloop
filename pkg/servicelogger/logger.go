@@ -18,6 +18,7 @@ package servicelogger
 import (
 	"context"
 	"io"
+	"net/http"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -29,6 +30,13 @@ import (
 )
 
 const Dev = "dev"
+
+const (
+	// MaskedErrReason is the reason of the error that LogAndMaskErr returns
+	MaskedErrReason = "internal error"
+	// maskedErrMessage is the generic message that LogAndMaskErr returns to the client
+	maskedErrMessage = "server error"
+)
 
 func InitZapLogger(env string) (log.Logger, error) {
 	var err error
@@ -56,12 +64,30 @@ func InitZapLogger(env string) (log.Logger, error) {
 // The error is reported on the Sentry hub of ctx when the request has one, so it carries
 // the scope of its own request, and on the global hub otherwise.
 func LogAndMaskErr(ctx context.Context, in error, logger *log.Helper) error {
+	LogAndReportErr(ctx, in, logger)
+	return errors.InternalServer(MaskedErrReason, maskedErrMessage)
+}
+
+// LogAndReportErr records an error on the Sentry hub of ctx, as LogAndMaskErr does,
+// for a caller that sends its own error to the client
+func LogAndReportErr(ctx context.Context, in error, logger *log.Helper) {
 	if logger != nil {
 		logger.Error(in)
 	}
 
 	SentryHub(ctx).CaptureException(in)
-	return errors.InternalServer("internal error", "server error")
+}
+
+// IsMasked reports whether err is, or wraps, the error that LogAndMaskErr returns.
+// The original error of a masked error was already logged and reported, so
+// a caller that handles it again must not mask and report it a second time.
+func IsMasked(err error) bool {
+	var e *errors.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+
+	return e.Code == http.StatusInternalServerError && e.Reason == MaskedErrReason && e.Message == maskedErrMessage
 }
 
 // SentryHub returns the Sentry hub of the request in ctx, or the global hub when ctx has none

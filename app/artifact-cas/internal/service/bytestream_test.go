@@ -25,6 +25,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -32,8 +33,10 @@ import (
 	casJWT "github.com/chainloop-dev/chainloop/internal/robotaccount/cas"
 	backend "github.com/chainloop-dev/chainloop/pkg/blobmanager"
 	"github.com/chainloop-dev/chainloop/pkg/blobmanager/mocks"
+	"github.com/getsentry/sentry-go"
 	"github.com/go-kratos/kratos/v2/log"
 	jwtMiddleware "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
+	grpc_middleware "github.com/grpc-ecosystem/go-grpc-middleware"
 	grpc_auth "github.com/grpc-ecosystem/go-grpc-middleware/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -249,23 +252,60 @@ func (s *bytestreamSuite) TestWriteAuthorizedDigest() {
 	}
 }
 
-func (s *bytestreamSuite) TestWriteErrorUploading() {
+func (s *bytestreamSuite) TestWriteStorageErrors() {
 	data := []byte("hello world")
 	resource := resourceWithDigest(data, "skynet.exe")
-	s.ociBackend.On("Exists", mock.Anything, resource.Digest).Return(false, nil)
-	s.ociBackend.On("Upload", mock.Anything, mock.Anything, resource).Return(errors.New("error uploading"))
+	accessDenied := fmt.Errorf("uploading the artifact: %w", backend.NewErrAccessDenied(errors.New("403 Forbidden")))
 
-	stream, err := s.client.Write(s.upCtx)
-	s.NoError(err)
-	s.NoError(stream.Send(&bytestream.WriteRequest{
-		ResourceName: encodeResource(s.T(), resource),
-		Data:         data,
-	}))
+	testCases := []struct {
+		name      string
+		existsErr error
+		uploadErr error
+		wantCode  codes.Code
+		wantMsg   string
+	}{
+		{
+			name:      "upload error is masked",
+			uploadErr: errors.New("error uploading"),
+			wantCode:  codes.Internal,
+		},
+		{
+			name:      "upload access denied tells the client the cause",
+			uploadErr: accessDenied,
+			wantCode:  codes.FailedPrecondition,
+			wantMsg:   errStorageAccessDenied,
+		},
+		{
+			name:      "lookup access denied tells the client the cause",
+			existsErr: accessDenied,
+			wantCode:  codes.FailedPrecondition,
+			wantMsg:   errStorageAccessDenied,
+		},
+	}
 
-	_, err = stream.CloseAndRecv()
-	assertGRPCError(s.T(), err, codes.Internal, "")
-	// failed uploads emit no events
-	s.Empty(s.audit.published)
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			s.ociBackend.On("Exists", mock.Anything, resource.Digest).Return(false, tc.existsErr)
+			if tc.existsErr == nil {
+				s.ociBackend.On("Upload", mock.Anything, mock.Anything, resource).Return(tc.uploadErr)
+			}
+
+			stream, err := s.client.Write(s.upCtx)
+			s.Require().NoError(err)
+			// Send may race with the server closing the stream; ignore its error
+			_ = stream.Send(&bytestream.WriteRequest{
+				ResourceName: encodeResource(s.T(), resource),
+				Data:         data,
+			})
+
+			_, err = stream.CloseAndRecv()
+			assertGRPCError(s.T(), err, tc.wantCode, tc.wantMsg)
+			// the storage error is reported to Sentry
+			s.Len(s.sentry.recorded(), 1)
+			// failed uploads emit no events
+			s.Empty(s.audit.published)
+		})
+	}
 }
 
 // TestWriteBufferedMultiChunkIntegrity: an OCI-backed multi-chunk upload is
@@ -393,16 +433,39 @@ func (s *bytestreamSuite) TestRead() {
 	})
 }
 
-func (s *bytestreamSuite) TestReadErrorDownloading() {
-	s.ociBackend.On("Download", mock.Anything, mock.Anything, "deadbeef").Return(
-		errors.New("error downloading"),
-	)
+func (s *bytestreamSuite) TestReadStorageErrors() {
+	testCases := []struct {
+		name        string
+		downloadErr error
+		wantCode    codes.Code
+		wantMsg     string
+	}{
+		{
+			name:        "download error is masked",
+			downloadErr: errors.New("error downloading"),
+			wantCode:    codes.Internal,
+		},
+		{
+			name:        "download access denied tells the client the cause",
+			downloadErr: fmt.Errorf("downloading the artifact: %w", backend.NewErrAccessDenied(errors.New("403 Forbidden"))),
+			wantCode:    codes.FailedPrecondition,
+			wantMsg:     errStorageAccessDenied,
+		},
+	}
 
-	reader, err := s.client.Read(s.downCtx, &bytestream.ReadRequest{ResourceName: "deadbeef"})
-	s.NoError(err)
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			s.ociBackend.On("Download", mock.Anything, mock.Anything, s.resource.Digest).Return(tc.downloadErr)
 
-	_, err = reader.Recv()
-	assertGRPCError(s.T(), err, codes.Internal, "")
+			reader, err := s.client.Read(s.downCtx, &bytestream.ReadRequest{ResourceName: s.resource.Digest})
+			s.Require().NoError(err)
+
+			_, err = reader.Recv()
+			assertGRPCError(s.T(), err, tc.wantCode, tc.wantMsg)
+			// the storage error is reported to Sentry
+			s.Len(s.sentry.recorded(), 1)
+		})
+	}
 }
 
 func (s *bytestreamSuite) TestDownloadOk() {
@@ -519,6 +582,8 @@ type bytestreamSuite struct {
 	audit            *fakePublisher
 	upCtx            context.Context
 	downCtx          context.Context
+	// sentry records the events that the server reports to Sentry
+	sentry *sentryRecorder
 	// stagingDir is the per-test staging directory (uploads and downloads) the
 	// service is configured with, so tests can assert it is left clean or make
 	// it unavailable.
@@ -550,8 +615,10 @@ func (s *bytestreamSuite) setup(opts ...NewOpt) {
 	const backendType = "backend-type"
 	// 1 MB buffer
 	l := bufconn.Listen(1 << 20)
+	s.sentry = newSentryRecorder(s.T())
 	server := grpc.NewServer(
-		grpc.StreamInterceptor(
+		grpc.ChainStreamInterceptor(
+			s.sentry.streamServerInterceptor,
 			grpc_auth.StreamServerInterceptor(
 				func(ctx context.Context) (context.Context, error) {
 					md, _ := metadata.FromIncomingContext(ctx)
@@ -651,4 +718,41 @@ func encodeResource(t *testing.T, r *v1.CASResource) string {
 	require.NoError(t, err)
 
 	return base64.StdEncoding.EncodeToString(encodedResource.Bytes())
+}
+
+// sentryRecorder gives each stream a Sentry hub that records the reported events.
+type sentryRecorder struct {
+	hub    *sentry.Hub
+	mu     sync.Mutex
+	events []*sentry.Event
+}
+
+func newSentryRecorder(t *testing.T) *sentryRecorder {
+	r := &sentryRecorder{}
+	client, err := sentry.NewClient(sentry.ClientOptions{
+		BeforeSend: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.events = append(r.events, event)
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	r.hub = sentry.NewHub(client, sentry.NewScope())
+
+	return r
+}
+
+func (r *sentryRecorder) recorded() []*sentry.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]*sentry.Event(nil), r.events...)
+}
+
+func (r *sentryRecorder) streamServerInterceptor(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	wrapped := grpc_middleware.WrapServerStream(ss)
+	wrapped.WrappedContext = sentry.SetHubOnContext(ss.Context(), r.hub)
+
+	return handler(srv, wrapped)
 }
