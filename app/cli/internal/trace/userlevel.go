@@ -29,8 +29,10 @@ import (
 // configuration (for example ~/.claude/settings.json) and the hooks would
 // load in every session of that agent, in any project, instead of only in
 // this repository. Callers should refuse such a root before installing
-// anything. Symlinks are resolved on both sides, so a symlinked home
-// directory is still caught.
+// anything. Symlinks are resolved on both sides, and existing directories
+// are also compared by filesystem identity, so neither a symlinked home
+// directory nor a case-variant spelling on a case-insensitive filesystem
+// slips past the guard.
 func IsUserLevelRoot(root string) (bool, error) {
 	resolvedRoot, err := resolveDir(root)
 	if err != nil {
@@ -42,12 +44,27 @@ func IsUserLevelRoot(root string) (bool, error) {
 		if err != nil {
 			continue
 		}
-		if resolvedRoot == resolved {
+		if resolvedRoot == resolved || sameDirectory(resolvedRoot, resolved) {
 			return true, nil
 		}
 	}
 
 	return false, nil
+}
+
+// sameDirectory reports whether two paths name the same existing directory.
+// Unlike string equality, filesystem identity catches case-variant spellings
+// on case-insensitive filesystems.
+func sameDirectory(a, b string) bool {
+	aInfo, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bInfo, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(aInfo, bInfo)
 }
 
 // resolveDir returns the absolute path of dir with symlinks evaluated. When
@@ -69,19 +86,25 @@ func resolveDir(path string) (string, error) {
 // folders where they apply.
 func userLevelDirs() []string {
 	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return nil
+	if err != nil {
+		home = ""
 	}
 
-	dirs := []string{home}
+	// A configured agent home is user-level whether or not the user's own
+	// home directory can be discovered, so collect those candidates
+	// independently. Only the defaults need a known home.
+	dirs := make([]string, 0, 3)
+	if home != "" {
+		dirs = append(dirs, home)
+	}
 	if codexHome := os.Getenv("CODEX_HOME"); codexHome != "" {
 		dirs = append(dirs, codexHome)
-	} else {
+	} else if home != "" {
 		dirs = append(dirs, filepath.Join(home, ".codex"))
 	}
 	if copilotHome := os.Getenv("COPILOT_HOME"); copilotHome != "" {
 		dirs = append(dirs, copilotHome)
-	} else {
+	} else if home != "" {
 		dirs = append(dirs, filepath.Join(home, ".copilot"))
 	}
 	return dirs

@@ -63,6 +63,25 @@ func TestTraceRunLocalFlag(t *testing.T) {
 		}
 	})
 
+	t.Run("user-level root is refused before control-plane setup", func(t *testing.T) {
+		home := t.TempDir()
+		gitInit(t, home)
+		t.Setenv("HOME", home)
+
+		// No identity flags are passed. The user-level refusal must win
+		// over the missing --org error, proving the guard runs before the
+		// control-plane setup that can prompt or save organization state.
+		err := runTraceRun(t, home, "--", "true")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "user-level directory")
+		assert.NotContains(t, err.Error(), "--org is required")
+
+		_, statErr := os.Stat(filepath.Join(home, claudeSettings))
+		assert.True(t, os.IsNotExist(statErr), "no agent hooks may be installed under home")
+		_, statErr = os.Stat(filepath.Join(home, chainloopYMLName))
+		assert.True(t, os.IsNotExist(statErr), "no Chainloop configuration may be written under home")
+	})
+
 	t.Run("traceStorage LOCAL in .chainloop.yml does not select local mode", func(t *testing.T) {
 		repoDir := t.TempDir()
 		gitInit(t, repoDir)

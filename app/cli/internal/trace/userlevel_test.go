@@ -78,4 +78,28 @@ func TestIsUserLevelRoot(t *testing.T) {
 			assert.True(t, isUserLevel, "%s is an agent user-level folder", dir)
 		}
 	})
+
+	t.Run("custom agent homes without a discoverable user home", func(t *testing.T) {
+		codexHome := filepath.Join(t.TempDir(), "codex-home")
+		copilotHome := filepath.Join(t.TempDir(), "copilot-home")
+		t.Setenv("HOME", "")
+		t.Setenv("CODEX_HOME", codexHome)
+		t.Setenv("COPILOT_HOME", copilotHome)
+
+		for _, dir := range []string{codexHome, copilotHome} {
+			isUserLevel, err := IsUserLevelRoot(dir)
+			require.NoError(t, err)
+			assert.True(t, isUserLevel, "%s is configured as an agent user-level folder", dir)
+		}
+	})
+}
+
+func TestSameDirectory(t *testing.T) {
+	home := t.TempDir()
+	link := filepath.Join(t.TempDir(), "home-link")
+	require.NoError(t, os.Symlink(home, link))
+
+	assert.True(t, sameDirectory(home, link), "paths naming the same directory must match by filesystem identity")
+	assert.False(t, sameDirectory(home, t.TempDir()))
+	assert.False(t, sameDirectory(home, filepath.Join(home, "missing")))
 }
