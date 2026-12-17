@@ -1,6 +1,6 @@
 module github.com/chainloop-dev/chainloop
 
-go 1.27.3
+go 1.27.5
 
 // Disable Multipath TCP by default on listen sockets (on since Go 1.24).
 // Mitigation for CVE-2026-98432, see https://go.dev/issue/82717
