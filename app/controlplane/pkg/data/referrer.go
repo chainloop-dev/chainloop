@@ -651,7 +651,7 @@ func isReferrerVisible(projectsByOrg map[uuid.UUID][]uuid.UUID, allowedOrgs []uu
 }
 
 // hydrate the referrer with the following information:
-// - workflowIDs: the list of associated workflows
+// - workflowIDs: the list of associated live workflows
 // - orgIDs: the list of associated organizations
 // - projectIDs: the list of associated projects
 // It also returns the associated projects grouped by organization, for the visibility check.
@@ -662,6 +662,9 @@ func hydrateWorkflowsInfo(root *ent.Referrer, out *biz.StoredReferrer) map[uuid.
 	// a set per organization keeps the deduplication linear in the number of workflows
 	projectSetsByOrg := make(map[uuid.UUID]map[uuid.UUID]struct{}, 0)
 	for _, wf := range root.Edges.Workflows {
+		if !wf.DeletedAt.IsZero() {
+			continue
+		}
 		workflowIDs = append(workflowIDs, wf.ID)
 		projectSet, ok := projectSetsByOrg[wf.OrganizationID]
 		if !ok {
