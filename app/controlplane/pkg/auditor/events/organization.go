@@ -29,6 +29,7 @@ var (
 	_ auditor.LogEntry = (*OrgUserLeft)(nil)
 	_ auditor.LogEntry = (*OrgUserRemoved)(nil)
 	_ auditor.LogEntry = (*OrgCreated)(nil)
+	_ auditor.LogEntry = (*OrgRenamed)(nil)
 )
 
 const (
@@ -38,6 +39,7 @@ const (
 	userRemovedFromOrgActionType string             = "UserRemoved"
 	userInvitedToOrgActionType   string             = "InvitationCreated"
 	orgCreatedActionType         string             = "OrganizationCreated"
+	orgRenamedActionType         string             = "OrganizationRenamed"
 )
 
 type OrgBase struct {
@@ -76,6 +78,30 @@ func (p *OrgCreated) ActionType() string {
 
 func (p *OrgCreated) Description() string {
 	return fmt.Sprintf("%s has created the organization %s", auditor.GetActorIdentifier(), p.OrgName)
+}
+
+// OrgRenamed is emitted when an organization gets a new name.
+// OrgBase holds the new name.
+type OrgRenamed struct {
+	*OrgBase
+	// OldName is the name of the organization before the rename
+	OldName string `json:"old_name,omitempty"`
+}
+
+func (p *OrgRenamed) ActionType() string {
+	return orgRenamedActionType
+}
+
+func (p *OrgRenamed) Description() string {
+	return fmt.Sprintf("%s renamed the organization %s to %s", auditor.GetActorIdentifier(), p.OldName, p.OrgName)
+}
+
+func (p *OrgRenamed) ActionInfo() (json.RawMessage, error) {
+	if p.OrgName == "" || p.OrgID == nil || p.OldName == "" {
+		return nil, errors.New("org name, org id and old name are required")
+	}
+
+	return json.Marshal(&p)
 }
 
 // user joined the organization

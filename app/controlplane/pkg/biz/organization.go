@@ -107,13 +107,17 @@ type OrganizationUpdateOpts struct {
 	SkipRunnerEnvVars                   *bool
 	// EnvVarRedaction nil means no change. A value with envredaction.ModeNone clears the setting.
 	EnvVarRedaction *EnvVarRedaction
+	// NewName renames the organization. nil means no change.
+	NewName *string
 }
 
 type OrganizationRepo interface {
 	FindByID(ctx context.Context, orgID uuid.UUID) (*Organization, error)
 	FindByName(ctx context.Context, name string) (*Organization, error)
 	Create(ctx context.Context, name string) (*Organization, error)
-	Update(ctx context.Context, id uuid.UUID, opts *OrganizationUpdateOpts) (*Organization, error)
+	// Update applies opts. A rename locks the organization row in a transaction, and returns the
+	// name read under that lock as oldName. oldName is empty when the name does not change.
+	Update(ctx context.Context, id uuid.UUID, opts *OrganizationUpdateOpts) (org *Organization, oldName string, err error)
 	Delete(ctx context.Context, ID uuid.UUID) error
 	// FindWithTokenInactivityThreshold returns orgs that have api_token_inactivity_threshold_days set (non-nil).
 	FindWithTokenInactivityThreshold(ctx context.Context) ([]*Organization, error)
@@ -218,18 +222,27 @@ func (uc *OrganizationUseCase) Create(ctx context.Context, name string, opts ...
 
 var errOrgName = errors.New("org names must only contain lowercase letters, numbers, or hyphens. Examples of valid org names are \"myorg\", \"myorg-123\"")
 
-func (uc *OrganizationUseCase) doCreate(ctx context.Context, name string, opts ...CreateOpt) (*Organization, error) {
-	uc.logger.Infow("msg", "Creating organization", "name", name)
-
+// validateOrgName applies the rules of a new organization name: not reserved, and DNS-1123
+func validateOrgName(name string) error {
 	// Check if the name is in the list of protected names
 	for _, protected := range reservedOrgNames {
 		if name == protected {
-			return nil, NewErrValidation(fmt.Errorf("organization name '%s' is reserved and cannot be used", name))
+			return NewErrValidation(fmt.Errorf("organization name '%s' is reserved and cannot be used", name))
 		}
 	}
 
 	if err := ValidateIsDNS1123(name); err != nil {
-		return nil, NewErrValidation(errOrgName)
+		return NewErrValidation(errOrgName)
+	}
+
+	return nil
+}
+
+func (uc *OrganizationUseCase) doCreate(ctx context.Context, name string, opts ...CreateOpt) (*Organization, error) {
+	uc.logger.Infow("msg", "Creating organization", "name", name)
+
+	if err := validateOrgName(name); err != nil {
+		return nil, err
 	}
 
 	options := &createOptions{}
@@ -261,7 +274,7 @@ func (uc *OrganizationUseCase) doCreate(ctx context.Context, name string, opts .
 	return org, nil
 }
 
-func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgName string, opts *OrganizationUpdateOpts) (*Organization, error) {
+func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgID string, opts *OrganizationUpdateOpts) (*Organization, error) {
 	ctx, span := otelx.Start(ctx, organizationTracer, "OrganizationUseCase.Update")
 	defer span.End()
 
@@ -280,38 +293,56 @@ func (uc *OrganizationUseCase) Update(ctx context.Context, userID, orgName strin
 		opts = &o
 	}
 
+	if opts.NewName != nil {
+		if err := validateOrgName(*opts.NewName); err != nil {
+			return nil, err
+		}
+	}
+
 	userUUID, err := uuid.Parse(userID)
 	if err != nil {
 		return nil, NewErrInvalidUUID(err)
 	}
 
-	// Make sure that the organization exists and that the user is a member of it
-	membership, err := uc.membershipRepo.FindByOrgNameAndUser(ctx, orgName, userUUID)
+	orgUUID, err := uuid.Parse(orgID)
+	if err != nil {
+		return nil, NewErrInvalidUUID(err)
+	}
+
+	// Keep the membership lookup and the write scoped to the same organization ID.
+	membership, err := uc.membershipRepo.FindByOrgAndUser(ctx, orgUUID, userUUID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find memberships: %w", err)
 	} else if membership == nil {
 		return nil, NewErrNotFound("membership")
 	}
 
-	// These settings are organization-wide security controls, so they require an
-	// admin membership in the organization being updated. Authorizing against this
-	// membership, and not against the caller's current role, is what keeps a user
-	// from tampering with another organization they happen to belong to.
+	if opts.NewName != nil && membership.Role != authz.RoleOwner {
+		return nil, NewErrUnauthorizedStr("only organization owners can rename the organization")
+	}
+
 	if !membership.Role.IsAdmin() {
 		return nil, NewErrUnauthorizedStr("only organization admins can update the organization settings")
 	}
 
-	orgUUID, err := uuid.Parse(membership.Org.ID)
-	if err != nil {
-		return nil, NewErrInvalidUUID(err)
-	}
-
 	// Perform the update
-	org, err := uc.orgRepo.Update(ctx, orgUUID, opts)
+	org, oldName, err := uc.orgRepo.Update(ctx, orgUUID, opts)
 	if err != nil {
+		if IsErrAlreadyExists(err) {
+			return nil, NewErrAlreadyExistsStr("organization already exists")
+		}
+
 		return nil, fmt.Errorf("failed to update organization: %w", err)
 	} else if org == nil {
 		return nil, NewErrNotFound("organization")
+	}
+
+	// oldName is empty when the name did not change
+	if oldName != "" {
+		uc.auditor.Dispatch(ctx, &events.OrgRenamed{
+			OrgBase: &events.OrgBase{OrgID: &orgUUID, OrgName: org.Name},
+			OldName: oldName,
+		}, &orgUUID)
 	}
 
 	return org, nil

@@ -17,6 +17,7 @@ package action
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
@@ -46,6 +47,8 @@ type NewOrgUpdateOpts struct {
 	SkipRunnerEnvVars *bool
 	// EnvVarRedaction sets the redaction of env var values in new attestations. nil means no change
 	EnvVarRedaction *pb.EnvVarRedaction
+	// NewName renames the organization. nil means no change
+	NewName *string
 }
 
 func (action *OrgUpdate) Run(ctx context.Context, name string, opts *NewOrgUpdateOpts) (*OrgItem, error) {
@@ -60,6 +63,7 @@ func (action *OrgUpdate) Run(ctx context.Context, name string, opts *NewOrgUpdat
 		BlockAttestationsOnReleasedVersions: opts.BlockAttestationsOnReleasedVersions,
 		SkipRunnerEnvVars:                   opts.SkipRunnerEnvVars,
 		EnvVarRedaction:                     opts.EnvVarRedaction,
+		NewName:                             opts.NewName,
 	}
 
 	if opts.PoliciesAllowedHostnames != nil {
@@ -81,5 +85,19 @@ func (action *OrgUpdate) Run(ctx context.Context, name string, opts *NewOrgUpdat
 		return nil, err
 	}
 
+	if err := checkRenamed(opts.NewName, resp.GetResult()); err != nil {
+		return nil, err
+	}
+
 	return pbOrgItemToAction(resp.Result), nil
+}
+
+// checkRenamed fails when the organization in the response does not have the requested new name.
+// An older control plane ignores the new name and returns the old one.
+func checkRenamed(newName *string, org *pb.OrgItem) error {
+	if newName == nil || org.GetName() == *newName {
+		return nil
+	}
+
+	return errors.New("the control plane does not support renaming organizations")
 }
