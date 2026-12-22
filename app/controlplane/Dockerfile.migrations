@@ -1,6 +1,6 @@
 # Container image built by go-releaser that's used to run migrations against the database during deployment
 # See https://atlasgo.io/guides/deploying/image
-FROM arigaio/atlas:1.4.3@sha256:36aadda1328b5718600ceea9ac2586754d930a9f3f4752e2184dada8c7578635 as base
+FROM arigaio/atlas:1.4.4@sha256:8c75685fc2fc7b8ad838fc1022d56353fdc19bd4a8bc4a459447694c1c7f0fe3 as base
 
 FROM scratch
 # Update permissions to make it readable by the user
