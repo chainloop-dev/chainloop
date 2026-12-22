@@ -22,8 +22,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/testhelpers"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/organization"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/predicate"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/referrer"
@@ -229,6 +231,81 @@ func (s *referrerVisibilityIntegrationTestSuite) TestMatchesTheGeneratedPredicat
 		s.Equal(referenced(generatedVisibilityPredicate(orgs)), handWritten)
 		s.NotEmpty(handWritten, "the fixture must exercise this, not pass by returning nothing")
 	})
+}
+
+// A deleted workflow stays linked to its referrers, but its project and organization must not make
+// them visible, neither as the root of the discovery nor as a reference of another root.
+func (s *referrerVisibilityIntegrationTestSuite) TestDeletedWorkflowsDoNotGrantProjectVisibility() {
+	ctx := context.Background()
+	client := s.Data.DB
+
+	workflowByName := func(name string) *ent.Workflow {
+		return client.Workflow.Query().Where(workflow.Name(name)).OnlyX(ctx)
+	}
+	live, live2, deleted := workflowByName("live-allowed"), workflowByName("live-allowed-2"), workflowByName("deleted-allowed")
+
+	// The root is visible in every case through live-allowed-2
+	root := client.Referrer.UpdateOneID(s.twoLiveInAllowed).
+		AddReferenceIDs(s.deletedAndLiveInAllowed, s.deletedAllowedLiveOther).SaveX(ctx)
+
+	testCases := []struct {
+		name            string
+		orgs            []uuid.UUID
+		visibleProjects map[uuid.UUID][]uuid.UUID
+		target          uuid.UUID
+		// live workflow expected in the target, nil if the target must not be visible
+		wantWorkflow *ent.Workflow
+	}{
+		{
+			name:            "deleted workflow in a visible project, live one in a hidden project",
+			orgs:            []uuid.UUID{s.orgAllowed},
+			visibleProjects: map[uuid.UUID][]uuid.UUID{s.orgAllowed: {live2.ProjectID, deleted.ProjectID}},
+			target:          s.deletedAndLiveInAllowed,
+		},
+		{
+			name:            "deleted workflow in an unrestricted org, live one in a hidden project of another org",
+			orgs:            []uuid.UUID{s.orgAllowed, s.orgOther},
+			visibleProjects: map[uuid.UUID][]uuid.UUID{s.orgOther: {}},
+			target:          s.deletedAllowedLiveOther,
+		},
+		{
+			name:            "live workflow in a visible project, next to a deleted one",
+			orgs:            []uuid.UUID{s.orgAllowed},
+			visibleProjects: map[uuid.UUID][]uuid.UUID{s.orgAllowed: {live.ProjectID, live2.ProjectID}},
+			target:          s.deletedAndLiveInAllowed,
+			wantWorkflow:    live,
+		},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			rbac := biz.WithVisibleProjectIDs(tc.visibleProjects)
+
+			asRoot, _, err := s.Repos.Referrer.GetFromRoot(ctx, client.Referrer.GetX(ctx, tc.target).Digest, tc.orgs, nil, rbac)
+			s.Require().NoError(err)
+
+			parent, _, err := s.Repos.Referrer.GetFromRoot(ctx, root.Digest, tc.orgs, nil, rbac)
+			s.Require().NoError(err)
+			s.Require().NotNil(parent)
+			var asReference *biz.StoredReferrer
+			for _, ref := range parent.References {
+				if ref.ID == tc.target {
+					asReference = ref
+				}
+			}
+
+			for path, got := range map[string]*biz.StoredReferrer{"root": asRoot, "reference": asReference} {
+				if tc.wantWorkflow == nil {
+					s.Nil(got, path)
+					continue
+				}
+				s.Require().NotNil(got, path)
+				s.Equal([]uuid.UUID{tc.wantWorkflow.ID}, got.WorkflowIDs, path)
+				s.Equal([]uuid.UUID{tc.wantWorkflow.ProjectID}, got.ProjectIDs, path)
+				s.Equal([]uuid.UUID{tc.wantWorkflow.OrganizationID}, got.OrgIDs, path)
+			}
+		})
+	}
 }
 
 func (s *referrerVisibilityIntegrationTestSuite) referrerIDs(ctx context.Context, preds ...predicate.Referrer) []uuid.UUID {

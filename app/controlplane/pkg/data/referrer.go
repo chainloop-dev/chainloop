@@ -208,7 +208,7 @@ func (r *ReferrerRepo) GetFromRoot(ctx context.Context, digest string, orgIDs []
 		))
 	}
 
-	refs, err := r.data.DB.Referrer.Query().Where(predicateReferrer...).WithWorkflows().All(ctx)
+	refs, err := r.data.DB.Referrer.Query().Where(predicateReferrer...).WithWorkflows(onlyLiveWorkflows).All(ctx)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to query referrer: %w", err)
 	}
@@ -309,6 +309,13 @@ func referrerVisibleToOrgs(orgIDs []uuid.UUID) predicate.Referrer {
 			))
 		s.Where(sql.Exists(sub))
 	}
+}
+
+// onlyLiveWorkflows leaves soft-deleted workflows out of the loaded workflow edges. The visibility
+// check reads the projects and organizations from those edges, and a deleted workflow must never
+// make a referrer visible.
+func onlyLiveWorkflows(q *ent.WorkflowQuery) {
+	q.Where(workflow.DeletedAtIsNil())
 }
 
 // projectVisibilityPredicate builds a project predicate that accepts a project iff it belongs to
@@ -595,7 +602,7 @@ func (r *ReferrerRepo) referencesPage(ctx context.Context, rootID uuid.UUID, all
 	for _, row := range visible {
 		ids = append(ids, row.ReferredByID)
 	}
-	referenced, err := r.data.DB.Referrer.Query().Where(referrer.IDIn(ids...)).WithWorkflows().All(ctx)
+	referenced, err := r.data.DB.Referrer.Query().Where(referrer.IDIn(ids...)).WithWorkflows(onlyLiveWorkflows).All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load references: %w", err)
 	}

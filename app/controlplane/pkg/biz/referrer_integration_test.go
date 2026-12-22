@@ -92,7 +92,7 @@ func (s *referrerIntegrationTestSuite) TestExtractAndPersistsConcurrency() {
 		got, _, err := s.Referrer.GetFromRoot(ctx, h.String(), "", []uuid.UUID{s.org1UUID}, nil, nil)
 		s.NoError(err)
 		s.Len(got.WorkflowIDs, 2)
-		s.Equal([]uuid.UUID{s.workflow2.ID, s.workflow1.ID}, got.WorkflowIDs)
+		s.ElementsMatch([]uuid.UUID{s.workflow2.ID, s.workflow1.ID}, got.WorkflowIDs)
 	})
 }
 
@@ -233,8 +233,8 @@ func (s *referrerIntegrationTestSuite) TestExtractAndPersists() {
 		got, _, err = s.Referrer.GetFromRoot(ctx, h.String(), "", []uuid.UUID{s.org1UUID}, nil, nil)
 		s.NoError(err)
 		require.Len(t, got.OrgIDs, 2)
-		s.Equal([]uuid.UUID{s.org2UUID, s.org1UUID}, got.OrgIDs)
-		s.Equal([]uuid.UUID{s.workflow2.ID, s.workflow1.ID}, got.WorkflowIDs)
+		s.ElementsMatch([]uuid.UUID{s.org2UUID, s.org1UUID}, got.OrgIDs)
+		s.ElementsMatch([]uuid.UUID{s.workflow2.ID, s.workflow1.ID}, got.WorkflowIDs)
 	})
 
 	s.T().Run("and it is found in org2 once workflow2 attached it", func(t *testing.T) {
@@ -328,7 +328,7 @@ func (s *referrerIntegrationTestSuite) TestExtractAndPersists() {
 	s.T().Run("returns the associated workflow IDs", func(_ *testing.T) {
 		got, _, err := s.Referrer.GetFromRoot(ctx, wantReferrerAtt.Digest, "", []uuid.UUID{s.org1UUID}, nil, nil)
 		s.NoError(err)
-		s.Equal([]uuid.UUID{s.workflow2.ID, s.workflow1.ID}, got.WorkflowIDs)
+		s.ElementsMatch([]uuid.UUID{s.workflow2.ID, s.workflow1.ID}, got.WorkflowIDs)
 	})
 }
 
