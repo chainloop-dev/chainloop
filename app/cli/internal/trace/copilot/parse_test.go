@@ -243,6 +243,9 @@ func TestEstimateCost(t *testing.T) {
 		{model: "claude-sonnet-5.6", want: 2 + 10 + 0.1},
 		{model: "claude-sonnet-5.5", want: 2 + 10 + 0.1},
 		{model: "claude-haiku-5.5", want: 0.1 + 0.5 + 0.01},
+		{model: "gpt-6.3-astra", want: 8 + 40 + 0.4},
+		{model: "gpt-6.2-astra", want: 8 + 40 + 0.4},
+		{model: "gpt-6.2-sol", want: 2 + 10 + 0.1},
 		{model: "gpt-6.1-terra", want: 1 + 5 + 0.05},
 		{model: "some-new-model", want: 3 + 15 + 0.3, wantWarning: true},
 	}
