@@ -90,7 +90,9 @@ func (r *OrganizationRepo) FindByName(ctx context.Context, name string) (*biz.Or
 	return entOrgToBizOrg(org), nil
 }
 
-func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts *biz.OrganizationUpdateOpts) (*biz.Organization, error) {
+// Update applies the update. A rename locks the row first, so that two renames of the same
+// organization run one after the other and each one reads the right old name.
+func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts *biz.OrganizationUpdateOpts) (*biz.Organization, string, error) {
 	ctx, span := otelx.Start(ctx, organizationRepoTracer, "OrganizationRepo.Update")
 	defer span.End()
 
@@ -98,7 +100,45 @@ func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts 
 		updateOpts = &biz.OrganizationUpdateOpts{}
 	}
 
-	query := r.data.DB.Organization.UpdateOneID(id).
+	var (
+		oldName string
+		saved   *ent.Organization
+		err     error
+	)
+	if updateOpts.NewName == nil {
+		saved, err = saveOrgUpdate(ctx, r.data.DB, id, updateOpts, "")
+	} else {
+		err = WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
+			current, err := tx.Organization.Query().
+				Where(organization.ID(id), organization.DeletedAtIsNil()).
+				Select(organization.FieldName).
+				ForUpdate().
+				Only(ctx)
+			if err != nil {
+				return fmt.Errorf("locking the organization: %w", err)
+			}
+
+			newName := ""
+			if current.Name != *updateOpts.NewName {
+				oldName, newName = current.Name, *updateOpts.NewName
+			}
+
+			// Return the row that this transaction wrote, not a later read that a second rename can change
+			saved, err = saveOrgUpdate(ctx, tx.Client(), id, updateOpts, newName)
+			return err
+		})
+	}
+	if err != nil {
+		return nil, "", err
+	}
+
+	return entOrgToBizOrg(saved), oldName, nil
+}
+
+// saveOrgUpdate writes the settings of updateOpts, and the name when newName is not empty.
+// It returns the updated row.
+func saveOrgUpdate(ctx context.Context, client *ent.Client, id uuid.UUID, updateOpts *biz.OrganizationUpdateOpts, newName string) (*ent.Organization, error) {
+	query := client.Organization.UpdateOneID(id).
 		Where(organization.DeletedAtIsNil()).
 		SetNillableBlockOnPolicyViolation(updateOpts.BlockOnPolicyViolation).
 		SetNillablePreventImplicitWorkflowCreation(updateOpts.PreventImplicitWorkflowCreation).
@@ -107,6 +147,10 @@ func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts 
 		SetNillableBlockAttestationsOnReleasedVersions(updateOpts.BlockAttestationsOnReleasedVersions).
 		SetNillableSkipRunnerEnvVars(updateOpts.SkipRunnerEnvVars).
 		SetUpdatedAt(time.Now())
+
+	if newName != "" {
+		query.SetName(newName)
+	}
 
 	if updateOpts.PoliciesAllowedHostnames != nil {
 		query.SetPoliciesAllowedHostnames(updateOpts.PoliciesAllowedHostnames)
@@ -130,10 +174,15 @@ func (r *OrganizationRepo) Update(ctx context.Context, id uuid.UUID, updateOpts 
 
 	org, err := query.Save(ctx)
 	if err != nil {
+		// The unique index on the name rejects a name that another organization uses
+		if ent.IsConstraintError(err) {
+			return nil, biz.NewErrAlreadyExists(err)
+		}
+
 		return nil, fmt.Errorf("failed to update organization: %w", err)
 	}
 
-	return r.FindByID(ctx, org.ID)
+	return org, nil
 }
 
 // FindWithTokenInactivityThreshold returns organizations that have the api_token_inactivity_threshold_days set.

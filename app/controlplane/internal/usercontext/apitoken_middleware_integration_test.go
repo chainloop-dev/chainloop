@@ -437,3 +437,43 @@ func TestAPITokenMiddlewareRefusesARowThatDisagreesWithItsClaims(t *testing.T) {
 		})
 	}
 }
+
+// After a rename, an API token of the organization keeps working at both entry points. It still
+// selects its own organization by ID, also when another organization takes the old name.
+func TestAPITokenMiddlewareAfterOrganizationRename(t *testing.T) {
+	if !testhelpers.IntegrationTestsEnabled() {
+		t.Skip()
+	}
+
+	tu := testhelpers.NewTestingUseCases(t)
+	defer tu.DB.Close(t)
+	ctx := context.Background()
+
+	org, err := tu.Organization.CreateWithRandomName(ctx)
+	require.NoError(t, err)
+	orgID := uuid.MustParse(org.ID)
+	oldName := org.Name
+
+	row, err := tu.Repos.APITokenRepo.Create(ctx, &biz.APITokenCreateOpts{
+		Name: "before-rename", OrganizationID: &orgID, Policies: []*authz.Policy{},
+		Scope: biz.ToPtr(authz.ResourceTypeOrganization), ScopeID: &orgID,
+	})
+	require.NoError(t, err)
+	signed, err := tu.APIToken.RegenerateJWT(ctx, row.ID, time.Hour)
+	require.NoError(t, err)
+
+	_, _, err = tu.Repos.OrganizationRepo.Update(ctx, orgID, &biz.OrganizationUpdateOpts{NewName: biz.ToPtr(oldName + "-renamed")})
+	require.NoError(t, err)
+	newHolder, err := tu.Organization.Create(ctx, oldName)
+	require.NoError(t, err)
+	require.NotEqual(t, org.ID, newHolder.ID)
+
+	for entry, got := range authenticateAtBothEntryPoints(t, tu, signed.JWT, "") {
+		t.Run(entry, func(t *testing.T) {
+			require.NoError(t, got.err)
+			require.NotNil(t, got.org)
+			assert.Equal(t, org.ID, got.org.ID)
+			assert.Equal(t, oldName+"-renamed", got.org.Name)
+		})
+	}
+}

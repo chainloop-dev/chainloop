@@ -146,39 +146,57 @@ func WithAttestationContextFromAPIToken(apiTokenUC *biz.APITokenUseCase, orgUC *
 	}
 }
 
-// setCurrentOrgAndAPIToken loads the token's row and checks it against the signed claims. Then it
-// puts the organization and the token in the context, and returns the row. The claims fix the
-// token's scope, organization, project and workflow. The row must match them. The policies, the
-// product project list and the revocation come only from the row.
-func setCurrentOrgAndAPIToken(ctx context.Context, apiTokenUC *biz.APITokenUseCase, orgUC *biz.OrganizationUseCase, claims *apitoken.CustomClaims, logger *log.Helper) (context.Context, *biz.APIToken, error) {
+// invalidAPITokenError marks an API token that the server rejects: unknown, revoked, or with a row
+// that disagrees with its claims. Other errors of VerifyAPIToken are server errors.
+type invalidAPITokenError struct{ error }
+
+func (e invalidAPITokenError) Unwrap() error { return e.error }
+
+// IsInvalidAPIToken reports whether VerifyAPIToken rejected the token itself.
+func IsInvalidAPIToken(err error) bool {
+	var target invalidAPITokenError
+	return errors.As(err, &target)
+}
+
+// VerifyAPIToken loads the token's row and checks it against the signed claims. The claims fix the
+// token's scope, organization, project and workflow. The revocation comes only from the row.
+func VerifyAPIToken(ctx context.Context, apiTokenUC *biz.APITokenUseCase, claims *apitoken.CustomClaims, logger *log.Helper) (*biz.APIToken, error) {
 	if claims == nil || claims.ID == "" {
-		return nil, nil, errors.New("error retrieving the key ID from the API token")
+		return nil, invalidAPITokenError{errors.New("error retrieving the key ID from the API token")}
 	}
 
-	// Check that the token exists and is not revoked
 	token, err := apiTokenUC.FindByID(ctx, claims.ID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("error retrieving the API token: %w", err)
-	} else if token == nil {
-		return nil, nil, errors.New("API token not found")
+	if biz.IsNotFound(err) || biz.IsErrInvalidUUID(err) {
+		return nil, invalidAPITokenError{fmt.Errorf("error retrieving the API token: %w", err)}
+	} else if err != nil {
+		return nil, fmt.Errorf("error retrieving the API token: %w", err)
 	}
 
 	if err := token.VerifyClaims(claims); err != nil {
 		// A row should never disagree with its signed claims. If it does, something wrote the row
-		// incorrectly. The log line gives the reason and never includes the raw JWT. The caller
-		// learns only that the token could not be verified.
+		// incorrectly. The log line never includes the raw JWT.
 		if errors.Is(err, biz.ErrAPITokenClaimsMismatch) {
 			logger.Errorw("msg", "[authN] API token row disagrees with its signed claims", "id", claims.ID, "error", err)
-			return nil, nil, biz.ErrAPITokenClaimsMismatch
+			return nil, invalidAPITokenError{biz.ErrAPITokenClaimsMismatch}
 		}
 
-		return nil, nil, err
+		return nil, invalidAPITokenError{err}
 	}
 
-	// Note: Expiration time does not need to be checked because that's done at the JWT
-	// verification layer, which happens before this middleware is called
+	// Expiration is checked at the JWT verification layer, before this function runs
 	if token.RevokedAt != nil {
-		return nil, nil, errors.New("API token revoked")
+		return nil, invalidAPITokenError{errors.New("API token revoked")}
+	}
+
+	return token, nil
+}
+
+// setCurrentOrgAndAPIToken verifies the token, puts its organization and the token in the context,
+// and returns the row. The policies and the product project list come only from the row.
+func setCurrentOrgAndAPIToken(ctx context.Context, apiTokenUC *biz.APITokenUseCase, orgUC *biz.OrganizationUseCase, claims *apitoken.CustomClaims, logger *log.Helper) (context.Context, *biz.APIToken, error) {
+	token, err := VerifyAPIToken(ctx, apiTokenUC, claims, logger)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	// Handle instance admin tokens

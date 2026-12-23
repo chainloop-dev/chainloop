@@ -54,6 +54,17 @@ func TestOrganizationEvents(t *testing.T) {
 			},
 			expected: "testdata/organization/user_removed.json",
 		},
+		{
+			name: "Organization renamed",
+			event: &events.OrgRenamed{
+				OrgBase: &events.OrgBase{
+					OrgID:   uuidPtr(orgUUID),
+					OrgName: "skynet",
+				},
+				OldName: "cyberdyne",
+			},
+			expected: "testdata/organization/org_renamed.json",
+		},
 	}
 
 	for _, tt := range tests {
