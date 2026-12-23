@@ -38,8 +38,8 @@ Org owners get the ability to rename their organization, from the API and the CL
 
 ## Goals and Non-Goals
 
-- Goal: an org owner renames the organization, and the CLI warns what keeps the old name.
-- In scope: the CLI that performs the rename updates its matching saved selection so the owner's next command still selects the same organization (R-004).
+- Goal: an org owner renames the organization, from the API or the CLI. The CLI warns about the impact (R-004).
+- In scope: the CLI that performs the rename updates its saved selection when it matches the old name (R-004).
 - Non-goal: update other copies of the old name (D-001).
 - Non-goal: accept the old name as an alias. Follow-up: none.
 - Non-goal: reserve the old name (D-002).
@@ -61,7 +61,7 @@ The control plane MUST add an audit log entry for each rename, with the actor, t
 
 ### R-004: The CLI warns the owner and updates the saved selection
 The CLI MUST reject a rename command that includes any organization settings flags. Else an older control plane can apply the settings and ignore the rename. An older control plane ignores the new name. Then the CLI MUST report that the control plane does not support renaming organizations.
-Before sending a rename, the CLI MUST explain the impact and ask for confirmation. The owner can skip the prompt with `--yes`. After the rename, the CLI SHOULD update the saved organization if it matches the old name. The CLI SHOULD repeat the warning after the rename so owners who skip the prompt still get it.
+Before sending a rename, the CLI MUST explain the impact and ask for confirmation. The owner can skip the prompt with `--yes`. After the rename, the CLI MUST update the saved organization if it matches the old name. The CLI SHOULD repeat the warning after the rename so owners who skip the prompt still get it.
 - Done when: the prompt names the old and the new name. It warns that automations can need new API tokens, and that the old name becomes free.
 
 ## Constraints
@@ -99,7 +99,7 @@ sequenceDiagram
 ## Decision Record
 
 ### D-001: Keep the copies of the old name, and list them
-The control plane changes only the name of the organization. The appendix of this spec lists the copies of the old name. The CLI warns about them, and it can update its saved selection as described in R-004.
+The control plane changes only the name of the organization. The appendix of this spec lists the copies of the old name. The CLI warns about API tokens and the freed old name (R-004).
 - Why: many copies are out of reach of the control plane (signed attestations, user files, CI configuration, IdP groups, sent links). Updating only some copies does not make the rename safe, and it adds a sync path for each copy.
 - Alternatives considered:
   - Update every copy that the control plane stores: it cannot reach the copies outside the product, and signatures forbid changes to attestations.
@@ -123,7 +123,7 @@ None.
 | Risk | Mitigation |
 |------|------------|
 | An owner renames without knowing what keeps the old name | The CLI warns the owner and asks for confirmation before the rename. |
-| Old CI pipelines fail after the rename, because their API tokens and configuration have the old name | The CLI warning says that automations can need new API tokens. The appendix lists the migration steps, and the docs page is a follow-up. |
+| CI pipelines that set the organization by name can fail from the rename until the owner updates them. With the new name in a repository config file or a trace attestation, the CLI rejects the old API token. With the old name, lookups by name can fail or select its new holder. New tokens can exist only after the rename. | The CLI warning says that automations can need new API tokens. The appendix lists the migration steps, and the docs page is a follow-up. |
 | Another organization takes the old name, and IdP groups, onboarding, or metrics export configuration then point to it | The CLI warning does not cover this configuration. The appendix of this spec lists what operators disable before the rename, and the restart of the control plane. It also lists what they configure afterward. The docs page is a follow-up. Configuration by organization ID is a follow-up ([#3896](https://github.com/chainloop-dev/chainloop/issues/3896)). |
 
 ## Appendix: Consequences of a rename
@@ -149,7 +149,7 @@ These link to the organization by ID, so the rename does not affect them:
 | Where | After a rename | What the user does |
 |-------|----------------|--------------------|
 | API tokens (the organization name in the token) | The server still accepts the token, because it resolves the organization by ID. The CLI rejects the token when a repository config file or a trace attestation sets the organization to the new name. | Create new API tokens where the pipeline sets the organization. |
-| CLI selected organization, the organization flag and environment variable, and the CLI configuration file in the repository | A lookup for the old name can fail or select its new holder if the user has access. | Update explicit selections and repository config. The renaming CLI should update its saved value when it matches the old name (R-004). |
+| CLI selected organization, the organization flag and environment variable, and the CLI configuration file in the repository | A lookup for the old name can fail or select its new holder if the user has access. | Update explicit selections and repository config. The renaming CLI updates its saved value when it matches the old name (R-004). |
 | Contracts and manifests with an organization in their metadata, policy and framework references with an organization | Old references can fail. Name-based resource commands can select the new holder if the user has access. | Update the organization in the files. |
 | SSO group names that contain the organization name | Login provisioning skips the users, or fails. If another organization takes the old name, the groups add users to it. | Disable mappings that use the old name before the rename. Configure the mappings with the new name afterward. |
 | Organization onboarding in the deployment configuration | The control plane skips the organization. If another organization takes the old name, the onboarding adds users to it. | Disable entries that use the old name before the rename. Configure the entries with the new name afterward. |
@@ -168,10 +168,9 @@ Before the rename:
 
 After the rename:
 
-1. Update the organization in repository config files, CI variables (`CHAINLOOP_ORGANIZATION`), `--org` flags, contracts, manifests and policy references.
-2. Create new API tokens for the pipelines that set the organization, and revoke the old tokens.
-3. Ask each member to select the new organization in the CLI. The CLI that ran the rename should update its own saved selection (R-004).
-4. Ask the operator to configure the SSO, onboarding and metrics export entries with the new name. Then change the organization in the metrics scrape URL to the new name.
-5. Replace bookmarks and shared links that contain the old name.
+1. Create new API tokens for the pipelines that set the organization. Change each pipeline in one step. Set the new token. Set the new name in its repository config files, CI variables (`CHAINLOOP_ORGANIZATION`) and `--org` flags, and in its contracts, manifests and policy references. These pipelines can fail from the rename until this step. Then revoke the old tokens.
+2. Ask each member to select the new organization in the CLI. The CLI that ran the rename updates its own saved selection (R-004).
+3. Ask the operator to configure the SSO, onboarding and metrics export entries with the new name. Then change the organization in the metrics scrape URL to the new name.
+4. Replace bookmarks and shared links that contain the old name.
 
 Pipelines that use only an API token, and the signed attestations, need no change.
