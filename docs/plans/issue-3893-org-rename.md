@@ -158,6 +158,7 @@ ERR if any flags in the group [new-name block] are set none of the others can be
 | `app/controlplane/internal/usercontext/apitoken_middleware.go` | Export `VerifyAPIToken`: the token row checks of the gRPC middleware (lookup, claims, revocation), so that the metrics endpoint uses the same checks. |
 | `app/controlplane/internal/service/prometheus.go` | Verify the token with `VerifyAPIToken` and find its organization by ID. Do not trust the `org_name` claim, because another organization can take the old name. |
 | `app/controlplane/internal/service/prometheus_test.go` | A token of a renamed organization cannot read the metrics under the old name. Revoked and unknown tokens get an authentication error. |
+| `app/controlplane/internal/usercontext/apitoken_middleware_integration_test.go` | After a rename, a token of the organization passes the API and the attestation entry points. It selects its own organization, also when another organization takes the old name. |
 
 </details>
 
@@ -199,7 +200,7 @@ Add `optional string new_name = 12` as in the API snippet. The service passes it
 | File | Change |
 |------|--------|
 | `app/cli/cmd/organization_update.go` | Add the flag, confirmation prompt, saved organization update, and warning. |
-| `app/cli/cmd/organization_update_test.go` | Cover a canceled rename, a rejected mixed update, and the update of a matching saved organization. |
+| `app/cli/cmd/organization_update_test.go` | Cover a canceled rename and the text of its prompt, and a rejected mixed update. Cover a rename with `--yes` against a fake control plane: no prompt, the repeated warning, and the update of a matching saved organization. |
 | `app/cli/pkg/action/org_update.go` | Send `NewName` only when `--new-name` is set, and call `checkRenamed`. |
 | `app/cli/pkg/action/org_update_test.go` | New file. Add `TestCheckRenamed`. |
 | `app/cli/documentation/cli-reference.md` | Regenerate. |
@@ -218,7 +219,6 @@ None.
 |--------------|--------|-----------|
 | Update stored copies: token claims, Prometheus config, onboarding config | Non-goal of the spec (D-001) | none |
 | Compare the CLI token check by org ID, not by name | Non-goal of the spec | none |
-| A rename action in a web UI | Non-goal of the spec | none |
 
 | Risk | Mitigation |
 |------|------------|

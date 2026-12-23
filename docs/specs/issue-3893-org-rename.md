@@ -46,7 +46,6 @@ Org owners get the ability to rename their organization, from the API and the CL
 - Non-goal: change the CLI check that compares the organization in an API token with the selected organization. The CLI warning says that automations can need new API tokens. Follow-up: none.
 - Non-goal: a migration guide in the docs. The appendix of this spec lists the consequences and the migration steps. Follow-up: a docs page, after this PR merges.
 - Non-goal: rename other resources. Each resource links to its organization by ID, so no other record changes.
-- Non-goal: a rename action in a web UI. A UI can use the same API.
 
 ## Requirements
 
@@ -144,7 +143,6 @@ These link to the organization by ID, so the rename does not affect them:
 - API tokens and robot accounts on the server.
 - Integrations, CAS backends and policies of the organization.
 - A pipeline that authenticates only with an API token and does not set the organization.
-- The metrics endpoint, with the new name in the URL (R-001).
 
 ### What keeps the old name
 
@@ -155,7 +153,7 @@ These link to the organization by ID, so the rename does not affect them:
 | Contracts and manifests with an organization in their metadata, policy and framework references with an organization | Old references can fail. Name-based resource commands can select the new holder if the user has access. | Update the organization in the files. |
 | SSO group names that contain the organization name | Login provisioning skips the users, or fails. If another organization takes the old name, the groups add users to it. | Disable mappings that use the old name before the rename. Configure the mappings with the new name afterward. |
 | Organization onboarding in the deployment configuration | The control plane skips the organization. If another organization takes the old name, the onboarding adds users to it. | Disable entries that use the old name before the rename. Configure the entries with the new name afterward. |
-| The metrics endpoint URL in the scrape configuration of the user | The endpoint rejects the old name with the API token of the renamed organization. | Change the organization in the scrape URL to the new name. |
+| The metrics endpoint URL in the scrape configuration of the user | The endpoint rejects the old name with the API token of the renamed organization. The new name works after the operator configures the metrics export with it. | Change the organization in the scrape URL to the new name, after the operator configures the metrics export. |
 | Metrics export configuration by organization name | Metrics stop for the organization. Each control plane replica keeps the metrics of the old name in memory until it restarts. If another organization takes the old name, it gets the metrics of the old name and its own. | Disable entries that use the old name before the rename, and restart the control plane. Configure the entries with the new name afterward. |
 | Signed attestations | They keep the old name. | Nothing. They cannot change. |
 | Links in notifications and webhooks | Links keep the old name. A name-based link can fail or lead to the new holder if the user has access. | Replace old bookmarks or shared links with new ones. |
@@ -173,8 +171,7 @@ After the rename:
 1. Update the organization in repository config files, CI variables (`CHAINLOOP_ORGANIZATION`), `--org` flags, contracts, manifests and policy references.
 2. Create new API tokens for the pipelines that set the organization, and revoke the old tokens.
 3. Ask each member to select the new organization in the CLI. The CLI that ran the rename should update its own saved selection (R-004).
-4. Change the organization in the metrics scrape URL to the new name.
-5. Ask the operator to configure the SSO, onboarding and metrics export entries with the new name.
-6. Replace bookmarks and shared links that contain the old name.
+4. Ask the operator to configure the SSO, onboarding and metrics export entries with the new name. Then change the organization in the metrics scrape URL to the new name.
+5. Replace bookmarks and shared links that contain the old name.
 
 Pipelines that use only an API token, and the signed attestations, need no change.
