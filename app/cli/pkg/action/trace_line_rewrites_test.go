@@ -17,12 +17,14 @@ package action
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	tracegit "github.com/chainloop-dev/chainloop/app/cli/internal/trace/git"
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -293,6 +295,20 @@ func (failingRenamesClient) Renames(string, string, string) (map[string]string, 
 	return nil, errors.New("read failed")
 }
 
+// renamesClient returns the same rename map for every pair, and counts the
+// calls, so tests can see how many pairs the hook actually processed.
+type renamesClient struct {
+	tracegit.Client
+	renames map[string]string
+	calls   int
+}
+
+func (c *renamesClient) Renames(string, string, string) (map[string]string, error) {
+	c.calls++
+
+	return c.renames, nil
+}
+
 // A commit that changes a renamed file, when the renames cannot be read, is
 // reported, so that the push keeps it untracked and reads it again.
 func TestScanReplacements_ReportsFailedRenames(t *testing.T) {
@@ -314,4 +330,83 @@ func TestScanReplacements_ReportsFailedRenames(t *testing.T) {
 	_, failed := scanReplacements(client, r.store, r.dir, records, loadLedgers(r.store, zerolog.Nop()), zerolog.Nop())
 
 	assert.Equal(t, map[string]bool{human: true}, failed)
+}
+
+// rewrittenOldPaths deduplicates the old paths of a destination across
+// old commits and caps them at maxOldPathsPerDestination, so a long
+// rewrite history cannot grow the rename work without bound.
+func TestRewrittenOldPaths(t *testing.T) {
+	t.Run("deduplicates old paths across old commits", func(t *testing.T) {
+		client := &renamesClient{Client: tracegit.NewGitClient(), renames: map[string]string{"a.go": "b.go"}}
+		bySHA := map[string]*state.CommitRecord{
+			"old1": {SHA: "old1", RenamedFrom: map[string][]string{"b.go": {"c.go"}}},
+			"old2": {SHA: "old2", RenamedFrom: map[string][]string{"b.go": {"c.go", "d.go"}}},
+		}
+
+		got := rewrittenOldPaths(client, ".", "new", []string{"old1", "old2"}, bySHA, zerolog.Nop())
+
+		assert.Equal(t, []string{"a.go", "c.go", "d.go"}, got["b.go"])
+	})
+
+	t.Run("caps old paths at the limit", func(t *testing.T) {
+		renames := make(map[string]string, maxOldPathsPerDestination+3)
+		for i := range maxOldPathsPerDestination + 3 {
+			renames[fmt.Sprintf("old-%d.go", i)] = "new.go"
+		}
+		client := &renamesClient{Client: tracegit.NewGitClient(), renames: renames}
+
+		got := rewrittenOldPaths(client, ".", "new", []string{"old"}, nil, zerolog.Nop())
+
+		require.Len(t, got["new.go"], maxOldPathsPerDestination)
+		for _, old := range got["new.go"] {
+			assert.True(t, strings.HasPrefix(old, "old-") && strings.HasSuffix(old, ".go"), "kept alias %q comes from the input", old)
+		}
+	})
+
+	t.Run("caps renames processed per pair", func(t *testing.T) {
+		renames := make(map[string]string, maxRenamesPerPair+3)
+		for i := range maxRenamesPerPair + 3 {
+			renames[fmt.Sprintf("old-%d.go", i)] = fmt.Sprintf("new-%d.go", i)
+		}
+		client := &renamesClient{Client: tracegit.NewGitClient(), renames: renames}
+
+		got := rewrittenOldPaths(client, ".", "new", []string{"old"}, nil, zerolog.Nop())
+
+		total := 0
+		for _, olds := range got {
+			total += len(olds)
+		}
+		assert.LessOrEqual(t, total, maxRenamesPerPair)
+	})
+}
+
+// handlePostRewrite deduplicates (old, new) pairs and stops after
+// maxRewriteMappings distinct pairs, so a long input cannot grow the
+// rename work without bound.
+func TestHandlePostRewrite_DeduplicatesAndCapsMappings(t *testing.T) {
+	_, gitDir := initGitRepo(t)
+	store := state.NewGitStore(gitDir)
+	require.NoError(t, store.InitTraceDir())
+
+	const newSHA = "cccccccccccccccccccccccccccccccccccccccc"
+	require.NoError(t, store.SaveCommitRecord(&state.CommitRecord{SHA: newSHA}))
+
+	var input strings.Builder
+	for i := range maxRewriteMappings + 5 {
+		oldSHA := fmt.Sprintf("old-%d", i)
+		require.NoError(t, store.SaveCommitRecord(&state.CommitRecord{
+			SHA:        oldSHA,
+			SessionIDs: []string{fmt.Sprintf("session-%d", i)},
+		}))
+		fmt.Fprintf(&input, "%s %s\n", oldSHA, newSHA)
+	}
+	// A duplicate of the first pair must not add a second old commit.
+	input.WriteString("old-0 " + newSHA + "\n")
+
+	require.NoError(t, handlePostRewrite(strings.NewReader(input.String()), zerolog.Nop()))
+
+	rec := mustLoadRecord(t, store, newSHA)
+	require.Len(t, rec.SessionIDs, maxRewriteMappings, "only the first maxRewriteMappings distinct pairs are carried over")
+	assert.Equal(t, "session-0", rec.SessionIDs[0])
+	assert.NotContains(t, rec.SessionIDs, fmt.Sprintf("session-%d", maxRewriteMappings))
 }

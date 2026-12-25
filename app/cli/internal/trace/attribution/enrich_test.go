@@ -16,6 +16,7 @@
 package attribution
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials/aicodingsession"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -557,4 +559,43 @@ func TestReplacedLines(t *testing.T) {
 	assert.ElementsMatch(t, fps("b"), ReplacedLines(o, []byte("a\nb\nB\n")).Added)
 	assert.Empty(t, ReplacedLines(o, []byte("b\nb\na\n")).Added)
 	assert.True(t, ReplacedLines(nil, []byte("a\n")).IsEmpty())
+}
+
+// oldPathsByDestination deduplicates the aliases of a destination across
+// commits and caps them at maxOldPathsPerFile, so a long rewrite history
+// cannot grow the enrichment work without bound.
+func TestOldPathsByDestination(t *testing.T) {
+	t.Run("deduplicates aliases across commits", func(t *testing.T) {
+		commits := []CommitLines{
+			{Files: []tracegit.FileLines{{Path: testFile, OldPath: oldFile, OldPaths: []string{"older.go"}}}},
+			{Files: []tracegit.FileLines{{Path: testFile, OldPath: oldFile, OldPaths: []string{"older.go", "oldest.go"}}}},
+		}
+
+		got := oldPathsByDestination(commits)
+
+		assert.ElementsMatch(t, []string{oldFile, "older.go", "oldest.go"}, got[testFile])
+	})
+
+	t.Run("caps aliases at the limit, keeping the first ones", func(t *testing.T) {
+		var commits []CommitLines
+		for i := range maxOldPathsPerFile + 3 {
+			commits = append(commits, CommitLines{Files: []tracegit.FileLines{
+				{Path: testFile, OldPaths: []string{fmt.Sprintf("old-%d.go", i)}},
+			}})
+		}
+
+		got := oldPathsByDestination(commits)
+
+		require.Len(t, got[testFile], maxOldPathsPerFile)
+		assert.Equal(t, "old-0.go", got[testFile][0])
+		assert.Equal(t, fmt.Sprintf("old-%d.go", maxOldPathsPerFile-1), got[testFile][maxOldPathsPerFile-1])
+	})
+
+	t.Run("empty aliases are dropped", func(t *testing.T) {
+		commits := []CommitLines{{Files: []tracegit.FileLines{
+			{Path: testFile, OldPaths: []string{"", ""}},
+		}}}
+
+		assert.Empty(t, oldPathsByDestination(commits))
+	})
 }

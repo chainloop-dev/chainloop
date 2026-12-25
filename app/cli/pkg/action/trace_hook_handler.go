@@ -45,6 +45,22 @@ import (
 	"github.com/rs/zerolog"
 )
 
+// maxRewriteMappings bounds the (old, new) pairs a post-rewrite hook reads
+// from stdin. A rewrite of a long branch can name many commits, and each
+// pair costs a rename lookup, so the hook stops after this many distinct
+// pairs instead of growing with the input.
+const maxRewriteMappings = 1024
+
+// maxOldPathsPerDestination bounds the old paths kept for one destination
+// path while carrying renames over a rewrite. A chain of rewrites can
+// name many old paths for the same file; the first ones win, so the most
+// recent renames stay reachable.
+const maxOldPathsPerDestination = 16
+
+// maxRenamesPerPair bounds the rename entries processed for one (old, new)
+// pair, so a single pair with a huge rename map cannot exhaust the hook.
+const maxRenamesPerPair = 1024
+
 // HandleCommitMsgHook appends a Chainloop-Trace-Sessions trailer to the commit
 // message when AI sessions have modified files staged for commit, or when the
 // commit amends one that has the trailer.
@@ -394,9 +410,12 @@ func handlePostRewrite(r io.Reader, log zerolog.Logger) error {
 
 	// A squash maps several old commits onto one new commit, so collect the
 	// sessions of all of them before writing, and every old commit of each new
-	// one for the renames that the rewrite made.
+	// one for the renames that the rewrite made. Duplicate pairs are dropped
+	// while reading, and the total is capped, so a long input cannot grow the
+	// work without bound.
 	inherited := make(map[string][]string)
 	rewrites := make(map[string][]string)
+	seenPairs := make(map[[2]string]struct{})
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
@@ -405,6 +424,16 @@ func handlePostRewrite(r io.Reader, log zerolog.Logger) error {
 		}
 
 		oldSHA, newSHA := fields[0], fields[1]
+		pair := [2]string{oldSHA, newSHA}
+		if _, dup := seenPairs[pair]; dup {
+			continue
+		}
+		seenPairs[pair] = struct{}{}
+		if len(seenPairs) > maxRewriteMappings {
+			log.Debug().Int("mappings", maxRewriteMappings).Msg("post-rewrite: rewrite mapping limit reached, ignoring further mappings")
+			break
+		}
+
 		rewrites[newSHA] = append(rewrites[newSHA], oldSHA)
 		if old, ok := bySHA[oldSHA]; ok && len(old.SessionIDs) > 0 {
 			inherited[newSHA] = append(inherited[newSHA], old.SessionIDs...)
@@ -448,16 +477,28 @@ func handlePostRewrite(r io.Reader, log zerolog.Logger) error {
 // still carries the sessions.
 func rewrittenOldPaths(client tracegit.Client, repoRoot, newSHA string, oldSHAs []string, bySHA map[string]*state.CommitRecord, log zerolog.Logger) map[string][]string {
 	var out map[string][]string
+	seen := make(map[string]map[string]struct{})
 	add := func(path, old string) {
 		if path == "" || old == "" || path == old {
+			return
+		}
+		set, ok := seen[path]
+		if !ok {
+			set = make(map[string]struct{})
+			seen[path] = set
+		}
+		if _, dup := set[old]; dup {
+			return
+		}
+		set[old] = struct{}{}
+		if len(out[path]) >= maxOldPathsPerDestination {
+			log.Debug().Str("path", path).Int("limit", maxOldPathsPerDestination).Msg("rename alias limit reached, ignoring further old paths")
 			return
 		}
 		if out == nil {
 			out = make(map[string][]string)
 		}
-		if !slices.Contains(out[path], old) {
-			out[path] = append(out[path], old)
-		}
+		out[path] = append(out[path], old)
 	}
 
 	for _, oldSHA := range oldSHAs {
@@ -471,7 +512,13 @@ func rewrittenOldPaths(client tracegit.Client, repoRoot, newSHA string, oldSHAs 
 			continue
 		}
 
+		processed := 0
 		for from, to := range renames {
+			if processed >= maxRenamesPerPair {
+				log.Debug().Str("old", oldSHA).Str("new", newSHA).Int("limit", maxRenamesPerPair).Msg("rename limit reached for a rewritten commit, ignoring further renames")
+				break
+			}
+			processed++
 			add(to, from)
 		}
 
@@ -504,14 +551,27 @@ func mergeRenamedFrom(existing, extra map[string][]string) map[string][]string {
 	}
 
 	out := make(map[string][]string, len(existing)+len(extra))
+	seen := make(map[string]map[string]struct{})
+	add := func(path, old string) {
+		set, ok := seen[path]
+		if !ok {
+			set = make(map[string]struct{})
+			seen[path] = set
+		}
+		if _, dup := set[old]; dup {
+			return
+		}
+		set[old] = struct{}{}
+		out[path] = append(out[path], old)
+	}
 	for path, olds := range existing {
-		out[path] = slices.Clone(olds)
+		for _, old := range olds {
+			add(path, old)
+		}
 	}
 	for path, olds := range extra {
 		for _, old := range olds {
-			if !slices.Contains(out[path], old) {
-				out[path] = append(out[path], old)
-			}
+			add(path, old)
 		}
 	}
 	for path := range out {

@@ -25,6 +25,47 @@ import (
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials/aicodingsession"
 )
 
+// maxOldPathsPerFile bounds the rewrite aliases kept for one destination
+// path. A rewrite history can name many old paths for the same file, and
+// keeping them all would make the enrichment below grow with the history
+// instead of with the file. The first aliases win, so the most recent
+// renames stay reachable.
+const maxOldPathsPerFile = 16
+
+// oldPathsByDestination collects, for each destination path, the old paths
+// that the commits renamed it from, deduplicated across commits. The aliases
+// of a destination are capped at maxOldPathsPerFile: a history that names
+// more old paths than that keeps only the first ones, so the enrichment
+// stays bounded however long the history is.
+func oldPathsByDestination(commits []CommitLines) map[string][]string {
+	seen := make(map[string]map[string]struct{})
+	out := make(map[string][]string)
+	for _, c := range commits {
+		for _, fl := range c.Files {
+			for _, old := range append([]string{fl.OldPath}, fl.OldPaths...) {
+				if old == "" {
+					continue
+				}
+				set, ok := seen[fl.Path]
+				if !ok {
+					set = make(map[string]struct{})
+					seen[fl.Path] = set
+				}
+				if _, dup := set[old]; dup {
+					continue
+				}
+				set[old] = struct{}{}
+				if len(out[fl.Path]) >= maxOldPathsPerFile {
+					continue
+				}
+				out[fl.Path] = append(out[fl.Path], old)
+			}
+		}
+	}
+
+	return out
+}
+
 // CommitLines is one commit of a session: the lines it changed and the
 // sessions that its record names.
 type CommitLines struct {
@@ -95,16 +136,7 @@ func Enrich(sessionID string, ledgers map[string]*state.AILineAttribution, commi
 		positioned[path] = net.ranges
 	}
 
-	oldPaths := make(map[string][]string)
-	for _, c := range commits {
-		for _, fl := range c.Files {
-			for _, old := range append([]string{fl.OldPath}, fl.OldPaths...) {
-				if old != "" && !slices.Contains(oldPaths[fl.Path], old) {
-					oldPaths[fl.Path] = append(oldPaths[fl.Path], old)
-				}
-			}
-		}
-	}
+	oldPaths := oldPathsByDestination(commits)
 
 	changes.LinesAdded, changes.LinesRemoved = 0, 0
 	changes.AILinesAdded, changes.AILinesRemoved = 0, 0
