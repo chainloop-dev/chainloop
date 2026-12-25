@@ -482,6 +482,10 @@ func rewrittenOldPaths(client tracegit.Client, repoRoot, newSHA string, oldSHAs 
 		if path == "" || old == "" || path == old {
 			return
 		}
+		if len(out[path]) >= maxOldPathsPerDestination {
+			log.Debug().Str("path", path).Int("limit", maxOldPathsPerDestination).Msg("rename alias limit reached, ignoring further old paths")
+			return
+		}
 		set, ok := seen[path]
 		if !ok {
 			set = make(map[string]struct{})
@@ -491,10 +495,6 @@ func rewrittenOldPaths(client tracegit.Client, repoRoot, newSHA string, oldSHAs 
 			return
 		}
 		set[old] = struct{}{}
-		if len(out[path]) >= maxOldPathsPerDestination {
-			log.Debug().Str("path", path).Int("limit", maxOldPathsPerDestination).Msg("rename alias limit reached, ignoring further old paths")
-			return
-		}
 		if out == nil {
 			out = make(map[string][]string)
 		}
@@ -513,13 +513,13 @@ func rewrittenOldPaths(client tracegit.Client, repoRoot, newSHA string, oldSHAs 
 		}
 
 		processed := 0
-		for from, to := range renames {
+		for _, from := range slices.Sorted(maps.Keys(renames)) {
 			if processed >= maxRenamesPerPair {
 				log.Debug().Str("old", oldSHA).Str("new", newSHA).Int("limit", maxRenamesPerPair).Msg("rename limit reached for a rewritten commit, ignoring further renames")
 				break
 			}
 			processed++
-			add(to, from)
+			add(renames[from], from)
 		}
 
 		// Carry the old paths of an earlier rewrite through this one.
@@ -544,7 +544,9 @@ func rewrittenOldPaths(client tracegit.Client, repoRoot, newSHA string, oldSHAs 
 }
 
 // mergeRenamedFrom returns the union of two path-to-old-paths maps, with each
-// list sorted and without duplicates.
+// list sorted and without duplicates. Each destination keeps at most
+// maxOldPathsPerDestination old paths, so a merge of two capped maps cannot
+// grow a destination past the limit.
 func mergeRenamedFrom(existing, extra map[string][]string) map[string][]string {
 	if len(existing) == 0 && len(extra) == 0 {
 		return nil
@@ -553,6 +555,9 @@ func mergeRenamedFrom(existing, extra map[string][]string) map[string][]string {
 	out := make(map[string][]string, len(existing)+len(extra))
 	seen := make(map[string]map[string]struct{})
 	add := func(path, old string) {
+		if len(out[path]) >= maxOldPathsPerDestination {
+			return
+		}
 		set, ok := seen[path]
 		if !ok {
 			set = make(map[string]struct{})
@@ -564,13 +569,13 @@ func mergeRenamedFrom(existing, extra map[string][]string) map[string][]string {
 		set[old] = struct{}{}
 		out[path] = append(out[path], old)
 	}
-	for path, olds := range existing {
-		for _, old := range olds {
+	for _, path := range slices.Sorted(maps.Keys(existing)) {
+		for _, old := range existing[path] {
 			add(path, old)
 		}
 	}
-	for path, olds := range extra {
-		for _, old := range olds {
+	for _, path := range slices.Sorted(maps.Keys(extra)) {
+		for _, old := range extra[path] {
 			add(path, old)
 		}
 	}

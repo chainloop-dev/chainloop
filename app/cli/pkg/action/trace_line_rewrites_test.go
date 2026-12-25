@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -348,19 +349,23 @@ func TestRewrittenOldPaths(t *testing.T) {
 		assert.Equal(t, []string{"a.go", "c.go", "d.go"}, got["b.go"])
 	})
 
-	t.Run("caps old paths at the limit", func(t *testing.T) {
+	t.Run("caps old paths at the limit, deterministically", func(t *testing.T) {
 		renames := make(map[string]string, maxOldPathsPerDestination+3)
 		for i := range maxOldPathsPerDestination + 3 {
-			renames[fmt.Sprintf("old-%d.go", i)] = "new.go"
+			renames[fmt.Sprintf("old-%02d.go", i)] = "new.go"
 		}
 		client := &renamesClient{Client: tracegit.NewGitClient(), renames: renames}
 
 		got := rewrittenOldPaths(client, ".", "new", []string{"old"}, nil, zerolog.Nop())
 
 		require.Len(t, got["new.go"], maxOldPathsPerDestination)
-		for _, old := range got["new.go"] {
-			assert.True(t, strings.HasPrefix(old, "old-") && strings.HasSuffix(old, ".go"), "kept alias %q comes from the input", old)
+		// The rename map is walked in sorted key order, so the kept aliases
+		// are the lexicographically first ones, every run.
+		var want []string
+		for i := range maxOldPathsPerDestination {
+			want = append(want, fmt.Sprintf("old-%02d.go", i))
 		}
+		assert.Equal(t, want, got["new.go"])
 	})
 
 	t.Run("caps renames processed per pair", func(t *testing.T) {
@@ -377,6 +382,49 @@ func TestRewrittenOldPaths(t *testing.T) {
 			total += len(olds)
 		}
 		assert.LessOrEqual(t, total, maxRenamesPerPair)
+	})
+}
+
+// mergeRenamedFrom unions two capped maps without growing a destination past
+// maxOldPathsPerDestination, and keeps the result sorted and deduplicated.
+func TestMergeRenamedFrom(t *testing.T) {
+	t.Run("unions and deduplicates", func(t *testing.T) {
+		got := mergeRenamedFrom(
+			map[string][]string{"b.go": {"a.go", "c.go"}},
+			map[string][]string{"b.go": {"c.go", "d.go"}, "e.go": {"f.go"}},
+		)
+
+		assert.Equal(t, map[string][]string{
+			"b.go": {"a.go", "c.go", "d.go"},
+			"e.go": {"f.go"},
+		}, got)
+	})
+
+	t.Run("caps a destination at the limit", func(t *testing.T) {
+		existing := map[string][]string{}
+		extra := map[string][]string{}
+		for i := range maxOldPathsPerDestination + 3 {
+			existing["new.go"] = append(existing["new.go"], fmt.Sprintf("old-%d.go", i))
+		}
+		for i := range maxOldPathsPerDestination + 3 {
+			extra["new.go"] = append(extra["new.go"], fmt.Sprintf("extra-%d.go", i))
+		}
+
+		got := mergeRenamedFrom(existing, extra)
+
+		require.Len(t, got["new.go"], maxOldPathsPerDestination)
+		// Existing entries are added first, in order, so the kept aliases
+		// are the first maxOldPathsPerDestination of them, returned sorted.
+		var want []string
+		for i := range maxOldPathsPerDestination {
+			want = append(want, fmt.Sprintf("old-%d.go", i))
+		}
+		slices.Sort(want)
+		assert.Equal(t, want, got["new.go"])
+	})
+
+	t.Run("empty maps give nil", func(t *testing.T) {
+		assert.Nil(t, mergeRenamedFrom(nil, nil))
 	})
 }
 

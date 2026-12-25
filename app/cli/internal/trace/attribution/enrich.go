@@ -28,22 +28,26 @@ import (
 // maxOldPathsPerFile bounds the rewrite aliases kept for one destination
 // path. A rewrite history can name many old paths for the same file, and
 // keeping them all would make the enrichment below grow with the history
-// instead of with the file. The first aliases win, so the most recent
+// instead of with the file. The most recent aliases win, so the newest
 // renames stay reachable.
 const maxOldPathsPerFile = 16
 
 // oldPathsByDestination collects, for each destination path, the old paths
 // that the commits renamed it from, deduplicated across commits. The aliases
 // of a destination are capped at maxOldPathsPerFile: a history that names
-// more old paths than that keeps only the first ones, so the enrichment
-// stays bounded however long the history is.
+// more old paths than that keeps only the most recent ones, so the enrichment
+// stays bounded however long the history is. Commits are walked newest first,
+// so the aliases kept are the most recent renames.
 func oldPathsByDestination(commits []CommitLines) map[string][]string {
 	seen := make(map[string]map[string]struct{})
 	out := make(map[string][]string)
-	for _, c := range commits {
-		for _, fl := range c.Files {
+	for i := len(commits) - 1; i >= 0; i-- {
+		for _, fl := range commits[i].Files {
 			for _, old := range append([]string{fl.OldPath}, fl.OldPaths...) {
 				if old == "" {
+					continue
+				}
+				if len(out[fl.Path]) >= maxOldPathsPerFile {
 					continue
 				}
 				set, ok := seen[fl.Path]
@@ -55,9 +59,6 @@ func oldPathsByDestination(commits []CommitLines) map[string][]string {
 					continue
 				}
 				set[old] = struct{}{}
-				if len(out[fl.Path]) >= maxOldPathsPerFile {
-					continue
-				}
 				out[fl.Path] = append(out[fl.Path], old)
 			}
 		}

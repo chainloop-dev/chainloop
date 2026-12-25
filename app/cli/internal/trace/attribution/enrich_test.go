@@ -576,7 +576,7 @@ func TestOldPathsByDestination(t *testing.T) {
 		assert.ElementsMatch(t, []string{oldFile, "older.go", "oldest.go"}, got[testFile])
 	})
 
-	t.Run("caps aliases at the limit, keeping the first ones", func(t *testing.T) {
+	t.Run("caps aliases at the limit, keeping the most recent ones", func(t *testing.T) {
 		var commits []CommitLines
 		for i := range maxOldPathsPerFile + 3 {
 			commits = append(commits, CommitLines{Files: []tracegit.FileLines{
@@ -587,8 +587,37 @@ func TestOldPathsByDestination(t *testing.T) {
 		got := oldPathsByDestination(commits)
 
 		require.Len(t, got[testFile], maxOldPathsPerFile)
+		// Commits are oldest first, so the kept aliases are the newest ones,
+		// newest first.
+		assert.Equal(t, fmt.Sprintf("old-%d.go", maxOldPathsPerFile+2), got[testFile][0])
+		assert.Equal(t, "old-3.go", got[testFile][maxOldPathsPerFile-1])
+	})
+
+	t.Run("an alias repeated after the cap is reached is kept once", func(t *testing.T) {
+		// The newest commit repeats the oldest alias. Walking newest first
+		// records it before the cap fills, so it is kept exactly once and
+		// does not displace a newer alias.
+		var commits []CommitLines
+		for i := range maxOldPathsPerFile + 2 {
+			commits = append(commits, CommitLines{Files: []tracegit.FileLines{
+				{Path: testFile, OldPaths: []string{fmt.Sprintf("old-%d.go", i)}},
+			}})
+		}
+		commits = append(commits, CommitLines{Files: []tracegit.FileLines{
+			{Path: testFile, OldPaths: []string{"old-0.go"}},
+		}})
+
+		got := oldPathsByDestination(commits)
+
+		require.Len(t, got[testFile], maxOldPathsPerFile)
 		assert.Equal(t, "old-0.go", got[testFile][0])
-		assert.Equal(t, fmt.Sprintf("old-%d.go", maxOldPathsPerFile-1), got[testFile][maxOldPathsPerFile-1])
+		count := 0
+		for _, alias := range got[testFile] {
+			if alias == "old-0.go" {
+				count++
+			}
+		}
+		assert.Equal(t, 1, count, "the repeated alias is kept exactly once")
 	})
 
 	t.Run("empty aliases are dropped", func(t *testing.T) {
