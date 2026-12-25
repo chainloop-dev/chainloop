@@ -98,8 +98,10 @@ func Enrich(sessionID string, ledgers map[string]*state.AILineAttribution, commi
 	oldPaths := make(map[string][]string)
 	for _, c := range commits {
 		for _, fl := range c.Files {
-			if fl.OldPath != "" && !slices.Contains(oldPaths[fl.Path], fl.OldPath) {
-				oldPaths[fl.Path] = append(oldPaths[fl.Path], fl.OldPath)
+			for _, old := range append([]string{fl.OldPath}, fl.OldPaths...) {
+				if old != "" && !slices.Contains(oldPaths[fl.Path], old) {
+					oldPaths[fl.Path] = append(oldPaths[fl.Path], old)
+				}
 			}
 		}
 	}
@@ -368,9 +370,21 @@ func (p *linePool) take(l *state.AILineAttribution, path, fp string) bool {
 }
 
 // takeFile takes fp from the lines of ledger l for the file, under its path,
-// and then under its old path when the commit renamed it.
+// and then under its old paths when the commit renamed it or a rewrite did.
 func (p *linePool) takeFile(l *state.AILineAttribution, fl tracegit.FileLines, fp string) bool {
-	return p.take(l, fl.Path, fp) || (fl.OldPath != "" && p.take(l, fl.OldPath, fp))
+	if p.take(l, fl.Path, fp) {
+		return true
+	}
+	if fl.OldPath != "" && p.take(l, fl.OldPath, fp) {
+		return true
+	}
+	for _, old := range fl.OldPaths {
+		if p.take(l, old, fp) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // takeAny takes fp from the first ledger that holds it for the file.

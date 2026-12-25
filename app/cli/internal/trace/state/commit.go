@@ -41,6 +41,12 @@ type CommitRecord struct {
 	// fingerprints of the lines that the replacing hunks added. The push
 	// fills it in.
 	Joined map[string]map[string][]string `json:"joined,omitempty"`
+	// RenamedFrom holds, for each path of the commit, the paths that a
+	// history rewrite (amend, rebase, or squash) renamed it from. A commit
+	// that creates a file under a new name has no old path in its diff, so
+	// this carries the old paths that the session's ledger uses (spec issue-3639
+	// R-007).
+	RenamedFrom map[string][]string `json:"renamed_from,omitempty"`
 }
 
 // AllSessionIDs returns the sessions of the commit and the sessions that it

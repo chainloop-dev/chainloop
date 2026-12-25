@@ -53,8 +53,12 @@ type FileLines struct {
 	// OldPath is the path of the file in the parent, set when the commit
 	// renamed the file.
 	OldPath string
-	Added   []string
-	Removed []string
+	// OldPaths holds the paths of the file before a history rewrite (amend,
+	// rebase, or squash) renamed it. It is set from the commit record, not
+	// from the diff, so a ledger under an old path still matches.
+	OldPaths []string
+	Added    []string
+	Removed  []string
 	// Hunks holds the same lines, split into the hunks of the diff.
 	Hunks []Hunk
 }

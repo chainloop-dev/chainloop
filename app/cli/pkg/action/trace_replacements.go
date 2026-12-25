@@ -61,6 +61,9 @@ func scanReplacements(client tracegit.Client, store *state.Store, repoRoot strin
 			ledgerFiles[path] = true
 		}
 	}
+	// A rename inside an amend or a squash leaves no old path in the commit
+	// diff, so the commit record carries the old paths that the ledger uses.
+	addRecordRenames(ledgerFiles, records)
 
 	scan := &replacementScan{
 		client:      client,
@@ -114,6 +117,31 @@ func scanReplacements(client tracegit.Client, store *state.Store, repoRoot strin
 	}
 
 	return affected, failed
+}
+
+// addRecordRenames extends files with the current paths that a rewritten
+// commit record renamed from a file in files.
+func addRecordRenames(files map[string]bool, records []*state.CommitRecord) {
+	for range len(records) + 1 {
+		changed := false
+		for _, r := range records {
+			for path, olds := range r.RenamedFrom {
+				if files[path] {
+					continue
+				}
+				for _, old := range olds {
+					if files[old] {
+						files[path] = true
+						changed = true
+						break
+					}
+				}
+			}
+		}
+		if !changed {
+			return
+		}
+	}
 }
 
 // replacementScan reads the lines of commits and the blame of their parents,

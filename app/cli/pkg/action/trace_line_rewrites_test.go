@@ -112,6 +112,71 @@ func TestLineAttribution_SurvivesSquash(t *testing.T) {
 	assert.Equal(t, lineSplit{aiAdded: 2}, fileSplitOf(t, got[lineSession].changes, "b.go"))
 }
 
+// A rename inside an amend of the session's commit keeps the AI lines under
+// the new path. The amended commit creates the new file from its parent, so
+// its diff has no old path; the commit record carries the rename.
+func TestLineAttribution_SurvivesAmendRename(t *testing.T) {
+	r := newLineRepo(t)
+
+	r.agentWrite(lineSession, "a.go", content(numbered("ai", 5)))
+	r.commit("feat: a", "a.go")
+	old := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "mv", "a.go", "b.go")
+	r.rewrite("feat: a, renamed", []string{old}, "commit", "--amend")
+
+	got := r.push()
+	require.Contains(t, got, lineSession)
+	assert.Equal(t, lineSplit{aiAdded: 5}, fileSplitOf(t, got[lineSession].changes, "b.go"))
+	assert.Equal(t, []string{headSHA(t, r.dir)}, got[lineSession].commits, "the old commit is gone")
+}
+
+// A rename of the session's file inside a squash keeps the AI lines of the
+// file that the squashed commit now creates.
+func TestLineAttribution_SurvivesSquashRename(t *testing.T) {
+	r := newLineRepo(t)
+
+	r.agentWrite(lineSession, "a.go", content(numbered("ai", 5)))
+	r.commit("feat: a", "a.go")
+	first := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "mv", "a.go", "b.go")
+	r.commit("refactor: rename", "b.go")
+	second := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "reset", "--soft", "HEAD~2")
+	r.rewrite("feat: a and rename", []string{first, second}, "commit")
+
+	got := r.push()
+	require.Contains(t, got, lineSession)
+	assert.Equal(t, lineSplit{aiAdded: 5}, fileSplitOf(t, got[lineSession].changes, "b.go"))
+}
+
+// A human change to a file that a rename inside an amend renamed still
+// replaces the AI lines and joins the session, as it does without the amend.
+func TestLineAttribution_ChangeAfterAmendRename(t *testing.T) {
+	r := newLineRepo(t)
+
+	lines := numbered("ai", 5)
+	r.agentWrite(lineSession, "a.go", content(lines))
+	r.commit("feat: a", "a.go")
+	old := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "mv", "a.go", "b.go")
+	r.rewrite("feat: a, renamed", []string{old}, "commit", "--amend")
+	r.push()
+
+	lines[1] = "by hand"
+	r.humanWrite("b.go", content(lines))
+	r.commit("fix: by hand", "b.go")
+	human := headSHA(t, r.dir)
+
+	got := r.push()
+	require.Contains(t, got, lineSession, "the session is sent again")
+	assert.Equal(t, lineSplit{aiAdded: 4, humanAdded: 1}, fileSplitOf(t, got[lineSession].changes, "b.go"))
+	assert.Contains(t, got[lineSession].commits, human)
+}
+
 // A human rename of a file of the session, before the push, keeps the AI
 // lines of the file.
 func TestLineAttribution_RenameBeforePush(t *testing.T) {

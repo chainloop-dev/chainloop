@@ -393,8 +393,10 @@ func handlePostRewrite(r io.Reader, log zerolog.Logger) error {
 	}
 
 	// A squash maps several old commits onto one new commit, so collect the
-	// sessions of all of them before writing.
+	// sessions of all of them before writing, and every old commit of each new
+	// one for the renames that the rewrite made.
 	inherited := make(map[string][]string)
+	rewrites := make(map[string][]string)
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
@@ -402,35 +404,121 @@ func handlePostRewrite(r io.Reader, log zerolog.Logger) error {
 			continue
 		}
 
-		if old, ok := bySHA[fields[0]]; ok && len(old.SessionIDs) > 0 {
-			inherited[fields[1]] = append(inherited[fields[1]], old.SessionIDs...)
+		oldSHA, newSHA := fields[0], fields[1]
+		rewrites[newSHA] = append(rewrites[newSHA], oldSHA)
+		if old, ok := bySHA[oldSHA]; ok && len(old.SessionIDs) > 0 {
+			inherited[newSHA] = append(inherited[newSHA], old.SessionIDs...)
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read rewritten commits: %w", err)
 	}
 
-	for newSHA, sessionIDs := range inherited {
+	client := tracegit.NewGitClient()
+	for newSHA, oldSHAs := range rewrites {
 		rec, ok := bySHA[newSHA]
 		if !ok {
 			log.Debug().Str("sha", newSHA).Msg("no record for rewritten commit, skipping")
 			continue
 		}
 
-		merged := mergeSessionIDs(rec.SessionIDs, sessionIDs)
-		if len(merged) == len(rec.SessionIDs) {
+		merged := mergeSessionIDs(rec.SessionIDs, inherited[newSHA])
+		renamed := mergeRenamedFrom(rec.RenamedFrom, rewrittenOldPaths(client, repoRoot, newSHA, oldSHAs, bySHA, log))
+		if len(merged) == len(rec.SessionIDs) && maps.EqualFunc(rec.RenamedFrom, renamed, slices.Equal) {
 			continue
 		}
 
 		log.Debug().Str("sha", newSHA).Strs("session_ids", merged).Msg("carrying sessions over to rewritten commit")
 
 		rec.SessionIDs = merged
+		rec.RenamedFrom = renamed
 		if err := store.SaveCommitRecord(rec); err != nil {
 			return fmt.Errorf("save commit record %s: %w", newSHA, err)
 		}
 	}
 
 	return nil
+}
+
+// rewrittenOldPaths returns, for each path of newSHA, the paths that the old
+// commits renamed it from. A rewrite such as an amend or a squash can rename a
+// file that the old commit created, and then the new commit has no old path in
+// its diff against its parent; the record carries the old paths to the ledger
+// (spec issue-3639 R-007). Rename errors are logged and skipped, so a rewrite
+// still carries the sessions.
+func rewrittenOldPaths(client tracegit.Client, repoRoot, newSHA string, oldSHAs []string, bySHA map[string]*state.CommitRecord, log zerolog.Logger) map[string][]string {
+	var out map[string][]string
+	add := func(path, old string) {
+		if path == "" || old == "" || path == old {
+			return
+		}
+		if out == nil {
+			out = make(map[string][]string)
+		}
+		if !slices.Contains(out[path], old) {
+			out[path] = append(out[path], old)
+		}
+	}
+
+	for _, oldSHA := range oldSHAs {
+		if oldSHA == newSHA {
+			continue
+		}
+
+		renames, err := client.Renames(repoRoot, oldSHA, newSHA)
+		if err != nil {
+			log.Debug().Err(err).Str("old", oldSHA).Str("new", newSHA).Msg("could not read the renames of a rewritten commit")
+			continue
+		}
+
+		for from, to := range renames {
+			add(to, from)
+		}
+
+		// Carry the old paths of an earlier rewrite through this one.
+		if oldRec := bySHA[oldSHA]; oldRec != nil {
+			for from, olds := range oldRec.RenamedFrom {
+				to := from
+				if mapped, ok := renames[from]; ok {
+					to = mapped
+				}
+				for _, old := range olds {
+					add(to, old)
+				}
+			}
+		}
+	}
+
+	for path := range out {
+		slices.Sort(out[path])
+	}
+
+	return out
+}
+
+// mergeRenamedFrom returns the union of two path-to-old-paths maps, with each
+// list sorted and without duplicates.
+func mergeRenamedFrom(existing, extra map[string][]string) map[string][]string {
+	if len(existing) == 0 && len(extra) == 0 {
+		return nil
+	}
+
+	out := make(map[string][]string, len(existing)+len(extra))
+	for path, olds := range existing {
+		out[path] = slices.Clone(olds)
+	}
+	for path, olds := range extra {
+		for _, old := range olds {
+			if !slices.Contains(out[path], old) {
+				out[path] = append(out[path], old)
+			}
+		}
+	}
+	for path := range out {
+		slices.Sort(out[path])
+	}
+
+	return out
 }
 
 // mergeSessionIDs returns the sorted union of a and b without duplicates.
@@ -1204,6 +1292,31 @@ func sessionCodeChanges(gitClient tracegit.Client, repoRoot, sessionID string, c
 	return codeChanges
 }
 
+// withRenamedFrom returns lines with the old paths that a rewritten commit
+// carries added to each file, without changing lines.
+func withRenamedFrom(lines []tracegit.FileLines, renamed map[string][]string) []tracegit.FileLines {
+	if len(renamed) == 0 {
+		return lines
+	}
+
+	out := slices.Clone(lines)
+	for i := range out {
+		olds := renamed[out[i].Path]
+		if len(olds) == 0 {
+			continue
+		}
+		out[i].OldPaths = slices.Clone(out[i].OldPaths)
+		for _, old := range olds {
+			if old != out[i].OldPath && !slices.Contains(out[i].OldPaths, old) {
+				out[i].OldPaths = append(out[i].OldPaths, old)
+			}
+		}
+		slices.Sort(out[i].OldPaths)
+	}
+
+	return out
+}
+
 // sessionCommitLines returns the changed lines of each commit of a session,
 // oldest first, with the sessions that the commit's record names. A commit
 // that joined the session carries the lines that its replacing hunks added. A
@@ -1233,10 +1346,13 @@ func sessionCommitLines(sessionID string, commits []*state.CommitRecord, cache *
 			continue
 		}
 		keys := make(map[string]bool)
-		for _, fl := range lines {
+		for _, fl := range withRenamedFrom(lines, c.RenamedFrom) {
 			keys[cache.pathAtHead(c.SHA, fl.Path)] = true
 			if fl.OldPath != "" {
 				keys[fl.OldPath] = true
+			}
+			for _, old := range fl.OldPaths {
+				keys[old] = true
 			}
 		}
 		for k := range keys {
@@ -1251,6 +1367,7 @@ func sessionCommitLines(sessionID string, commits []*state.CommitRecord, cache *
 			continue
 		}
 
+		lines = withRenamedFrom(lines, c.RenamedFrom)
 		cl := attribution.CommitLines{SHA: c.SHA, SessionIDs: c.SessionIDs, Files: lines}
 		if own[c.SHA] {
 			cl.Files = cache.withoutOwnRemovals(c.SHA, lines, own, changedBy)
@@ -1362,6 +1479,24 @@ func (c *lineCache) blame(rev, path string) ([]tracegit.BlameLine, bool) {
 	return lines, true
 }
 
+// changedTwice reports whether another commit in the session changed the same
+// file as fl, under its path or one of its old paths.
+func changedTwice(c *lineCache, sha string, fl tracegit.FileLines, changedBy map[string]int) bool {
+	if changedBy[c.pathAtHead(sha, fl.Path)] >= 2 {
+		return true
+	}
+	if fl.OldPath != "" && changedBy[fl.OldPath] >= 2 {
+		return true
+	}
+	for _, old := range fl.OldPaths {
+		if changedBy[old] >= 2 {
+			return true
+		}
+	}
+
+	return false
+}
+
 // withoutOwnRemovals returns the lines of commit sha without the removed lines
 // that a commit in own last wrote. The parent's blame names the commit that
 // last wrote each removed line. Only a file that another commit in own
@@ -1378,7 +1513,7 @@ func (c *lineCache) withoutOwnRemovals(sha string, lines []tracegit.FileLines, o
 			parentPath = fl.OldPath
 		}
 		// This commit counts once for each key of the file.
-		if len(fl.Removed) == 0 || (changedBy[c.pathAtHead(sha, fl.Path)] < 2 && (fl.OldPath == "" || changedBy[fl.OldPath] < 2)) {
+		if len(fl.Removed) == 0 || !changedTwice(c, sha, fl, changedBy) {
 			continue
 		}
 		parent, ok := c.blame(sha+"^", parentPath)
