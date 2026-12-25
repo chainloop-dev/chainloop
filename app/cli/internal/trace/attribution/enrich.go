@@ -25,6 +25,48 @@ import (
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials/aicodingsession"
 )
 
+// maxOldPathsPerFile bounds the rewrite aliases kept for one destination
+// path. A rewrite history can name many old paths for the same file, and
+// keeping them all would make the enrichment below grow with the history
+// instead of with the file. The most recent aliases win, so the newest
+// renames stay reachable.
+const maxOldPathsPerFile = 16
+
+// oldPathsByDestination collects, for each destination path, the old paths
+// that the commits renamed it from, deduplicated across commits. The aliases
+// of a destination are capped at maxOldPathsPerFile: a history that names
+// more old paths than that keeps only the most recent ones, so the enrichment
+// stays bounded however long the history is. Commits are walked newest first,
+// so the aliases kept are the most recent renames.
+func oldPathsByDestination(commits []CommitLines) map[string][]string {
+	seen := make(map[string]map[string]struct{})
+	out := make(map[string][]string)
+	for i := len(commits) - 1; i >= 0; i-- {
+		for _, fl := range commits[i].Files {
+			for _, old := range append([]string{fl.OldPath}, fl.OldPaths...) {
+				if old == "" {
+					continue
+				}
+				if len(out[fl.Path]) >= maxOldPathsPerFile {
+					continue
+				}
+				set, ok := seen[fl.Path]
+				if !ok {
+					set = make(map[string]struct{})
+					seen[fl.Path] = set
+				}
+				if _, dup := set[old]; dup {
+					continue
+				}
+				set[old] = struct{}{}
+				out[fl.Path] = append(out[fl.Path], old)
+			}
+		}
+	}
+
+	return out
+}
+
 // CommitLines is one commit of a session: the lines it changed and the
 // sessions that its record names.
 type CommitLines struct {
@@ -95,14 +137,7 @@ func Enrich(sessionID string, ledgers map[string]*state.AILineAttribution, commi
 		positioned[path] = net.ranges
 	}
 
-	oldPaths := make(map[string][]string)
-	for _, c := range commits {
-		for _, fl := range c.Files {
-			if fl.OldPath != "" && !slices.Contains(oldPaths[fl.Path], fl.OldPath) {
-				oldPaths[fl.Path] = append(oldPaths[fl.Path], fl.OldPath)
-			}
-		}
-	}
+	oldPaths := oldPathsByDestination(commits)
 
 	changes.LinesAdded, changes.LinesRemoved = 0, 0
 	changes.AILinesAdded, changes.AILinesRemoved = 0, 0
@@ -368,9 +403,21 @@ func (p *linePool) take(l *state.AILineAttribution, path, fp string) bool {
 }
 
 // takeFile takes fp from the lines of ledger l for the file, under its path,
-// and then under its old path when the commit renamed it.
+// and then under its old paths when the commit renamed it or a rewrite did.
 func (p *linePool) takeFile(l *state.AILineAttribution, fl tracegit.FileLines, fp string) bool {
-	return p.take(l, fl.Path, fp) || (fl.OldPath != "" && p.take(l, fl.OldPath, fp))
+	if p.take(l, fl.Path, fp) {
+		return true
+	}
+	if fl.OldPath != "" && p.take(l, fl.OldPath, fp) {
+		return true
+	}
+	for _, old := range fl.OldPaths {
+		if p.take(l, old, fp) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // takeAny takes fp from the first ledger that holds it for the file.

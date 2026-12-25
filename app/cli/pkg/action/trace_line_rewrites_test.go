@@ -17,12 +17,15 @@ package action
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	tracegit "github.com/chainloop-dev/chainloop/app/cli/internal/trace/git"
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,6 +113,71 @@ func TestLineAttribution_SurvivesSquash(t *testing.T) {
 	require.Contains(t, got, lineSession)
 	assert.Equal(t, lineSplit{aiAdded: 2, humanAdded: 1}, fileSplitOf(t, got[lineSession].changes, "a.go"))
 	assert.Equal(t, lineSplit{aiAdded: 2}, fileSplitOf(t, got[lineSession].changes, "b.go"))
+}
+
+// A rename inside an amend of the session's commit keeps the AI lines under
+// the new path. The amended commit creates the new file from its parent, so
+// its diff has no old path; the commit record carries the rename.
+func TestLineAttribution_SurvivesAmendRename(t *testing.T) {
+	r := newLineRepo(t)
+
+	r.agentWrite(lineSession, "a.go", content(numbered("ai", 5)))
+	r.commit("feat: a", "a.go")
+	old := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "mv", "a.go", "b.go")
+	r.rewrite("feat: a, renamed", []string{old}, "commit", "--amend")
+
+	got := r.push()
+	require.Contains(t, got, lineSession)
+	assert.Equal(t, lineSplit{aiAdded: 5}, fileSplitOf(t, got[lineSession].changes, "b.go"))
+	assert.Equal(t, []string{headSHA(t, r.dir)}, got[lineSession].commits, "the old commit is gone")
+}
+
+// A rename of the session's file inside a squash keeps the AI lines of the
+// file that the squashed commit now creates.
+func TestLineAttribution_SurvivesSquashRename(t *testing.T) {
+	r := newLineRepo(t)
+
+	r.agentWrite(lineSession, "a.go", content(numbered("ai", 5)))
+	r.commit("feat: a", "a.go")
+	first := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "mv", "a.go", "b.go")
+	r.commit("refactor: rename", "b.go")
+	second := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "reset", "--soft", "HEAD~2")
+	r.rewrite("feat: a and rename", []string{first, second}, "commit")
+
+	got := r.push()
+	require.Contains(t, got, lineSession)
+	assert.Equal(t, lineSplit{aiAdded: 5}, fileSplitOf(t, got[lineSession].changes, "b.go"))
+}
+
+// A human change to a file that a rename inside an amend renamed still
+// replaces the AI lines and joins the session, as it does without the amend.
+func TestLineAttribution_ChangeAfterAmendRename(t *testing.T) {
+	r := newLineRepo(t)
+
+	lines := numbered("ai", 5)
+	r.agentWrite(lineSession, "a.go", content(lines))
+	r.commit("feat: a", "a.go")
+	old := headSHA(t, r.dir)
+
+	runGit(t, r.dir, "mv", "a.go", "b.go")
+	r.rewrite("feat: a, renamed", []string{old}, "commit", "--amend")
+	r.push()
+
+	lines[1] = "by hand"
+	r.humanWrite("b.go", content(lines))
+	r.commit("fix: by hand", "b.go")
+	human := headSHA(t, r.dir)
+
+	got := r.push()
+	require.Contains(t, got, lineSession, "the session is sent again")
+	assert.Equal(t, lineSplit{aiAdded: 4, humanAdded: 1}, fileSplitOf(t, got[lineSession].changes, "b.go"))
+	assert.Contains(t, got[lineSession].commits, human)
 }
 
 // A human rename of a file of the session, before the push, keeps the AI
@@ -228,6 +296,20 @@ func (failingRenamesClient) Renames(string, string, string) (map[string]string, 
 	return nil, errors.New("read failed")
 }
 
+// renamesClient returns the same rename map for every pair, and counts the
+// calls, so tests can see how many pairs the hook actually processed.
+type renamesClient struct {
+	tracegit.Client
+	renames map[string]string
+	calls   int
+}
+
+func (c *renamesClient) Renames(string, string, string) (map[string]string, error) {
+	c.calls++
+
+	return c.renames, nil
+}
+
 // A commit that changes a renamed file, when the renames cannot be read, is
 // reported, so that the push keeps it untracked and reads it again.
 func TestScanReplacements_ReportsFailedRenames(t *testing.T) {
@@ -249,4 +331,130 @@ func TestScanReplacements_ReportsFailedRenames(t *testing.T) {
 	_, failed := scanReplacements(client, r.store, r.dir, records, loadLedgers(r.store, zerolog.Nop()), zerolog.Nop())
 
 	assert.Equal(t, map[string]bool{human: true}, failed)
+}
+
+// rewrittenOldPaths deduplicates the old paths of a destination across
+// old commits and caps them at maxOldPathsPerDestination, so a long
+// rewrite history cannot grow the rename work without bound.
+func TestRewrittenOldPaths(t *testing.T) {
+	t.Run("deduplicates old paths across old commits", func(t *testing.T) {
+		client := &renamesClient{Client: tracegit.NewGitClient(), renames: map[string]string{"a.go": "b.go"}}
+		bySHA := map[string]*state.CommitRecord{
+			"old1": {SHA: "old1", RenamedFrom: map[string][]string{"b.go": {"c.go"}}},
+			"old2": {SHA: "old2", RenamedFrom: map[string][]string{"b.go": {"c.go", "d.go"}}},
+		}
+
+		got := rewrittenOldPaths(client, ".", "new", []string{"old1", "old2"}, bySHA, zerolog.Nop())
+
+		assert.Equal(t, []string{"a.go", "c.go", "d.go"}, got["b.go"])
+	})
+
+	t.Run("caps old paths at the limit, deterministically", func(t *testing.T) {
+		renames := make(map[string]string, maxOldPathsPerDestination+3)
+		for i := range maxOldPathsPerDestination + 3 {
+			renames[fmt.Sprintf("old-%02d.go", i)] = "new.go"
+		}
+		client := &renamesClient{Client: tracegit.NewGitClient(), renames: renames}
+
+		got := rewrittenOldPaths(client, ".", "new", []string{"old"}, nil, zerolog.Nop())
+
+		require.Len(t, got["new.go"], maxOldPathsPerDestination)
+		// The rename map is walked in sorted key order, so the kept aliases
+		// are the lexicographically first ones, every run.
+		var want []string
+		for i := range maxOldPathsPerDestination {
+			want = append(want, fmt.Sprintf("old-%02d.go", i))
+		}
+		assert.Equal(t, want, got["new.go"])
+	})
+
+	t.Run("caps renames processed per pair", func(t *testing.T) {
+		renames := make(map[string]string, maxRenamesPerPair+3)
+		for i := range maxRenamesPerPair + 3 {
+			renames[fmt.Sprintf("old-%d.go", i)] = fmt.Sprintf("new-%d.go", i)
+		}
+		client := &renamesClient{Client: tracegit.NewGitClient(), renames: renames}
+
+		got := rewrittenOldPaths(client, ".", "new", []string{"old"}, nil, zerolog.Nop())
+
+		total := 0
+		for _, olds := range got {
+			total += len(olds)
+		}
+		assert.LessOrEqual(t, total, maxRenamesPerPair)
+	})
+}
+
+// mergeRenamedFrom unions two capped maps without growing a destination past
+// maxOldPathsPerDestination, and keeps the result sorted and deduplicated.
+func TestMergeRenamedFrom(t *testing.T) {
+	t.Run("unions and deduplicates", func(t *testing.T) {
+		got := mergeRenamedFrom(
+			map[string][]string{"b.go": {"a.go", "c.go"}},
+			map[string][]string{"b.go": {"c.go", "d.go"}, "e.go": {"f.go"}},
+		)
+
+		assert.Equal(t, map[string][]string{
+			"b.go": {"a.go", "c.go", "d.go"},
+			"e.go": {"f.go"},
+		}, got)
+	})
+
+	t.Run("caps a destination at the limit", func(t *testing.T) {
+		existing := map[string][]string{}
+		extra := map[string][]string{}
+		for i := range maxOldPathsPerDestination + 3 {
+			existing["new.go"] = append(existing["new.go"], fmt.Sprintf("old-%d.go", i))
+		}
+		for i := range maxOldPathsPerDestination + 3 {
+			extra["new.go"] = append(extra["new.go"], fmt.Sprintf("extra-%d.go", i))
+		}
+
+		got := mergeRenamedFrom(existing, extra)
+
+		require.Len(t, got["new.go"], maxOldPathsPerDestination)
+		// Existing entries are added first, in order, so the kept aliases
+		// are the first maxOldPathsPerDestination of them, returned sorted.
+		var want []string
+		for i := range maxOldPathsPerDestination {
+			want = append(want, fmt.Sprintf("old-%d.go", i))
+		}
+		slices.Sort(want)
+		assert.Equal(t, want, got["new.go"])
+	})
+
+	t.Run("empty maps give nil", func(t *testing.T) {
+		assert.Nil(t, mergeRenamedFrom(nil, nil))
+	})
+}
+
+// handlePostRewrite deduplicates (old, new) pairs and stops after
+// maxRewriteMappings distinct pairs, so a long input cannot grow the
+// rename work without bound.
+func TestHandlePostRewrite_DeduplicatesAndCapsMappings(t *testing.T) {
+	_, gitDir := initGitRepo(t)
+	store := state.NewGitStore(gitDir)
+	require.NoError(t, store.InitTraceDir())
+
+	const newSHA = "cccccccccccccccccccccccccccccccccccccccc"
+	require.NoError(t, store.SaveCommitRecord(&state.CommitRecord{SHA: newSHA}))
+
+	var input strings.Builder
+	for i := range maxRewriteMappings + 5 {
+		oldSHA := fmt.Sprintf("old-%d", i)
+		require.NoError(t, store.SaveCommitRecord(&state.CommitRecord{
+			SHA:        oldSHA,
+			SessionIDs: []string{fmt.Sprintf("session-%d", i)},
+		}))
+		fmt.Fprintf(&input, "%s %s\n", oldSHA, newSHA)
+	}
+	// A duplicate of the first pair must not add a second old commit.
+	input.WriteString("old-0 " + newSHA + "\n")
+
+	require.NoError(t, handlePostRewrite(strings.NewReader(input.String()), zerolog.Nop()))
+
+	rec := mustLoadRecord(t, store, newSHA)
+	require.Len(t, rec.SessionIDs, maxRewriteMappings, "only the first maxRewriteMappings distinct pairs are carried over")
+	assert.Equal(t, "session-0", rec.SessionIDs[0])
+	assert.NotContains(t, rec.SessionIDs, fmt.Sprintf("session-%d", maxRewriteMappings))
 }
