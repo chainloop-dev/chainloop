@@ -65,7 +65,7 @@ func (s *dispatcherTestSuite) TestLoadInputsEnvelope() {
 	s.ociIntegrationBackend.(*mockedSDK.FanOut).On("IsSubscribedTo", "SBOM_CYCLONEDX_JSON").Return(false)
 	s.ociIntegrationBackend.(*mockedSDK.FanOut).On("String").Return("mocked-integration")
 
-	err = s.dispatcher.loadInputs(context.TODO(), queue, envelope, s.workflow)
+	err = s.dispatcher.loadInputs(context.TODO(), queue, envelope, s.workflow, nil)
 	assert.NoError(s.T(), err)
 
 	// Only one integration is registered
@@ -119,7 +119,7 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterials() {
 		s.NoError(err)
 	})
 
-	err = s.dispatcher.loadInputs(context.TODO(), queue, envelope, s.workflow)
+	err = s.dispatcher.loadInputs(context.TODO(), queue, envelope, s.workflow, backend)
 	assert.NoError(s.T(), err)
 	require.Len(s.T(), queue, 3)
 
@@ -161,6 +161,8 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterialsProjectScope() {
 	s.Require().NotEqual(s.workflow.ProjectID, otherWorkflow.ProjectID)
 
 	ownBackend, foreignBackend := s.createCASBackend("own-backend"), s.createCASBackend("foreign-backend")
+	// An earlier run stored the same artifact in another backend. The download uses the backend of the current run.
+	s.createCASMapping(ownDigest, s.createCASBackend("earlier-backend"), &s.workflow.ProjectID)
 	s.createCASMapping(ownDigest, ownBackend, &s.workflow.ProjectID)
 	// Another project stores the same artifact in another backend
 	s.createCASMapping(ownDigest, foreignBackend, &otherWorkflow.ProjectID)
@@ -228,7 +230,7 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterialsProjectScope() {
 			envelope := s.envelopeWithMaterials(tc.materials...)
 			// Two integrations are subscribed to the same material type
 			queue := dispatchQueue{integrationInfoBuilder(s.cdxIntegrationBackend), integrationInfoBuilder(s.cdxIntegrationBackend)}
-			s.Require().NoError(s.dispatcher.loadInputs(context.Background(), queue, envelope, s.workflow))
+			s.Require().NoError(s.dispatcher.loadInputs(context.Background(), queue, envelope, s.workflow, ownBackend))
 
 			for _, item := range queue {
 				s.Require().NotNil(item.attestation)
@@ -247,7 +249,7 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterialsProjectScope() {
 		cancel()
 
 		queue := dispatchQueue{integrationInfoBuilder(s.cdxIntegrationBackend)}
-		err := s.dispatcher.loadInputs(ctx, queue, s.envelopeWithMaterials(own), s.workflow)
+		err := s.dispatcher.loadInputs(ctx, queue, s.envelopeWithMaterials(own), s.workflow, ownBackend)
 		s.ErrorIs(err, context.Canceled)
 		s.Empty(queue[0].materials)
 	})

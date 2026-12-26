@@ -86,6 +86,8 @@ type RunOpts struct {
 	OrgID         string
 	WorkflowID    string
 	WorkflowRunID string
+	// CASBackend is the backend of the workflow run, where its materials are stored
+	CASBackend *biz.CASBackend
 }
 
 func (d *FanOutDispatcher) Run(ctx context.Context, opts *RunOpts) error {
@@ -110,7 +112,7 @@ func (d *FanOutDispatcher) Run(ctx context.Context, opts *RunOpts) error {
 	}
 
 	// 2. Hydrate the dispatch queue with the actual inputs
-	if err := d.loadInputs(ctx, queue, opts.Envelope, wf); err != nil {
+	if err := d.loadInputs(ctx, queue, opts.Envelope, wf, opts.CASBackend); err != nil {
 		return fmt.Errorf("loading materials: %w", err)
 	}
 
@@ -194,7 +196,7 @@ func (d *FanOutDispatcher) initDispatchQueue(ctx context.Context, orgID, workflo
 }
 
 // Load the inputs for the dispatchItem, both materials and attestation
-func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, att *dsse.Envelope, wf *biz.Workflow) error {
+func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, att *dsse.Envelope, wf *biz.Workflow, casBackend *biz.CASBackend) error {
 	if att == nil {
 		return fmt.Errorf("attestation is nil")
 	}
@@ -253,7 +255,7 @@ func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, 
 		// By default is the inline material content
 		content := material.Value
 		if material.Hash != nil && material.UploadedToCAS {
-			content, err = d.downloadMaterial(ctx, wf, material.Hash.String())
+			content, err = d.downloadMaterial(ctx, wf, casBackend, material.Hash.String())
 			if biz.IsNotFound(err) {
 				d.log.Warnw("msg", "material not stored in the CAS for this project, skipped", "workflowID", wf.ID, "projectID", wf.ProjectID, "material", material.Name, "digest", material.Hash.String())
 				continue
@@ -275,17 +277,16 @@ func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, 
 	return nil
 }
 
-// downloadMaterial looks up the material in the CAS mappings of the project, because the client crafts the digest.
-// It returns a not found error if the project has no mapping for it.
-func (d *FanOutDispatcher) downloadMaterial(ctx context.Context, wf *biz.Workflow, digest string) ([]byte, error) {
+// downloadMaterial downloads the material from the CAS backend of the workflow run, if the project has a CAS mapping for it.
+// Otherwise it returns a not found error.
+func (d *FanOutDispatcher) downloadMaterial(ctx context.Context, wf *biz.Workflow, casBackend *biz.CASBackend, digest string) ([]byte, error) {
 	scopes := biz.RBACScopes{wf.OrgID: {ProjectIDs: []uuid.UUID{wf.ProjectID}}}
-	mapping, err := d.casMappingUC.FindCASMappingForDownloadByOrg(ctx, digest, []uuid.UUID{wf.OrgID}, scopes)
-	if err != nil {
+	if _, err := d.casMappingUC.FindCASMappingForDownloadByOrg(ctx, digest, []uuid.UUID{wf.OrgID}, scopes); err != nil {
 		return nil, fmt.Errorf("finding CAS mapping: %w", err)
 	}
 
 	buf := bytes.NewBuffer(nil)
-	if err := d.casClient.Download(ctx, string(mapping.CASBackend.Provider), mapping.CASBackend.SecretName, mapping.CASBackend.OrganizationID, buf, digest); err != nil {
+	if err := d.casClient.Download(ctx, string(casBackend.Provider), casBackend.SecretName, casBackend.OrganizationID, buf, digest); err != nil {
 		return nil, fmt.Errorf("downloading from CAS: %w", err)
 	}
 

@@ -451,6 +451,7 @@ func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte
 		if err := s.integrationDispatcher.Run(context.TODO(), &dispatcher.RunOpts{
 			Envelope: dsseEnv, OrgID: robotAccount.OrgID, WorkflowID: wf.ID.String(),
 			WorkflowRunID: workflowRunID,
+			CASBackend:    casBackend,
 		}); err != nil {
 			_ = handleUseCaseErr(ctx, err, s.log)
 		}
