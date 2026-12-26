@@ -42,6 +42,7 @@ type FanOutDispatcher struct {
 	integrationUC       *biz.IntegrationUseCase
 	wfUC                *biz.WorkflowUseCase
 	wfRunUC             *biz.WorkflowRunUseCase
+	casMappingUC        *biz.CASMappingUseCase
 	credentialsProvider credentials.ReaderWriter
 	casClient           biz.CASClient
 	log                 *log.Helper
@@ -60,8 +61,8 @@ type FanOutDispatcher struct {
 // the real 5m budget. Production code must not mutate it.
 var maxDispatchElapsedTime = 5 * time.Minute
 
-func New(integrationUC *biz.IntegrationUseCase, wfUC *biz.WorkflowUseCase, wfRunUC *biz.WorkflowRunUseCase, creds credentials.ReaderWriter, c biz.CASClient, registered sdk.AvailablePlugins, l log.Logger) *FanOutDispatcher {
-	return &FanOutDispatcher{integrationUC, wfUC, wfRunUC, creds, c, servicelogger.ScopedHelper(l, "fanout-dispatcher"), l, registered}
+func New(integrationUC *biz.IntegrationUseCase, wfUC *biz.WorkflowUseCase, wfRunUC *biz.WorkflowRunUseCase, casMappingUC *biz.CASMappingUseCase, creds credentials.ReaderWriter, c biz.CASClient, registered sdk.AvailablePlugins, l log.Logger) *FanOutDispatcher {
+	return &FanOutDispatcher{integrationUC, wfUC, wfRunUC, casMappingUC, creds, c, servicelogger.ScopedHelper(l, "fanout-dispatcher"), l, registered}
 }
 
 // Dispatch item is a plugin instance + resolved inputs that gets hydrated
@@ -81,12 +82,12 @@ type dispatchItem struct {
 type dispatchQueue []*dispatchItem
 
 type RunOpts struct {
-	Envelope            *dsse.Envelope
-	OrgID               string
-	WorkflowID          string
-	WorkflowRunID       string
-	DownloadBackendType string
-	DownloadSecretName  string
+	Envelope      *dsse.Envelope
+	OrgID         string
+	WorkflowID    string
+	WorkflowRunID string
+	// ProjectID is the project of the workflow
+	ProjectID uuid.UUID
 }
 
 func (d *FanOutDispatcher) Run(ctx context.Context, opts *RunOpts) error {
@@ -104,7 +105,7 @@ func (d *FanOutDispatcher) Run(ctx context.Context, opts *RunOpts) error {
 	}
 
 	// 2. Hydrate the dispatch queue with the actual inputs
-	if err := d.loadInputs(ctx, queue, opts.Envelope, opts.DownloadBackendType, opts.DownloadSecretName, opts.OrgID); err != nil {
+	if err := d.loadInputs(ctx, queue, opts); err != nil {
 		return fmt.Errorf("loading materials: %w", err)
 	}
 
@@ -195,7 +196,8 @@ func (d *FanOutDispatcher) initDispatchQueue(ctx context.Context, orgID, workflo
 }
 
 // Load the inputs for the dispatchItem, both materials and attestation
-func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, att *dsse.Envelope, backendType, secretName, orgID string) error {
+func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, opts *RunOpts) error {
+	att := opts.Envelope
 	if att == nil {
 		return fmt.Errorf("attestation is nil")
 	}
@@ -239,40 +241,64 @@ func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, 
 
 	// 2 - Attach the materials to only the plugins that is subscribed to that material type
 	for _, material := range predicate.GetMaterials() {
-		// By default is the inline material content
-		content := []byte(material.Value)
-		// Flag to make sure we download it only once
-		var downloaded bool
-
 		// Find the plugins that are subscribed to this material type
+		var subscribed []*dispatchItem
 		for _, item := range queue {
 			if item.plugin.IsSubscribedTo(material.Type) {
-				// It's a downloadable and has not been downloaded yet
-				if !downloaded && material.Hash != nil && material.UploadedToCAS {
-					orgUUID, err := uuid.Parse(orgID)
-					if err != nil {
-						return fmt.Errorf("parsing org id: %w", err)
-					}
-					buf := bytes.NewBuffer(nil)
-					if err := d.casClient.Download(ctx, backendType, secretName, orgUUID, buf, material.Hash.String()); err != nil {
-						return fmt.Errorf("downloading from CAS: %w", err)
-					}
-
-					content = buf.Bytes()
-					downloaded = true
-				}
-
-				item.materials = append(item.materials, &sdk.ExecuteMaterial{
-					NormalizedMaterial: material,
-					Content:            content,
-				})
-
-				d.log.Infow("msg", "adding material to integration", "material", material.Type, "integration", item.plugin.String())
+				subscribed = append(subscribed, item)
 			}
+		}
+
+		if len(subscribed) == 0 {
+			continue
+		}
+
+		// By default is the inline material content
+		content := material.Value
+		if material.Hash != nil && material.UploadedToCAS {
+			content, err = d.downloadMaterial(ctx, opts, material.Hash.String())
+			if biz.IsNotFound(err) {
+				d.log.Warnw("msg", "material not stored in the CAS for this project, skipped", "workflowID", opts.WorkflowID, "projectID", opts.ProjectID, "material", material.Name, "digest", material.Hash.String())
+				continue
+			} else if err != nil {
+				return fmt.Errorf("downloading material: %w", err)
+			}
+		}
+
+		for _, item := range subscribed {
+			item.materials = append(item.materials, &sdk.ExecuteMaterial{
+				NormalizedMaterial: material,
+				Content:            content,
+			})
+
+			d.log.Infow("msg", "adding material to integration", "material", material.Type, "integration", item.plugin.String())
 		}
 	}
 
 	return nil
+}
+
+// downloadMaterial returns the content of a material from the CAS backend that stores it for the project of the workflow.
+// The digest comes from the attestation, which the client crafts, so it's not a proof that the project can read the content.
+// It returns a not found error if the material is not stored for the project.
+func (d *FanOutDispatcher) downloadMaterial(ctx context.Context, opts *RunOpts, digest string) ([]byte, error) {
+	orgUUID, err := uuid.Parse(opts.OrgID)
+	if err != nil {
+		return nil, fmt.Errorf("parsing org id: %w", err)
+	}
+
+	scopes := biz.RBACScopes{orgUUID: {ProjectIDs: []uuid.UUID{opts.ProjectID}}}
+	mapping, err := d.casMappingUC.FindCASMappingForDownloadByOrg(ctx, digest, []uuid.UUID{orgUUID}, scopes)
+	if err != nil {
+		return nil, fmt.Errorf("finding CAS mapping: %w", err)
+	}
+
+	buf := bytes.NewBuffer(nil)
+	if err := d.casClient.Download(ctx, string(mapping.CASBackend.Provider), mapping.CASBackend.SecretName, orgUUID, buf, digest); err != nil {
+		return nil, fmt.Errorf("downloading from CAS: %w", err)
+	}
+
+	return buf.Bytes(), nil
 }
 
 func dispatch(ctx context.Context, plugin sdk.FanOut, opts *sdk.ExecutionRequest, logger *log.Helper) error {
