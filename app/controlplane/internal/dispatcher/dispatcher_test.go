@@ -32,6 +32,7 @@ import (
 	mockedSDK "github.com/chainloop-dev/chainloop/app/controlplane/plugins/sdk/v1/mocks"
 	attestationv1 "github.com/chainloop-dev/chainloop/pkg/attestation/crafter/api/attestation/v1"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/renderer/chainloop"
+	"github.com/chainloop-dev/chainloop/pkg/blobmanager/oci"
 	creds "github.com/chainloop-dev/chainloop/pkg/credentials/mocks"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
@@ -64,7 +65,7 @@ func (s *dispatcherTestSuite) TestLoadInputsEnvelope() {
 	s.ociIntegrationBackend.(*mockedSDK.FanOut).On("IsSubscribedTo", "SBOM_CYCLONEDX_JSON").Return(false)
 	s.ociIntegrationBackend.(*mockedSDK.FanOut).On("String").Return("mocked-integration")
 
-	err = s.dispatcher.loadInputs(context.TODO(), queue, s.runOpts(envelope))
+	err = s.dispatcher.loadInputs(context.TODO(), queue, envelope, s.workflow)
 	assert.NoError(s.T(), err)
 
 	// Only one integration is registered
@@ -118,7 +119,7 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterials() {
 		s.NoError(err)
 	})
 
-	err = s.dispatcher.loadInputs(context.TODO(), queue, s.runOpts(envelope))
+	err = s.dispatcher.loadInputs(context.TODO(), queue, envelope, s.workflow)
 	assert.NoError(s.T(), err)
 	require.Len(s.T(), queue, 3)
 
@@ -227,7 +228,7 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterialsProjectScope() {
 			envelope := s.envelopeWithMaterials(tc.materials...)
 			// Two integrations are subscribed to the same material type
 			queue := dispatchQueue{integrationInfoBuilder(s.cdxIntegrationBackend), integrationInfoBuilder(s.cdxIntegrationBackend)}
-			s.Require().NoError(s.dispatcher.loadInputs(context.Background(), queue, s.runOpts(envelope)))
+			s.Require().NoError(s.dispatcher.loadInputs(context.Background(), queue, envelope, s.workflow))
 
 			for _, item := range queue {
 				s.Require().NotNil(item.attestation)
@@ -246,7 +247,7 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterialsProjectScope() {
 		cancel()
 
 		queue := dispatchQueue{integrationInfoBuilder(s.cdxIntegrationBackend)}
-		err := s.dispatcher.loadInputs(ctx, queue, s.runOpts(s.envelopeWithMaterials(own)))
+		err := s.dispatcher.loadInputs(ctx, queue, s.envelopeWithMaterials(own), s.workflow)
 		s.ErrorIs(err, context.Canceled)
 		s.Empty(queue[0].materials)
 	})
@@ -255,14 +256,10 @@ func (s *dispatcherTestSuite) TestLoadInputsMaterialsProjectScope() {
 // digest of the SBOMs in testdata/attestation.json
 const sbomDigest = "sha256:16159bb881eb4ab7eb5d8afc5350b0feeed1e31c0a268e355e74f9ccbe885e0c"
 
-func (s *dispatcherTestSuite) runOpts(envelope *dsse.Envelope) *RunOpts {
-	return &RunOpts{Envelope: envelope, OrgID: s.org.ID, WorkflowID: s.workflow.ID.String(), ProjectID: s.workflow.ProjectID}
-}
-
 func (s *dispatcherTestSuite) createCASBackend(name string) *biz.CASBackend {
 	secretName := "secret-" + name
 	s.credsWriter.On("SaveCredentials", mock.Anything, mock.Anything, mock.Anything).Return(secretName, nil).Once()
-	backend, err := s.CASBackend.Create(context.Background(), s.org.ID, name, "my-location", "", "OCI", nil, false, false, nil)
+	backend, err := s.CASBackend.Create(context.Background(), s.org.ID, name, "my-location", "", oci.ProviderID, nil, false, false, nil)
 	s.Require().NoError(err)
 	s.Require().Equal(secretName, backend.SecretName)
 

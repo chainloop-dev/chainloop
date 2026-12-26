@@ -450,7 +450,6 @@ func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte
 	panicguard.Go(s.log, "integration-dispatcher", func() {
 		if err := s.integrationDispatcher.Run(context.TODO(), &dispatcher.RunOpts{
 			Envelope: dsseEnv, OrgID: robotAccount.OrgID, WorkflowID: wf.ID.String(),
-			ProjectID:     wf.ProjectID,
 			WorkflowRunID: workflowRunID,
 		}); err != nil {
 			_ = handleUseCaseErr(ctx, err, s.log)

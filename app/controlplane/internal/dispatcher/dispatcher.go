@@ -86,8 +86,6 @@ type RunOpts struct {
 	OrgID         string
 	WorkflowID    string
 	WorkflowRunID string
-	// ProjectID is the project of the workflow
-	ProjectID uuid.UUID
 }
 
 func (d *FanOutDispatcher) Run(ctx context.Context, opts *RunOpts) error {
@@ -104,12 +102,6 @@ func (d *FanOutDispatcher) Run(ctx context.Context, opts *RunOpts) error {
 		return nil
 	}
 
-	// 2. Hydrate the dispatch queue with the actual inputs
-	if err := d.loadInputs(ctx, queue, opts); err != nil {
-		return fmt.Errorf("loading materials: %w", err)
-	}
-
-	// 3 - Calculate workflow / run information
 	wf, err := d.wfUC.FindByID(ctx, opts.WorkflowID)
 	if err != nil {
 		return fmt.Errorf("finding workflow: %w", err)
@@ -117,6 +109,12 @@ func (d *FanOutDispatcher) Run(ctx context.Context, opts *RunOpts) error {
 		return fmt.Errorf("workflow not found")
 	}
 
+	// 2. Hydrate the dispatch queue with the actual inputs
+	if err := d.loadInputs(ctx, queue, opts.Envelope, wf); err != nil {
+		return fmt.Errorf("loading materials: %w", err)
+	}
+
+	// 3 - Calculate workflow / run information
 	wfRun, err := d.wfRunUC.GetByIDInOrg(ctx, opts.OrgID, opts.WorkflowRunID)
 	if err != nil {
 		return fmt.Errorf("finding workflow: %w", err)
@@ -196,8 +194,7 @@ func (d *FanOutDispatcher) initDispatchQueue(ctx context.Context, orgID, workflo
 }
 
 // Load the inputs for the dispatchItem, both materials and attestation
-func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, opts *RunOpts) error {
-	att := opts.Envelope
+func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, att *dsse.Envelope, wf *biz.Workflow) error {
 	if att == nil {
 		return fmt.Errorf("attestation is nil")
 	}
@@ -256,9 +253,9 @@ func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, 
 		// By default is the inline material content
 		content := material.Value
 		if material.Hash != nil && material.UploadedToCAS {
-			content, err = d.downloadMaterial(ctx, opts, material.Hash.String())
+			content, err = d.downloadMaterial(ctx, wf, material.Hash.String())
 			if biz.IsNotFound(err) {
-				d.log.Warnw("msg", "material not stored in the CAS for this project, skipped", "workflowID", opts.WorkflowID, "projectID", opts.ProjectID, "material", material.Name, "digest", material.Hash.String())
+				d.log.Warnw("msg", "material not stored in the CAS for this project, skipped", "workflowID", wf.ID, "projectID", wf.ProjectID, "material", material.Name, "digest", material.Hash.String())
 				continue
 			} else if err != nil {
 				return fmt.Errorf("downloading material: %w", err)
@@ -278,23 +275,17 @@ func (d *FanOutDispatcher) loadInputs(ctx context.Context, queue dispatchQueue, 
 	return nil
 }
 
-// downloadMaterial returns the content of a material from the CAS backend that stores it for the project of the workflow.
-// The digest comes from the attestation, which the client crafts, so it's not a proof that the project can read the content.
-// It returns a not found error if the material is not stored for the project.
-func (d *FanOutDispatcher) downloadMaterial(ctx context.Context, opts *RunOpts, digest string) ([]byte, error) {
-	orgUUID, err := uuid.Parse(opts.OrgID)
-	if err != nil {
-		return nil, fmt.Errorf("parsing org id: %w", err)
-	}
-
-	scopes := biz.RBACScopes{orgUUID: {ProjectIDs: []uuid.UUID{opts.ProjectID}}}
-	mapping, err := d.casMappingUC.FindCASMappingForDownloadByOrg(ctx, digest, []uuid.UUID{orgUUID}, scopes)
+// downloadMaterial looks up the material in the CAS mappings of the project, because the client crafts the digest.
+// It returns a not found error if the project has no mapping for it.
+func (d *FanOutDispatcher) downloadMaterial(ctx context.Context, wf *biz.Workflow, digest string) ([]byte, error) {
+	scopes := biz.RBACScopes{wf.OrgID: {ProjectIDs: []uuid.UUID{wf.ProjectID}}}
+	mapping, err := d.casMappingUC.FindCASMappingForDownloadByOrg(ctx, digest, []uuid.UUID{wf.OrgID}, scopes)
 	if err != nil {
 		return nil, fmt.Errorf("finding CAS mapping: %w", err)
 	}
 
 	buf := bytes.NewBuffer(nil)
-	if err := d.casClient.Download(ctx, string(mapping.CASBackend.Provider), mapping.CASBackend.SecretName, orgUUID, buf, digest); err != nil {
+	if err := d.casClient.Download(ctx, string(mapping.CASBackend.Provider), mapping.CASBackend.SecretName, mapping.CASBackend.OrganizationID, buf, digest); err != nil {
 		return nil, fmt.Errorf("downloading from CAS: %w", err)
 	}
 
