@@ -365,15 +365,25 @@ func settleCommittedLinesWithBudget(client tracegit.Client, store *state.Store, 
 	}
 
 	if len(paths) > 0 {
-		commitSizes, sizeErr := client.FileSizesAt(repoRoot, sha, paths)
-		batches, oversizedPaths := partitionPendingPaths(repoRoot, paths, commitSizes, sizeErr, maxBatchBytes)
-		for _, batch := range batches {
-			if err := settleBatch(client, repoRoot, sha, sessionIDs, attrs, linesByPath, commitSizes, batch, maxBatchBytes, settledBySession); err != nil {
-				return err
+		commitReader, prepareErr := client.PrepareCommitFiles(repoRoot, sha, paths)
+		if prepareErr != nil {
+			// Commit resolution/reading failed: do not treat files as absent,
+			// and settle each path with clean=false using streaming worktree reads.
+			for _, path := range paths {
+				settleOversizedPath(nil, repoRoot, sessionIDs, attrs, linesByPath[path], path, settledBySession)
 			}
-		}
-		for _, path := range oversizedPaths {
-			settleOversizedPath(client, repoRoot, sha, sessionIDs, attrs, linesByPath[path], path, settledBySession)
+		} else {
+			defer func() { _ = commitReader.Close() }()
+
+			batches, oversizedPaths := partitionPendingPaths(repoRoot, paths, commitReader, maxBatchBytes)
+			for _, batch := range batches {
+				if err := settleBatch(commitReader, repoRoot, sessionIDs, attrs, linesByPath, batch, maxBatchBytes, settledBySession); err != nil {
+					return err
+				}
+			}
+			for _, path := range oversizedPaths {
+				settleOversizedPath(commitReader, repoRoot, sessionIDs, attrs, linesByPath[path], path, settledBySession)
+			}
 		}
 	}
 
@@ -386,17 +396,17 @@ func settleCommittedLinesWithBudget(client tracegit.Client, store *state.Store, 
 	return nil
 }
 
-func partitionPendingPaths(repoRoot string, paths []string, commitSizes map[string]int64, sizeErr error, maxBatchBytes int64) (batches [][]string, oversized []string) {
+func partitionPendingPaths(repoRoot string, paths []string, commitReader tracegit.CommitFileReader, maxBatchBytes int64) (batches [][]string, oversized []string) {
 	var currentBatch []string
 	var currentBatchBytes int64
 
 	for _, path := range paths {
-		if sizeErr != nil || maxBatchBytes <= 0 {
+		if maxBatchBytes <= 0 {
 			oversized = append(oversized, path)
 			continue
 		}
 
-		commitSize := commitSizes[path]
+		commitSize, _ := commitReader.Size(path)
 		var wtSize int64
 		if info, err := os.Stat(filepath.Join(repoRoot, path)); err == nil {
 			wtSize = info.Size()
@@ -454,12 +464,11 @@ func readBoundedWorktreeFile(fullPath string, maxBytes int64) worktreeReadResult
 }
 
 func settleBatch(
-	client tracegit.Client,
-	repoRoot, sha string,
+	commitReader tracegit.CommitFileReader,
+	repoRoot string,
 	sessionIDs []string,
 	attrs map[string]*state.AILineAttribution,
 	linesByPath map[string]tracegit.FileLines,
-	commitSizes map[string]int64,
 	batch []string,
 	maxBatchBytes int64,
 	settledBySession map[string]map[string]state.LineSet,
@@ -470,7 +479,7 @@ func settleBatch(
 	var deferredOversized []string
 
 	for _, path := range batch {
-		commitSize := commitSizes[path]
+		commitSize, _ := commitReader.Size(path)
 		remaining := maxBatchBytes - batchBytes - commitSize
 		if remaining < 0 {
 			deferredOversized = append(deferredOversized, path)
@@ -488,11 +497,11 @@ func settleBatch(
 	}
 
 	if len(toFetch) > 0 {
-		atCommitByPath, readErr := client.FilesAt(repoRoot, sha, toFetch)
+		atCommitByPath, readErr := commitReader.ReadBatch(toFetch)
 		if readErr != nil {
 			atCommitByPath = make(map[string][]byte, len(toFetch))
 			for _, path := range toFetch {
-				content, err := client.FileAt(repoRoot, sha, path)
+				content, err := commitReader.ReadFile(path)
 				if err == nil {
 					atCommitByPath[path] = content
 				}
@@ -522,31 +531,33 @@ func settleBatch(
 	worktreeByPath = nil
 
 	for _, path := range deferredOversized {
-		settleOversizedPath(client, repoRoot, sha, sessionIDs, attrs, linesByPath[path], path, settledBySession)
+		settleOversizedPath(commitReader, repoRoot, sessionIDs, attrs, linesByPath[path], path, settledBySession)
 	}
 
 	return nil
 }
 
 func settleOversizedPath(
-	client tracegit.Client,
-	repoRoot, sha string,
+	commitReader tracegit.CommitFileReader,
+	repoRoot string,
 	sessionIDs []string,
 	attrs map[string]*state.AILineAttribution,
 	committedLines tracegit.FileLines,
 	path string,
 	settledBySession map[string]map[string]state.LineSet,
 ) {
-	clean, wtFile, wtErr := compareWorktreeAndCommitStreaming(client, repoRoot, sha, path)
+	clean, wtFile, wtErr := compareWorktreeAndCommitStreaming(commitReader, repoRoot, path)
 	if wtFile != nil {
 		defer wtFile.Close()
 	}
 
 	var present state.LineCounts
-	if !clean && wtErr == nil && wtFile != nil && anySessionHasOpenLines(sessionIDs, attrs, path) {
-		if _, err := wtFile.Seek(0, io.SeekStart); err == nil {
-			if counts, err := attribution.FingerprintReader(wtFile); err == nil {
-				present = counts
+	if !clean && wtErr == nil && wtFile != nil {
+		if candidates := pendingAddedCandidates(sessionIDs, attrs, path); len(candidates) > 0 {
+			if _, err := wtFile.Seek(0, io.SeekStart); err == nil {
+				if counts, err := attribution.FingerprintMatchingReader(wtFile, candidates); err == nil {
+					present = counts
+				}
 			}
 		}
 	}
@@ -566,38 +577,55 @@ func settleOversizedPath(
 	}
 }
 
-func anySessionHasOpenLines(sessionIDs []string, attrs map[string]*state.AILineAttribution, path string) bool {
+func pendingAddedCandidates(sessionIDs []string, attrs map[string]*state.AILineAttribution, path string) state.LineCounts {
+	var candidates state.LineCounts
 	for _, sid := range sessionIDs {
 		attr := attrs[sid]
-		if _, pending := attr.Pending[path]; pending && attr.Open[path] != nil {
-			return true
+		if _, pending := attr.Pending[path]; !pending {
+			continue
+		}
+		open := attr.Open[path]
+		if open == nil || len(open.Added) == 0 {
+			continue
+		}
+		if candidates == nil {
+			candidates = make(state.LineCounts, len(open.Added))
+		}
+		for fp, count := range open.Added {
+			if count > candidates[fp] {
+				candidates[fp] = count
+			}
 		}
 	}
 
-	return false
+	return candidates
 }
 
-func compareWorktreeAndCommitStreaming(client tracegit.Client, repoRoot, sha, path string) (clean bool, wtFile *os.File, wtErr error) {
+func compareWorktreeAndCommitStreaming(commitReader tracegit.CommitFileReader, repoRoot, path string) (clean bool, wtFile *os.File, wtErr error) {
 	wtFile, wtErr = os.Open(filepath.Join(repoRoot, path))
-	commitReader, commitErr := client.OpenFileAt(repoRoot, sha, path)
+	if commitReader == nil {
+		return false, wtFile, wtErr
+	}
+
+	blobReader, commitErr := commitReader.OpenFile(path)
 	if commitErr != nil {
-		if commitReader != nil {
-			_ = commitReader.Close()
+		if blobReader != nil {
+			_ = blobReader.Close()
 		}
 		return false, wtFile, wtErr
 	}
 	if wtErr != nil {
-		if commitReader != nil {
-			_ = commitReader.Close()
+		if blobReader != nil {
+			_ = blobReader.Close()
 		}
-		return errors.Is(wtErr, os.ErrNotExist) && commitReader == nil, wtFile, wtErr
+		return errors.Is(wtErr, os.ErrNotExist) && blobReader == nil, wtFile, wtErr
 	}
-	if commitReader == nil {
+	if blobReader == nil {
 		return readersEqual(wtFile, bytes.NewReader(nil)), wtFile, nil
 	}
 
-	equal := readersEqual(wtFile, commitReader)
-	if closeErr := commitReader.Close(); closeErr != nil {
+	equal := readersEqual(wtFile, blobReader)
+	if closeErr := blobReader.Close(); closeErr != nil {
 		return false, wtFile, nil
 	}
 

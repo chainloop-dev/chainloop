@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -304,10 +305,7 @@ func (f *fakeBranchClient) FileAt(string, string, string) ([]byte, error) { retu
 func (f *fakeBranchClient) FilesAt(string, string, []string) (map[string][]byte, error) {
 	return nil, nil
 }
-func (f *fakeBranchClient) FileSizesAt(string, string, []string) (map[string]int64, error) {
-	return nil, nil
-}
-func (f *fakeBranchClient) OpenFileAt(string, string, string) (io.ReadCloser, error) {
+func (f *fakeBranchClient) PrepareCommitFiles(string, string, []string) (tracegit.CommitFileReader, error) {
 	return nil, nil
 }
 func (f *fakeBranchClient) Renames(string, string, string) (map[string]string, error) {
@@ -527,52 +525,66 @@ func runGit(t *testing.T, dir string, args ...string) {
 	require.NoError(t, err, "git %v: %s", args, string(out))
 }
 
-// filesAtCountingClient records whether callers use the batched file reader
-// rather than issuing one FileAt request per path.
+// filesAtCountingClient records whether callers prepare a single commit reader
+// and use batched reads rather than issuing repeated revision/tree lookups or
+// per-file reads.
 type filesAtCountingClient struct {
 	tracegit.Client
-	filesAtCalls     int
-	fileAtCalls      int
-	fileSizesAtCalls int
-	openFileAtCalls  int
-	requestedPaths   []string
-	batches          [][]string
-	openFileAtPaths  []string
-	forceFilesAtErr  error
-	forceSizesAtErr  error
+	prepareCalls    int
+	readBatchCalls  int
+	readFileCalls   int
+	openFileCalls   int
+	requestedPaths  []string
+	batches         [][]string
+	openFileAtPaths []string
+	forcePrepareErr error
+	forceBatchErr   error
 }
 
-func (c *filesAtCountingClient) FilesAt(repoRoot, sha string, paths []string) (map[string][]byte, error) {
-	c.filesAtCalls++
-	c.requestedPaths = append(c.requestedPaths, paths...)
-	c.batches = append(c.batches, append([]string(nil), paths...))
-	if c.forceFilesAtErr != nil {
-		return nil, c.forceFilesAtErr
+type countingCommitFileReader struct {
+	tracegit.CommitFileReader
+	parent *filesAtCountingClient
+}
+
+func (c *filesAtCountingClient) PrepareCommitFiles(repoRoot, sha string, paths []string) (tracegit.CommitFileReader, error) {
+	c.prepareCalls++
+	if c.forcePrepareErr != nil {
+		return nil, c.forcePrepareErr
 	}
 
-	return c.Client.FilesAt(repoRoot, sha, paths)
-}
-
-func (c *filesAtCountingClient) FileAt(repoRoot, sha, path string) ([]byte, error) {
-	c.fileAtCalls++
-
-	return c.Client.FileAt(repoRoot, sha, path)
-}
-
-func (c *filesAtCountingClient) FileSizesAt(repoRoot, sha string, paths []string) (map[string]int64, error) {
-	c.fileSizesAtCalls++
-	if c.forceSizesAtErr != nil {
-		return nil, c.forceSizesAtErr
+	reader, err := c.Client.PrepareCommitFiles(repoRoot, sha, paths)
+	if err != nil {
+		return nil, err
 	}
 
-	return c.Client.FileSizesAt(repoRoot, sha, paths)
+	return &countingCommitFileReader{
+		CommitFileReader: reader,
+		parent:           c,
+	}, nil
 }
 
-func (c *filesAtCountingClient) OpenFileAt(repoRoot, sha, path string) (io.ReadCloser, error) {
-	c.openFileAtCalls++
-	c.openFileAtPaths = append(c.openFileAtPaths, path)
+func (r *countingCommitFileReader) ReadBatch(paths []string) (map[string][]byte, error) {
+	r.parent.readBatchCalls++
+	r.parent.requestedPaths = append(r.parent.requestedPaths, paths...)
+	r.parent.batches = append(r.parent.batches, append([]string(nil), paths...))
+	if r.parent.forceBatchErr != nil {
+		return nil, r.parent.forceBatchErr
+	}
 
-	return c.Client.OpenFileAt(repoRoot, sha, path)
+	return r.CommitFileReader.ReadBatch(paths)
+}
+
+func (r *countingCommitFileReader) ReadFile(path string) ([]byte, error) {
+	r.parent.readFileCalls++
+
+	return r.CommitFileReader.ReadFile(path)
+}
+
+func (r *countingCommitFileReader) OpenFile(path string) (io.ReadCloser, error) {
+	r.parent.openFileCalls++
+	r.parent.openFileAtPaths = append(r.parent.openFileAtPaths, path)
+
+	return r.CommitFileReader.OpenFile(path)
 }
 
 func TestSettleCommittedLines_BatchesUniquePendingPathsAcrossSessions(t *testing.T) {
@@ -599,9 +611,10 @@ func TestSettleCommittedLines_BatchesUniquePendingPathsAcrossSessions(t *testing
 	client := &filesAtCountingClient{Client: tracegit.NewGitClient()}
 	require.NoError(t, settleCommittedLines(client, store, dir, sha, []string{"sess-a", "sess-b"}))
 
-	assert.Equal(t, 1, client.filesAtCalls, "all pending files should be fetched in one batch")
-	assert.Zero(t, client.fileAtCalls, "the successful batch should not fall back to per-file reads")
-	assert.Zero(t, client.openFileAtCalls, "normal-sized files should not use streaming fallback")
+	assert.Equal(t, 1, client.prepareCalls, "commit revision/tree should be resolved once")
+	assert.Equal(t, 1, client.readBatchCalls, "all pending files should be fetched in one batch")
+	assert.Zero(t, client.readFileCalls, "the successful batch should not fall back to per-file reads")
+	assert.Zero(t, client.openFileCalls, "normal-sized files should not use streaming fallback")
 	assert.ElementsMatch(t, []string{"first.go", "shared.go"}, client.requestedPaths,
 		"each unique pending path should be requested exactly once")
 }
@@ -643,9 +656,10 @@ func TestSettleCommittedLines_SplitsIntoByteBoundedBatchesAndDeduplicatesAcrossS
 	client := &filesAtCountingClient{Client: tracegit.NewGitClient()}
 	require.NoError(t, settleCommittedLinesWithBudget(client, store, dir, sha, []string{"sess-a", "sess-b"}, budget))
 
-	assert.Equal(t, 3, client.filesAtCalls, "five 40-byte paths with 90-byte budget should split into 3 batches")
-	assert.Zero(t, client.fileAtCalls)
-	assert.Zero(t, client.openFileAtCalls)
+	assert.Equal(t, 1, client.prepareCalls, "multiple batches must reuse one prepared commit reader")
+	assert.Equal(t, 3, client.readBatchCalls, "five 40-byte paths with 90-byte budget should split into 3 batches")
+	assert.Zero(t, client.readFileCalls)
+	assert.Zero(t, client.openFileCalls)
 	assert.Len(t, client.requestedPaths, 5, "shared paths across sessions must be read only once")
 	for _, batch := range client.batches {
 		var batchBytes int64
@@ -694,9 +708,10 @@ func TestSettleCommittedLines_StreamsOversizedFilesWithoutUnboundedBatching(t *t
 	client := &filesAtCountingClient{Client: tracegit.NewGitClient()}
 	require.NoError(t, settleCommittedLinesWithBudget(client, store, dir, sha, []string{"sess-a"}, 100))
 
-	assert.Equal(t, 1, client.filesAtCalls)
-	assert.Equal(t, []string{"small.txt"}, client.requestedPaths, "oversized files must not be passed to FilesAt")
-	assert.Zero(t, client.fileAtCalls)
+	assert.Equal(t, 1, client.prepareCalls)
+	assert.Equal(t, 1, client.readBatchCalls)
+	assert.Equal(t, []string{"small.txt"}, client.requestedPaths, "oversized files must not be passed to ReadBatch")
+	assert.Zero(t, client.readFileCalls)
 	assert.ElementsMatch(t, []string{"big_clean.txt", "big_dirty.txt"}, client.openFileAtPaths)
 
 	attr := store.LoadAILineAttribution("sess-a")
@@ -704,6 +719,59 @@ func TestSettleCommittedLines_StreamsOversizedFilesWithoutUnboundedBatching(t *t
 	assert.Empty(t, attr.Open["big_clean.txt"].Added)
 	// "dirty line" was replaced (settled), while "kept line" remains in worktree and stays open.
 	assert.Equal(t, 1, len(attr.Open["big_dirty.txt"].Added))
+}
+
+func TestSettleCommittedLines_OversizedMultipleSessionsCandidateCounts(t *testing.T) {
+	dir, gitDir := initGitRepo(t)
+	store := state.NewGitStore(gitDir)
+	require.NoError(t, store.InitTraceDir())
+
+	// Oversized file (> 100-byte budget) with many unique lines plus duplicate lines.
+	var commitBuf strings.Builder
+	for i := range 50 {
+		fmt.Fprintf(&commitBuf, "unique-committed-%d\n", i)
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(commitBuf.String()), 0600))
+
+	fpDup := attribution.Fingerprint("shared-dup")
+	fpAOnly := attribution.Fingerprint("a-only-missing")
+	fpBOnly := attribution.Fingerprint("b-only-present")
+
+	// Session A has 2 copies of shared-dup and 1 copy of a-only-missing.
+	require.NoError(t, store.RecordEdit("sess-a", "big.txt", state.EditRecord{
+		Lines:      state.LineSet{Added: []string{fpDup, fpDup, fpAOnly}},
+		AddedCount: 3,
+	}))
+	// Session B has 3 copies of shared-dup and 1 copy of b-only-present.
+	require.NoError(t, store.RecordEdit("sess-b", "big.txt", state.EditRecord{
+		Lines:      state.LineSet{Added: []string{fpDup, fpDup, fpDup, fpBOnly}},
+		AddedCount: 4,
+	}))
+
+	runGit(t, dir, "add", "big.txt")
+	runGit(t, dir, "commit", "-m", "feat: add oversized file")
+	sha := headSHA(t, dir)
+
+	// In worktree, keep 2 copies of shared-dup (so sess-a keeps both, sess-b loses 1)
+	// and 1 copy of b-only-present, plus many unrelated unique lines.
+	var wtBuf strings.Builder
+	for i := range 50 {
+		fmt.Fprintf(&wtBuf, "unrelated-wt-%d\n", i)
+	}
+	wtBuf.WriteString("shared-dup\n  shared-dup  \nb-only-present\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(wtBuf.String()), 0600))
+
+	client := &filesAtCountingClient{Client: tracegit.NewGitClient()}
+	require.NoError(t, settleCommittedLinesWithBudget(client, store, dir, sha, []string{"sess-a", "sess-b"}, 100))
+	assert.Equal(t, []string{"big.txt"}, client.openFileAtPaths)
+
+	attrA := store.LoadAILineAttribution("sess-a")
+	assert.Equal(t, 2, attrA.Open["big.txt"].Added[fpDup], "sess-a keeps both copies present in worktree")
+	assert.Zero(t, attrA.Open["big.txt"].Added[fpAOnly], "missing line in worktree is settled")
+
+	attrB := store.LoadAILineAttribution("sess-b")
+	assert.Equal(t, 2, attrB.Open["big.txt"].Added[fpDup], "sess-b retains 2 of 3 copies (1 missing copy settled)")
+	assert.Equal(t, 1, attrB.Open["big.txt"].Added[fpBOnly], "b-only-present remains open")
 }
 
 func TestSettleCommittedLines_MissingUnreadableAndFallbackErrors(t *testing.T) {
@@ -740,7 +808,7 @@ func TestSettleCommittedLines_MissingUnreadableAndFallbackErrors(t *testing.T) {
 		assert.Equal(t, 1, len(attr.Open["gone.txt"].Removed), "missing worktree file must not be marked clean")
 	})
 
-	t.Run("FilesAt error falls back to FileAt", func(t *testing.T) {
+	t.Run("ReadBatch error falls back to ReadFile", func(t *testing.T) {
 		dir, gitDir := initGitRepo(t)
 		store := state.NewGitStore(gitDir)
 		require.NoError(t, store.InitTraceDir())
@@ -752,61 +820,42 @@ func TestSettleCommittedLines_MissingUnreadableAndFallbackErrors(t *testing.T) {
 		sha := headSHA(t, dir)
 
 		client := &filesAtCountingClient{
-			Client:          tracegit.NewGitClient(),
-			forceFilesAtErr: errors.New("batch read failed"),
+			Client:        tracegit.NewGitClient(),
+			forceBatchErr: errors.New("batch read failed"),
 		}
 		require.NoError(t, settleCommittedLines(client, store, dir, sha, []string{"sess-a"}))
-		assert.Equal(t, 1, client.filesAtCalls)
-		assert.Equal(t, 1, client.fileAtCalls)
+		assert.Equal(t, 1, client.prepareCalls)
+		assert.Equal(t, 1, client.readBatchCalls)
+		assert.Equal(t, 1, client.readFileCalls)
 	})
 
-	t.Run("FileSizesAt error falls back to streaming without treating files as missing", func(t *testing.T) {
+	t.Run("PrepareCommitFiles error does not treat files as absent or clean", func(t *testing.T) {
 		dir, gitDir := initGitRepo(t)
 		store := state.NewGitStore(gitDir)
 		require.NoError(t, store.InitTraceDir())
 
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello\n"), 0600))
-		require.NoError(t, store.RecordEdit("sess-a", "a.txt", state.EditRecord{Lines: state.LineSet{Added: []string{attribution.Fingerprint("hello")}}, AddedCount: 1}))
-		runGit(t, dir, "add", "a.txt")
-		runGit(t, dir, "commit", "-m", "feat: add a")
-		sha := headSHA(t, dir)
-
-		client := &filesAtCountingClient{
-			Client:          tracegit.NewGitClient(),
-			forceSizesAtErr: errors.New("size check failed"),
-		}
-		require.NoError(t, settleCommittedLines(client, store, dir, sha, []string{"sess-a"}))
-		assert.Equal(t, 1, client.fileSizesAtCalls)
-		assert.Equal(t, 1, client.openFileAtCalls)
-	})
-
-	t.Run("streaming comparison treats empty worktree and absent commit blob consistently with batch path", func(t *testing.T) {
-		dir, gitDir := initGitRepo(t)
-		store := state.NewGitStore(gitDir)
-		require.NoError(t, store.InitTraceDir())
-
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.txt"), []byte("x\n"), 0600))
-		runGit(t, dir, "add", "empty.txt")
-		runGit(t, dir, "commit", "-m", "feat: initial")
-
-		// Delete empty.txt in the second commit, then recreate it as 0 bytes in worktree.
-		runGit(t, dir, "rm", "empty.txt")
-		runGit(t, dir, "commit", "-m", "feat: remove empty.txt")
-		sha := headSHA(t, dir)
-
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.txt"), nil, 0600))
-		require.NoError(t, store.RecordEdit("sess-a", "empty.txt", state.EditRecord{
-			Lines:        state.LineSet{Removed: []string{attribution.Fingerprint("x")}},
+		require.NoError(t, store.RecordEdit("sess-a", "a.txt", state.EditRecord{
+			Lines: state.LineSet{
+				Added:   []string{attribution.Fingerprint("hello")},
+				Removed: []string{attribution.Fingerprint("still-open-if-unreadable")},
+			},
+			AddedCount:   1,
 			RemovedCount: 1,
 		}))
+		runGit(t, dir, "add", "a.txt")
+		runGit(t, dir, "commit", "-m", "feat: add a")
+		sha := headSHA(t, dir)
 
 		client := &filesAtCountingClient{
 			Client:          tracegit.NewGitClient(),
-			forceSizesAtErr: errors.New("size check failed"),
+			forcePrepareErr: errors.New("prepare failed"),
 		}
 		require.NoError(t, settleCommittedLines(client, store, dir, sha, []string{"sess-a"}))
+		assert.Equal(t, 1, client.prepareCalls)
+		assert.Zero(t, client.readBatchCalls)
 		attr := store.LoadAILineAttribution("sess-a")
-		assert.Empty(t, attr.Open["empty.txt"].Removed)
+		assert.Equal(t, 1, len(attr.Open["a.txt"].Removed), "commit read failure must not mark file clean")
 	})
 
 	t.Run("settleBatch defers paths whose worktree and commit bytes exceed remaining budget", func(t *testing.T) {
@@ -828,11 +877,14 @@ func TestSettleCommittedLines_MissingUnreadableAndFallbackErrors(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "b.txt"), []byte(strings.Repeat("b", 34)+"\n"), 0600))
 
 		client := &filesAtCountingClient{Client: tracegit.NewGitClient()}
+		reader, err := client.PrepareCommitFiles(dir, sha, []string{"a.txt", "b.txt"})
+		require.NoError(t, err)
+		defer func() { _ = reader.Close() }()
+
 		attrs := map[string]*state.AILineAttribution{"sess-a": store.LoadAILineAttribution("sess-a")}
 		settledBySession := map[string]map[string]state.LineSet{"sess-a": {}}
-		commitSizes := map[string]int64{"a.txt": 20, "b.txt": 20}
 
-		require.NoError(t, settleBatch(client, dir, sha, []string{"sess-a"}, attrs, map[string]tracegit.FileLines{}, commitSizes, []string{"a.txt", "b.txt"}, 70, settledBySession))
+		require.NoError(t, settleBatch(reader, dir, []string{"sess-a"}, attrs, map[string]tracegit.FileLines{}, []string{"a.txt", "b.txt"}, 70, settledBySession))
 		assert.Equal(t, []string{"a.txt"}, client.requestedPaths)
 		assert.Equal(t, []string{"b.txt"}, client.openFileAtPaths)
 	})

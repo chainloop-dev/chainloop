@@ -60,8 +60,43 @@ func FingerprintLines(content []byte) []string {
 // FingerprintReader streams content from r and counts the fingerprint of each
 // line without buffering the entire input in memory.
 func FingerprintReader(r io.Reader) (state.LineCounts, error) {
-	br := bufio.NewReaderSize(r, 32*1024)
 	counts := state.LineCounts{}
+	if err := scanLineFingerprints(r, func(fp string) {
+		counts.Add(fp)
+	}); err != nil {
+		return nil, err
+	}
+
+	return counts, nil
+}
+
+// FingerprintMatchingReader streams content from r and counts only line
+// fingerprints present in candidates, capping each fingerprint's count at
+// candidates[fp]. Memory usage is bounded by len(candidates) rather than the
+// number of distinct lines in r.
+func FingerprintMatchingReader(r io.Reader, candidates state.LineCounts) (state.LineCounts, error) {
+	counts := make(state.LineCounts)
+	if len(candidates) == 0 {
+		return counts, nil
+	}
+
+	if err := scanLineFingerprints(r, func(fp string) {
+		limit, ok := candidates[fp]
+		if !ok || limit <= 0 {
+			return
+		}
+		if counts[fp] < limit {
+			counts[fp]++
+		}
+	}); err != nil {
+		return nil, err
+	}
+
+	return counts, nil
+}
+
+func scanLineFingerprints(r io.Reader, visit func(fp string)) error {
+	br := bufio.NewReaderSize(r, 32*1024)
 	h := sha256.New()
 	var buf [utf8.UTFMax]byte
 	hasLineBytes := false
@@ -69,16 +104,16 @@ func FingerprintReader(r io.Reader) (state.LineCounts, error) {
 	for {
 		ru, _, err := br.ReadRune()
 		if err != nil && err != io.EOF {
-			return nil, err
+			return err
 		}
 		if err == io.EOF {
 			if hasLineBytes {
-				counts.Add(hex.EncodeToString(h.Sum(nil)[:8]))
+				visit(hex.EncodeToString(h.Sum(nil)[:8]))
 			}
-			return counts, nil
+			return nil
 		}
 		if ru == '\n' {
-			counts.Add(hex.EncodeToString(h.Sum(nil)[:8]))
+			visit(hex.EncodeToString(h.Sum(nil)[:8]))
 			h.Reset()
 			hasLineBytes = false
 			continue

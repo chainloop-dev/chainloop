@@ -192,7 +192,7 @@ func TestClients_FilesAt_ReadsBaseContentAndMissingPaths(t *testing.T) {
 	}
 }
 
-func TestClients_FileSizesAtAndOpenFileAt(t *testing.T) {
+func TestClients_PrepareCommitFiles(t *testing.T) {
 	dir := t.TempDir()
 	runIndexGit(t, dir, "init", "-q")
 	runIndexGit(t, dir, "config", "user.email", "test@example.com")
@@ -214,28 +214,54 @@ func TestClients_FileSizesAtAndOpenFileAt(t *testing.T) {
 				paths = append(paths, "line\nbreak.txt")
 			}
 
-			sizes, err := client.FileSizesAt(dir, base, paths)
+			reader, err := client.PrepareCommitFiles(dir, base, paths)
 			require.NoError(t, err)
-			require.Equal(t, int64(len(binary)), sizes["binary.dat"])
-			_, hasEmpty := sizes["empty.txt"]
-			require.True(t, hasEmpty)
-			require.Equal(t, int64(0), sizes["empty.txt"])
-			require.Equal(t, int64(len("space\n")), sizes["with space.txt"])
-			_, hasMissing := sizes["missing file.txt"]
+			defer func() { require.NoError(t, reader.Close()) }()
+
+			binSize, ok := reader.Size("binary.dat")
+			require.True(t, ok)
+			require.Equal(t, int64(len(binary)), binSize)
+
+			emptySize, ok := reader.Size("empty.txt")
+			require.True(t, ok)
+			require.Equal(t, int64(0), emptySize)
+
+			spaceSize, ok := reader.Size("with space.txt")
+			require.True(t, ok)
+			require.Equal(t, int64(len("space\n")), spaceSize)
+
+			_, hasMissing := reader.Size("missing file.txt")
 			require.False(t, hasMissing)
+
+			// Multiple ReadBatch calls reuse the same prepared reader.
+			batch1, err := reader.ReadBatch([]string{"binary.dat", "empty.txt"})
+			require.NoError(t, err)
+			require.Equal(t, binary, batch1["binary.dat"])
+			require.Empty(t, batch1["empty.txt"])
+
+			batch2, err := reader.ReadBatch([]string{"with space.txt", "missing file.txt"})
+			require.NoError(t, err)
+			require.Equal(t, []byte("space\n"), batch2["with space.txt"])
+			require.Nil(t, batch2["missing file.txt"])
+
 			if hasGitBinary {
-				require.Equal(t, int64(len("line break\n")), sizes["line\nbreak.txt"])
+				nlSize, ok := reader.Size("line\nbreak.txt")
+				require.True(t, ok)
+				require.Equal(t, int64(len("line break\n")), nlSize)
+				nlBatch, err := reader.ReadBatch([]string{"line\nbreak.txt"})
+				require.NoError(t, err)
+				require.Equal(t, []byte("line break\n"), nlBatch["line\nbreak.txt"])
 			}
 
-			missingSizes, err := client.FileSizesAt(dir, "deadbeef00000000000000000000000000000000", paths[:1])
-			require.Error(t, err)
-			require.Nil(t, missingSizes)
-
-			emptySizes, err := client.FileSizesAt(dir, base, nil)
+			// ReadFile and OpenFile work on resolved paths and return nil for absent paths.
+			single, err := reader.ReadFile("with space.txt")
 			require.NoError(t, err)
-			require.Empty(t, emptySizes)
+			require.Equal(t, []byte("space\n"), single)
+			absentSingle, err := reader.ReadFile("missing file.txt")
+			require.NoError(t, err)
+			require.Nil(t, absentSingle)
 
-			rc, err := client.OpenFileAt(dir, base, "with space.txt")
+			rc, err := reader.OpenFile("with space.txt")
 			require.NoError(t, err)
 			require.NotNil(t, rc)
 			got, err := io.ReadAll(rc)
@@ -243,11 +269,50 @@ func TestClients_FileSizesAtAndOpenFileAt(t *testing.T) {
 			require.NoError(t, rc.Close())
 			require.Equal(t, []byte("space\n"), got)
 
-			absentRC, err := client.OpenFileAt(dir, base, "missing file.txt")
+			absentRC, err := reader.OpenFile("missing file.txt")
 			require.NoError(t, err)
 			require.Nil(t, absentRC)
+
+			missingReader, err := client.PrepareCommitFiles(dir, "deadbeef00000000000000000000000000000000", paths[:1])
+			require.Error(t, err)
+			require.Nil(t, missingReader)
+
+			emptyReader, err := client.PrepareCommitFiles(dir, base, nil)
+			require.NoError(t, err)
+			require.NoError(t, emptyReader.Close())
+			// Closing a second time must be a safe no-op.
+			require.NoError(t, emptyReader.Close())
 		})
 	}
+}
+
+func TestExecClient_PrepareCommitFiles_LargeBatchDoesNotDeadlock(t *testing.T) {
+	dir := t.TempDir()
+	runIndexGit(t, dir, "init", "-q")
+	runIndexGit(t, dir, "config", "user.email", "test@example.com")
+	runIndexGit(t, dir, "config", "user.name", "Test")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "seed.txt"), []byte("seed\n"), 0o600))
+	runIndexGit(t, dir, "add", "seed.txt")
+	runIndexGit(t, dir, "commit", "-qm", "base")
+	base := runIndexGit(t, dir, "rev-parse", "HEAD")
+
+	// 2500 queries * 41 bytes per OID line > 100 KiB, exceeding typical 64 KiB pipe buffers.
+	paths := make([]string, 2500)
+	for i := range paths {
+		paths[i] = "seed.txt"
+	}
+
+	client := NewExecClient()
+	reader, err := client.PrepareCommitFiles(dir, base, []string{"seed.txt"})
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, reader.Close())
+		require.NoError(t, reader.Close())
+	}()
+
+	got, err := reader.ReadBatch(paths)
+	require.NoError(t, err)
+	require.Equal(t, []byte("seed\n"), got["seed.txt"])
 }
 
 func TestCommitLinesRenames(t *testing.T) {
