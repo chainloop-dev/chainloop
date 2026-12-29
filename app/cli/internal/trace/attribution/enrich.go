@@ -404,6 +404,20 @@ func legacySplit(f *aicodingsession.FileChange, aiRanges []aicodingsession.LineR
 // (R-006). When clean is true, the worktree holds the file as the commit
 // does, so nothing of the file is left to commit and all of it closes.
 func SettleCommit(open *state.OpenLines, committed tracegit.FileLines, worktree []byte, clean bool) state.LineSet {
+	if clean || open == nil {
+		return SettleCommitWithWorktreeCounts(open, committed, nil, clean)
+	}
+
+	present := state.LineCounts{}
+	present.Add(FingerprintLines(worktree)...)
+
+	return SettleCommitWithWorktreeCounts(open, committed, present, false)
+}
+
+// SettleCommitWithWorktreeCounts is the streaming-friendly variant of
+// SettleCommit that accepts pre-counted worktree line fingerprints instead of
+// the full worktree byte slice.
+func SettleCommitWithWorktreeCounts(open *state.OpenLines, committed tracegit.FileLines, present state.LineCounts, clean bool) state.LineSet {
 	var out state.LineSet
 	if open == nil {
 		return out
@@ -428,8 +442,6 @@ func SettleCommit(open *state.OpenLines, committed tracegit.FileLines, worktree 
 		return out
 	}
 
-	present := state.LineCounts{}
-	present.Add(FingerprintLines(worktree)...)
 	out.Added = append(out.Added, added.Missing(present)...)
 
 	return out

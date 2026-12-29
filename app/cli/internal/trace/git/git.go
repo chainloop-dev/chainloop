@@ -16,6 +16,7 @@
 package git
 
 import (
+	"io"
 	"os/exec"
 	"time"
 
@@ -114,6 +115,12 @@ type Client interface {
 	FileAt(repoRoot, sha, path string) ([]byte, error)
 	// FilesAt returns base content for each path, or nil for paths absent at sha.
 	FilesAt(repoRoot, sha string, paths []string) (map[string][]byte, error)
+	// FileSizesAt returns blob sizes in bytes for paths present at sha.
+	// Absent paths and non-blob entries are omitted from the returned map.
+	FileSizesAt(repoRoot, sha string, paths []string) (map[string]int64, error)
+	// OpenFileAt opens a streaming reader for path at sha, or returns (nil, nil)
+	// when the commit does not hold the path.
+	OpenFileAt(repoRoot, sha, path string) (io.ReadCloser, error)
 	// Blame returns each line of a repo-relative path at a revision, with the
 	// commit that last wrote it, or nil when the revision does not hold the
 	// path.

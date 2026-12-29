@@ -16,10 +16,15 @@
 package attribution
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
 )
 
 // Fingerprint returns the content key of one line. Whitespace is dropped
@@ -50,6 +55,40 @@ func FingerprintLines(content []byte) []string {
 	}
 
 	return out
+}
+
+// FingerprintReader streams content from r and counts the fingerprint of each
+// line without buffering the entire input in memory.
+func FingerprintReader(r io.Reader) (state.LineCounts, error) {
+	br := bufio.NewReaderSize(r, 32*1024)
+	counts := state.LineCounts{}
+	h := sha256.New()
+	var buf [utf8.UTFMax]byte
+	hasLineBytes := false
+
+	for {
+		ru, _, err := br.ReadRune()
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		if err == io.EOF {
+			if hasLineBytes {
+				counts.Add(hex.EncodeToString(h.Sum(nil)[:8]))
+			}
+			return counts, nil
+		}
+		if ru == '\n' {
+			counts.Add(hex.EncodeToString(h.Sum(nil)[:8]))
+			h.Reset()
+			hasLineBytes = false
+			continue
+		}
+		hasLineBytes = true
+		if !unicode.IsSpace(ru) {
+			n := utf8.EncodeRune(buf[:], ru)
+			_, _ = h.Write(buf[:n])
+		}
+	}
 }
 
 // splitLines splits text into lines without their line ends. A final line

@@ -16,10 +16,14 @@
 package attribution
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials/aicodingsession"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFingerprint(t *testing.T) {
@@ -136,4 +140,26 @@ func TestFingerprintLines(t *testing.T) {
 	assert.Equal(t, fps("a", "b"), FingerprintLines([]byte("a\nb\n")))
 	assert.Equal(t, fps("a", "b"), FingerprintLines([]byte("a\nb")))
 	assert.Empty(t, FingerprintLines(nil))
+}
+
+func TestFingerprintReader_MatchesFingerprintLines(t *testing.T) {
+	longLine := strings.Repeat("x", 40*1024)
+	inputs := [][]byte{
+		nil,
+		[]byte("\n"),
+		[]byte("a\nb\n"),
+		[]byte("a\nb"),
+		[]byte("  \t \n\r\nhello world\n"),
+		[]byte("héllo\n" + longLine + "\nend"),
+		{0xff, 0xfe, '\n', 'o', 'k'},
+	}
+
+	for _, input := range inputs {
+		want := state.LineCounts{}
+		want.Add(FingerprintLines(input)...)
+
+		got, err := FingerprintReader(bytes.NewReader(input))
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
 }

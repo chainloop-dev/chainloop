@@ -17,6 +17,7 @@ package git
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -187,6 +188,64 @@ func TestClients_FilesAt_ReadsBaseContentAndMissingPaths(t *testing.T) {
 			empty, err := client.FilesAt(dir, base, nil)
 			require.NoError(t, err)
 			require.Empty(t, empty)
+		})
+	}
+}
+
+func TestClients_FileSizesAtAndOpenFileAt(t *testing.T) {
+	dir := t.TempDir()
+	runIndexGit(t, dir, "init", "-q")
+	runIndexGit(t, dir, "config", "user.email", "test@example.com")
+	runIndexGit(t, dir, "config", "user.name", "Test")
+	binary := []byte{0, '\n', 0xff}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "binary.dat"), binary, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.txt"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "with space.txt"), []byte("space\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "line\nbreak.txt"), []byte("line break\n"), 0o600))
+	runIndexGit(t, dir, "add", "-A")
+	runIndexGit(t, dir, "commit", "-qm", "base")
+	base := runIndexGit(t, dir, "rev-parse", "HEAD")
+
+	for name, client := range testClients() {
+		t.Run(name, func(t *testing.T) {
+			paths := []string{"binary.dat", "empty.txt", "with space.txt", "missing file.txt"}
+			_, hasGitBinary := client.(*ExecClient)
+			if hasGitBinary {
+				paths = append(paths, "line\nbreak.txt")
+			}
+
+			sizes, err := client.FileSizesAt(dir, base, paths)
+			require.NoError(t, err)
+			require.Equal(t, int64(len(binary)), sizes["binary.dat"])
+			_, hasEmpty := sizes["empty.txt"]
+			require.True(t, hasEmpty)
+			require.Equal(t, int64(0), sizes["empty.txt"])
+			require.Equal(t, int64(len("space\n")), sizes["with space.txt"])
+			_, hasMissing := sizes["missing file.txt"]
+			require.False(t, hasMissing)
+			if hasGitBinary {
+				require.Equal(t, int64(len("line break\n")), sizes["line\nbreak.txt"])
+			}
+
+			missingSizes, err := client.FileSizesAt(dir, "deadbeef00000000000000000000000000000000", paths[:1])
+			require.Error(t, err)
+			require.Nil(t, missingSizes)
+
+			emptySizes, err := client.FileSizesAt(dir, base, nil)
+			require.NoError(t, err)
+			require.Empty(t, emptySizes)
+
+			rc, err := client.OpenFileAt(dir, base, "with space.txt")
+			require.NoError(t, err)
+			require.NotNil(t, rc)
+			got, err := io.ReadAll(rc)
+			require.NoError(t, err)
+			require.NoError(t, rc.Close())
+			require.Equal(t, []byte("space\n"), got)
+
+			absentRC, err := client.OpenFileAt(dir, base, "missing file.txt")
+			require.NoError(t, err)
+			require.Nil(t, absentRC)
 		})
 	}
 }
