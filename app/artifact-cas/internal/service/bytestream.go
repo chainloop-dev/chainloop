@@ -32,7 +32,7 @@ import (
 	sl "github.com/chainloop-dev/chainloop/pkg/servicelogger"
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
-	cr_v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/opencontainers/go-digest"
 	"google.golang.org/genproto/googleapis/bytestream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -342,7 +342,7 @@ func (s *ByteStreamService) Read(req *bytestream.ReadRequest, stream bytestream.
 
 	// The resource name is the hex part of the digest. A malformed one can not
 	// match any artifact, so it is rejected before any backend call.
-	if _, err := cr_v1.NewHash("sha256:" + req.ResourceName); err != nil {
+	if err := digest.SHA256.Validate(req.ResourceName); err != nil {
 		return kerrors.BadRequest("resource name", "invalid digest")
 	}
 
