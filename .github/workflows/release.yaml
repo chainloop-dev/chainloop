@@ -39,7 +39,7 @@ jobs:
       - name: Run Release Gate Attestation
         run: |
           chainloop attestation init --org chainloop --workflow release-gate --project chainloop
-          chainloop attestation push
+          chainloop attestation push --org chainloop
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -272,7 +272,7 @@ jobs:
         env:
           ATTESTATION_ID: ${{ steps.init_attestation.outputs.attestation_id }}
         run: |
-          attestation_sha=$(chainloop attestation push --attestation-id ${{ env.ATTESTATION_ID }} -o json | jq -r '.digest')
+          attestation_sha=$(chainloop attestation push --org chainloop --attestation-id ${{ env.ATTESTATION_ID }} -o json | jq -r '.digest')
           # check that the command succeeded
           if [ -n "$attestation_sha" ]; then
             echo "attestation_sha=$attestation_sha" >> $GITHUB_OUTPUT
