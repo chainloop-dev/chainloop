@@ -106,8 +106,12 @@ func (s *CASRedirectService) GetDownloadURL(ctx context.Context, req *pb.GetDown
 		// that's why we return a generic 404 in unauthorized scenarios too
 		if biz.IsNotFound(err) {
 			return nil, kerrors.NotFound("not found", "artifact not found")
-		} else if biz.IsErrValidation(err) {
-			return nil, kerrors.BadRequest("invalid", err.Error())
+		}
+
+		// Send only the validation failure. The cause keeps the internal context for the server logs.
+		var validationErr biz.ErrValidation
+		if errors.As(err, &validationErr) {
+			return nil, kerrors.BadRequest("invalid", validationErr.Error()).WithCause(err)
 		}
 
 		return nil, handleUseCaseErr(ctx, err, s.log)

@@ -265,7 +265,7 @@ func (s *bytestreamSuite) TestDownloadStagingFailureMasked() {
 // client went away is treated as a cancellation (no error to a gone client, no
 // audit). This is pre-existing download behavior; the test pins it.
 func (s *bytestreamSuite) TestDownloadClientDisconnect() {
-	const digest = "deadbeef"
+	const digest = otherDigest
 	s.ociBackend.On("Download", mock.Anything, mock.Anything, digest).
 		Return(fmt.Errorf("stream send failed: %w", context.Canceled))
 
@@ -281,7 +281,7 @@ func (s *bytestreamSuite) TestDownloadClientDisconnect() {
 // TestDownloadBackendErrorMasked: a genuine backend Download failure is masked
 // as Internal and emits no audit event.
 func (s *bytestreamSuite) TestDownloadBackendErrorMasked() {
-	const digest = "deadbeef"
+	const digest = otherDigest
 	s.ociBackend.On("Download", mock.Anything, mock.Anything, digest).
 		Return(fmt.Errorf("object store unreachable"))
 

@@ -218,6 +218,11 @@ func (b *Backend) Download(_ context.Context, w io.Writer, digest string) error 
 
 	img, err := remote.Image(ref, remote.WithAuthFromKeychain(b.keychain))
 	if err != nil {
+		var e *transport.Error
+		if errors.As(err, &e) && e.StatusCode == http.StatusNotFound {
+			return backend.NewErrNotFound("image")
+		}
+
 		return errorsx.Errorf("getting image: %w", err)
 	}
 
