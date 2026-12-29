@@ -392,11 +392,7 @@ func settleCommittedLines(client tracegit.Client, store *state.Store, repoRoot, 
 		}
 
 		if err := store.MarkCommitted(sid, sha, settled); err != nil {
-			return fmt.Errorf(
-				"mark attribution committed for session %s: %w",
-				sid,
-				err,
-			)
+			return fmt.Errorf("mark attribution committed for session %s: %w", sid, err)
 		}
 	}
 
