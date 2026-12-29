@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	chainloopVersion = "v1.144.0"
-	platformVersion  = "v1.199.0"
+	chainloopVersion = "v1.144.1"
+	platformVersion  = "v1.200.0"
 	// gitlabCADir holds the custom CA of the Gitlab server. The CLI image is scratch-based,
 	// so SSL_CERT_DIR points Go at it, on top of the default ca-certificates.crt bundle
 	gitlabCADir = "/etc/ssl/gitlab"
