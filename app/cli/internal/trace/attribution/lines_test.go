@@ -16,10 +16,17 @@
 package attribution
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
+	tracegit "github.com/chainloop-dev/chainloop/app/cli/internal/trace/git"
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
 	"github.com/chainloop-dev/chainloop/pkg/attestation/crafter/materials/aicodingsession"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFingerprint(t *testing.T) {
@@ -136,4 +143,121 @@ func TestFingerprintLines(t *testing.T) {
 	assert.Equal(t, fps("a", "b"), FingerprintLines([]byte("a\nb\n")))
 	assert.Equal(t, fps("a", "b"), FingerprintLines([]byte("a\nb")))
 	assert.Empty(t, FingerprintLines(nil))
+}
+
+func TestFingerprintReader_MatchesFingerprintLines(t *testing.T) {
+	longLine := strings.Repeat("x", 40*1024)
+	inputs := [][]byte{
+		nil,
+		[]byte("\n"),
+		[]byte("a\nb\n"),
+		[]byte("a\nb"),
+		[]byte("  \t \n\r\nhello world\n"),
+		[]byte("héllo\n" + longLine + "\nend"),
+		{0xff, 0xfe, '\n', 'o', 'k'},
+	}
+
+	for _, input := range inputs {
+		want := state.LineCounts{}
+		want.Add(FingerprintLines(input)...)
+
+		got, err := FingerprintReader(bytes.NewReader(input))
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	}
+}
+
+type errReader struct {
+	err error
+}
+
+func (e errReader) Read([]byte) (int, error) {
+	return 0, e.err
+}
+
+func TestFingerprintMatchingReader(t *testing.T) {
+	t.Run("large file with many unique lines only stores matching candidates", func(t *testing.T) {
+		var sb strings.Builder
+		for i := range 5000 {
+			fmt.Fprintf(&sb, "unique-line-%d\n", i)
+		}
+		sb.WriteString("target-a\n")
+		sb.WriteString("target-b")
+
+		candidates := state.LineCounts{
+			Fingerprint("target-a"): 1,
+			Fingerprint("target-b"): 1,
+			Fingerprint("missing"):  1,
+		}
+
+		got, err := FingerprintMatchingReader(strings.NewReader(sb.String()), candidates)
+		require.NoError(t, err)
+		assert.Equal(t, state.LineCounts{
+			Fingerprint("target-a"): 1,
+			Fingerprint("target-b"): 1,
+		}, got)
+		assert.Len(t, got, 2, "unrelated unique lines must not be stored")
+	})
+
+	t.Run("caps duplicate candidate counts at needed occurrences", func(t *testing.T) {
+		input := "dup\ndup\ndup\ndup\nother\n"
+		fp := Fingerprint("dup")
+		candidates := state.LineCounts{fp: 2}
+
+		got, err := FingerprintMatchingReader(strings.NewReader(input), candidates)
+		require.NoError(t, err)
+		assert.Equal(t, state.LineCounts{fp: 2}, got)
+	})
+
+	t.Run("no matching fingerprints or empty candidates", func(t *testing.T) {
+		got, err := FingerprintMatchingReader(strings.NewReader("a\nb\nc\n"), state.LineCounts{Fingerprint("z"): 1})
+		require.NoError(t, err)
+		assert.Empty(t, got)
+
+		empty, err := FingerprintMatchingReader(strings.NewReader("a\nb\n"), nil)
+		require.NoError(t, err)
+		assert.Empty(t, empty)
+	})
+
+	t.Run("empty, whitespace-only, unicode, CRLF, and no trailing newline", func(t *testing.T) {
+		emptyGot, err := FingerprintMatchingReader(strings.NewReader(""), state.LineCounts{Fingerprint(""): 1})
+		require.NoError(t, err)
+		assert.Empty(t, emptyGot)
+
+		input := "\n  \t \r\n\t  héllo   wörld  \r\nfinal-no-nl"
+		candidates := state.LineCounts{
+			Fingerprint(""):            3,
+			Fingerprint("héllowörld"):  1,
+			Fingerprint("final-no-nl"): 1,
+		}
+		got, err := FingerprintMatchingReader(strings.NewReader(input), candidates)
+		require.NoError(t, err)
+		assert.Equal(t, state.LineCounts{
+			Fingerprint(""):            2, // "\n" and "  \t \r\n"
+			Fingerprint("héllowörld"):  1,
+			Fingerprint("final-no-nl"): 1,
+		}, got)
+	})
+
+	t.Run("propagates read errors", func(t *testing.T) {
+		boom := errors.New("read failed")
+		_, err := FingerprintMatchingReader(errReader{err: boom}, state.LineCounts{Fingerprint("a"): 1})
+		require.ErrorIs(t, err, boom)
+	})
+
+	t.Run("matches SettleCommit equivalence for relevant fingerprints", func(t *testing.T) {
+		worktree := []byte("noise-1\n  kept  \nnoise-2\nkept\nnoise-3\n")
+		open := &state.OpenLines{
+			Added: state.LineCounts{
+				Fingerprint("kept"):    2,
+				Fingerprint("missing"): 1,
+			},
+		}
+		want := SettleCommit(open, tracegit.FileLines{}, worktree, false)
+
+		present, err := FingerprintMatchingReader(bytes.NewReader(worktree), open.Added)
+		require.NoError(t, err)
+		got := SettleCommitWithWorktreeCounts(open, tracegit.FileLines{}, present, false)
+		assert.Equal(t, want, got)
+	})
 }

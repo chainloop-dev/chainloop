@@ -16,10 +16,15 @@
 package attribution
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
 )
 
 // Fingerprint returns the content key of one line. Whitespace is dropped
@@ -50,6 +55,75 @@ func FingerprintLines(content []byte) []string {
 	}
 
 	return out
+}
+
+// FingerprintReader streams content from r and counts the fingerprint of each
+// line without buffering the entire input in memory.
+func FingerprintReader(r io.Reader) (state.LineCounts, error) {
+	counts := state.LineCounts{}
+	if err := scanLineFingerprints(r, func(fp string) {
+		counts.Add(fp)
+	}); err != nil {
+		return nil, err
+	}
+
+	return counts, nil
+}
+
+// FingerprintMatchingReader streams content from r and counts only line
+// fingerprints present in candidates, capping each fingerprint's count at
+// candidates[fp]. Memory usage is bounded by len(candidates) rather than the
+// number of distinct lines in r.
+func FingerprintMatchingReader(r io.Reader, candidates state.LineCounts) (state.LineCounts, error) {
+	counts := make(state.LineCounts)
+	if len(candidates) == 0 {
+		return counts, nil
+	}
+
+	if err := scanLineFingerprints(r, func(fp string) {
+		limit, ok := candidates[fp]
+		if !ok || limit <= 0 {
+			return
+		}
+		if counts[fp] < limit {
+			counts[fp]++
+		}
+	}); err != nil {
+		return nil, err
+	}
+
+	return counts, nil
+}
+
+func scanLineFingerprints(r io.Reader, visit func(fp string)) error {
+	br := bufio.NewReaderSize(r, 32*1024)
+	h := sha256.New()
+	var buf [utf8.UTFMax]byte
+	hasLineBytes := false
+
+	for {
+		ru, _, err := br.ReadRune()
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if err == io.EOF {
+			if hasLineBytes {
+				visit(hex.EncodeToString(h.Sum(nil)[:8]))
+			}
+			return nil
+		}
+		if ru == '\n' {
+			visit(hex.EncodeToString(h.Sum(nil)[:8]))
+			h.Reset()
+			hasLineBytes = false
+			continue
+		}
+		hasLineBytes = true
+		if !unicode.IsSpace(ru) {
+			n := utf8.EncodeRune(buf[:], ru)
+			_, _ = h.Write(buf[:n])
+		}
+	}
 }
 
 // splitLines splits text into lines without their line ends. A final line

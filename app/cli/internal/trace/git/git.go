@@ -16,6 +16,7 @@
 package git
 
 import (
+	"io"
 	"os/exec"
 	"time"
 
@@ -86,6 +87,25 @@ type BranchCommit struct {
 	Parents int
 }
 
+// CommitFileReader reads blob sizes and contents for a single resolved commit
+// without repeating revision or tree lookups across batches. Close releases
+// any underlying resources when done. It is not safe for concurrent use.
+type CommitFileReader interface {
+	io.Closer
+	// Size returns the committed blob size in bytes for path, and whether path
+	// exists as a blob at the commit.
+	Size(path string) (int64, bool)
+	// ReadBatch reads committed blob contents for paths in one operation,
+	// keeping absent paths mapped to nil.
+	ReadBatch(paths []string) (map[string][]byte, error)
+	// ReadFile reads committed blob content for a single path, or returns nil
+	// when absent.
+	ReadFile(path string) ([]byte, error)
+	// OpenFile opens a streaming reader for path, or returns (nil, nil) when
+	// absent.
+	OpenFile(path string) (io.ReadCloser, error)
+}
+
 type Client interface {
 	// Context collects repository metadata: remote URL, branch, commits since base.
 	Context(repoRoot string) (*aicodingsession.GitContext, error)
@@ -114,6 +134,9 @@ type Client interface {
 	FileAt(repoRoot, sha, path string) ([]byte, error)
 	// FilesAt returns base content for each path, or nil for paths absent at sha.
 	FilesAt(repoRoot, sha string, paths []string) (map[string][]byte, error)
+	// PrepareCommitFiles resolves sha and its tree once, returning a reader
+	// for querying blob sizes, reading batches, and streaming oversized blobs.
+	PrepareCommitFiles(repoRoot, sha string, paths []string) (CommitFileReader, error)
 	// Blame returns each line of a repo-relative path at a revision, with the
 	// commit that last wrote it, or nil when the revision does not hold the
 	// path.

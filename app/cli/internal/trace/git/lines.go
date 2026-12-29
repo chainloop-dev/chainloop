@@ -16,6 +16,7 @@
 package git
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -206,15 +207,157 @@ func (c *GoGitClient) FileAt(repoRoot, sha, path string) ([]byte, error) {
 // FilesAt reads base content for multiple paths, keeping absent paths nil.
 func (c *GoGitClient) FilesAt(repoRoot, sha string, paths []string) (map[string][]byte, error) {
 	contents := make(map[string][]byte, len(paths))
+	if len(paths) == 0 {
+		return contents, nil
+	}
+
+	repo, err := openRepo(repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("open repo: %w", err)
+	}
+
+	hash, err := repo.ResolveRevision(plumbing.Revision(sha))
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", sha, err)
+	}
+
+	commit, err := repo.CommitObject(*hash)
+	if err != nil {
+		return nil, fmt.Errorf("get commit %s: %w", sha, err)
+	}
+
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, fmt.Errorf("get tree of %s: %w", sha, err)
+	}
+
 	for _, path := range paths {
-		content, err := c.FileAt(repoRoot, sha, path)
+		file, err := tree.File(path)
+		if errors.Is(err, object.ErrFileNotFound) {
+			contents[path] = nil
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get %s at %s: %w", path, sha, err)
+		}
+
+		content, err := file.Contents()
 		if err != nil {
 			return nil, fmt.Errorf("read %s at %s: %w", path, sha, err)
 		}
-		contents[path] = content
+		contents[path] = []byte(content)
 	}
 
 	return contents, nil
+}
+
+// PrepareCommitFiles opens the repository and resolves sha, its tree, and
+// the requested paths once so subsequent size lookups, batch reads, and
+// streaming reads avoid repeated revision and tree resolution.
+func (c *GoGitClient) PrepareCommitFiles(repoRoot, sha string, paths []string) (CommitFileReader, error) {
+	repo, err := openRepo(repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("open repo: %w", err)
+	}
+
+	hash, err := repo.ResolveRevision(plumbing.Revision(sha))
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", sha, err)
+	}
+
+	commit, err := repo.CommitObject(*hash)
+	if err != nil {
+		return nil, fmt.Errorf("get commit %s: %w", sha, err)
+	}
+
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, fmt.Errorf("get tree of %s: %w", sha, err)
+	}
+
+	files := make(map[string]*object.File, len(paths))
+	for _, path := range paths {
+		if _, seen := files[path]; seen {
+			continue
+		}
+		file, err := tree.File(path)
+		if errors.Is(err, object.ErrFileNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get %s at %s: %w", path, sha, err)
+		}
+		files[path] = file
+	}
+
+	return &goGitCommitFileReader{
+		sha:   sha,
+		files: files,
+	}, nil
+}
+
+type goGitCommitFileReader struct {
+	sha   string
+	files map[string]*object.File
+}
+
+func (r *goGitCommitFileReader) Size(path string) (int64, bool) {
+	file, ok := r.files[path]
+	if !ok {
+		return 0, false
+	}
+
+	return file.Size, true
+}
+
+func (r *goGitCommitFileReader) ReadBatch(paths []string) (map[string][]byte, error) {
+	contents := make(map[string][]byte, len(paths))
+	for _, path := range paths {
+		file, ok := r.files[path]
+		if !ok {
+			contents[path] = nil
+			continue
+		}
+		content, err := file.Contents()
+		if err != nil {
+			return nil, fmt.Errorf("read %s at %s: %w", path, r.sha, err)
+		}
+		contents[path] = []byte(content)
+	}
+
+	return contents, nil
+}
+
+func (r *goGitCommitFileReader) ReadFile(path string) ([]byte, error) {
+	file, ok := r.files[path]
+	if !ok {
+		return nil, nil
+	}
+	content, err := file.Contents()
+	if err != nil {
+		return nil, fmt.Errorf("read %s at %s: %w", path, r.sha, err)
+	}
+
+	return []byte(content), nil
+}
+
+func (r *goGitCommitFileReader) OpenFile(path string) (io.ReadCloser, error) {
+	file, ok := r.files[path]
+	if !ok {
+		return nil, nil
+	}
+	reader, err := file.Reader()
+	if err != nil {
+		return nil, fmt.Errorf("open %s at %s: %w", path, r.sha, err)
+	}
+
+	return reader, nil
+}
+
+func (r *goGitCommitFileReader) Close() error {
+	r.files = nil
+
+	return nil
 }
 
 // CommitLines parses `git diff -U0` of the commit against its first parent.
@@ -430,6 +573,343 @@ func (c *ExecClient) FilesAt(repoRoot, sha string, paths []string) (map[string][
 	}
 
 	return contents, nil
+}
+
+type execBlobMeta struct {
+	oid  string
+	size int64
+}
+
+// PrepareCommitFiles resolves sha and the blob object IDs and sizes for paths
+// in one pass, returning a reader that reuses those resolved object IDs across
+// batches and streaming reads without repeating revision or tree lookups.
+func (c *ExecClient) PrepareCommitFiles(repoRoot, sha string, paths []string) (CommitFileReader, error) {
+	if _, err := gitRawOutput(repoRoot, "rev-parse", "--verify", "--quiet", sha+"^{commit}"); err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", sha, err)
+	}
+
+	blobs := make(map[string]execBlobMeta, len(paths))
+	if len(paths) == 0 {
+		return &execCommitFileReader{
+			repoRoot: repoRoot,
+			sha:      sha,
+			blobs:    blobs,
+		}, nil
+	}
+
+	var input strings.Builder
+	var batched []string
+	seen := make(map[string]struct{}, len(paths))
+	for _, path := range paths {
+		if _, ok := seen[path]; ok {
+			continue
+		}
+		seen[path] = struct{}{}
+
+		if strings.Contains(path, "\n") {
+			exists, err := pathAt(repoRoot, sha, path)
+			if err != nil {
+				return nil, fmt.Errorf("stat %s at %s: %w", path, sha, err)
+			}
+			if !exists {
+				continue
+			}
+			typ, err := gitRawOutput(repoRoot, "cat-file", "-t", sha+":"+path)
+			if err != nil {
+				return nil, fmt.Errorf("type %s at %s: %w", path, sha, err)
+			}
+			if strings.TrimSpace(string(typ)) != plumbing.BlobObject.String() {
+				continue
+			}
+			oidOut, err := gitRawOutput(repoRoot, "rev-parse", "--verify", "--quiet", sha+":"+path)
+			if err != nil {
+				return nil, fmt.Errorf("resolve %s at %s: %w", path, sha, err)
+			}
+			sizeOut, err := gitRawOutput(repoRoot, "cat-file", "-s", sha+":"+path)
+			if err != nil {
+				return nil, fmt.Errorf("size %s at %s: %w", path, sha, err)
+			}
+			size, err := strconv.ParseInt(strings.TrimSpace(string(sizeOut)), 10, 64)
+			if err != nil || size < 0 {
+				return nil, fmt.Errorf("invalid base blob size for %s at %s: %q", path, sha, sizeOut)
+			}
+			blobs[path] = execBlobMeta{
+				oid:  strings.TrimSpace(string(oidOut)),
+				size: size,
+			}
+			continue
+		}
+
+		batched = append(batched, path)
+		input.WriteString(sha)
+		input.WriteByte(':')
+		input.WriteString(path)
+		input.WriteByte('\n')
+	}
+
+	if len(batched) > 0 {
+		cmd := exec.Command("git", "cat-file", "--batch-check")
+		cmd.Dir = repoRoot
+		cmd.Stdin = strings.NewReader(input.String())
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("stat base blobs at %s: %w", sha, err)
+		}
+		for _, path := range batched {
+			line, rest, ok := bytes.Cut(out, []byte{'\n'})
+			if !ok {
+				return nil, fmt.Errorf("invalid base blob header for %s at %s", path, sha)
+			}
+			out = rest
+			if string(line) == sha+":"+path+" missing" {
+				continue
+			}
+			fields := strings.Fields(string(line))
+			if len(fields) != 3 {
+				return nil, fmt.Errorf("invalid base blob header for %s at %s: %q", path, sha, line)
+			}
+			size, err := strconv.ParseInt(fields[2], 10, 64)
+			if err != nil || size < 0 {
+				return nil, fmt.Errorf("invalid base blob size for %s at %s: %q", path, sha, fields[2])
+			}
+			if fields[1] == plumbing.BlobObject.String() {
+				blobs[path] = execBlobMeta{
+					oid:  fields[0],
+					size: size,
+				}
+			}
+		}
+	}
+
+	return &execCommitFileReader{
+		repoRoot: repoRoot,
+		sha:      sha,
+		blobs:    blobs,
+	}, nil
+}
+
+type execCommitFileReader struct {
+	repoRoot string
+	sha      string
+	blobs    map[string]execBlobMeta
+	cmd      *exec.Cmd
+	in       io.WriteCloser
+	out      *bufio.Reader
+}
+
+func (r *execCommitFileReader) Size(path string) (int64, bool) {
+	meta, ok := r.blobs[path]
+	if !ok {
+		return 0, false
+	}
+
+	return meta.size, true
+}
+
+func (r *execCommitFileReader) ensureBatchProcess() error {
+	if r.cmd != nil {
+		return nil
+	}
+
+	cmd := exec.Command("git", "cat-file", "--batch")
+	cmd.Dir = r.repoRoot
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("git cat-file stdin: %w", err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		_ = in.Close()
+		return fmt.Errorf("git cat-file stdout: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		_ = in.Close()
+		_ = out.Close()
+		return fmt.Errorf("start git cat-file: %w", err)
+	}
+
+	r.cmd = cmd
+	r.in = in
+	r.out = bufio.NewReader(out)
+
+	return nil
+}
+
+func (r *execCommitFileReader) resetBatchProcess() {
+	if r.in != nil {
+		_ = r.in.Close()
+	}
+	if r.cmd != nil {
+		if r.cmd.Process != nil {
+			_ = r.cmd.Process.Kill()
+		}
+		_ = r.cmd.Wait()
+	}
+	r.cmd = nil
+	r.in = nil
+	r.out = nil
+}
+
+func (r *execCommitFileReader) ReadBatch(paths []string) (map[string][]byte, error) {
+	contents := make(map[string][]byte, len(paths))
+	var toQuery []string
+	for _, path := range paths {
+		if _, ok := r.blobs[path]; !ok {
+			contents[path] = nil
+			continue
+		}
+		toQuery = append(toQuery, path)
+	}
+	if len(toQuery) == 0 {
+		return contents, nil
+	}
+
+	if err := r.ensureBatchProcess(); err != nil {
+		return nil, err
+	}
+
+	for _, path := range toQuery {
+		meta := r.blobs[path]
+		if _, err := fmt.Fprintf(r.in, "%s\n", meta.oid); err != nil {
+			r.resetBatchProcess()
+			return nil, fmt.Errorf("write git cat-file request for %s: %w", path, err)
+		}
+
+		header, err := r.out.ReadString('\n')
+		if err != nil {
+			r.resetBatchProcess()
+			return nil, fmt.Errorf("read base blob header for %s at %s: %w", path, r.sha, err)
+		}
+		header = strings.TrimSuffix(header, "\n")
+		if strings.HasSuffix(header, " missing") {
+			contents[path] = nil
+			continue
+		}
+		fields := strings.Fields(header)
+		if len(fields) != 3 {
+			r.resetBatchProcess()
+			return nil, fmt.Errorf("invalid base blob header for %s at %s: %q", path, r.sha, header)
+		}
+		size, err := strconv.ParseInt(fields[2], 10, 64)
+		if err != nil || size < 0 || size != meta.size || size > int64(int(^uint(0)>>1)-1) {
+			r.resetBatchProcess()
+			return nil, fmt.Errorf("invalid base blob size for %s at %s: %q", path, r.sha, fields[2])
+		}
+		content := make([]byte, int(size)+1)
+		if _, err := io.ReadFull(r.out, content); err != nil {
+			r.resetBatchProcess()
+			return nil, fmt.Errorf("read base blob %s at %s: %w", path, r.sha, err)
+		}
+		if content[size] != '\n' {
+			r.resetBatchProcess()
+			return nil, fmt.Errorf("invalid base blob terminator for %s at %s", path, r.sha)
+		}
+		if fields[1] == plumbing.BlobObject.String() {
+			contents[path] = content[:size]
+		}
+	}
+
+	return contents, nil
+}
+
+func (r *execCommitFileReader) ReadFile(path string) ([]byte, error) {
+	meta, ok := r.blobs[path]
+	if !ok {
+		return nil, nil
+	}
+
+	out, err := gitRawOutput(r.repoRoot, "cat-file", "blob", meta.oid)
+	if err != nil {
+		return nil, fmt.Errorf("read %s at %s: %w", path, r.sha, err)
+	}
+
+	return out, nil
+}
+
+func (r *execCommitFileReader) OpenFile(path string) (io.ReadCloser, error) {
+	meta, ok := r.blobs[path]
+	if !ok {
+		return nil, nil
+	}
+
+	cmd := exec.Command("git", "cat-file", "blob", meta.oid)
+	cmd.Dir = r.repoRoot
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("pipe %s at %s: %w", path, r.sha, err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("read %s at %s: %w", path, r.sha, err)
+	}
+
+	return &cmdReadCloser{
+		rc:     stdout,
+		cmd:    cmd,
+		stderr: &stderr,
+		label:  fmt.Sprintf("%s at %s", path, r.sha),
+	}, nil
+}
+
+func (r *execCommitFileReader) Close() error {
+	var err error
+	if r.in != nil {
+		_ = r.in.Close()
+	}
+	if r.cmd != nil {
+		err = r.cmd.Wait()
+	}
+	r.cmd = nil
+	r.in = nil
+	r.out = nil
+	r.blobs = nil
+
+	return err
+}
+
+type cmdReadCloser struct {
+	rc     io.ReadCloser
+	cmd    *exec.Cmd
+	stderr *bytes.Buffer
+	label  string
+	eof    bool
+	closed bool
+}
+
+func (c *cmdReadCloser) Read(p []byte) (int, error) {
+	n, err := c.rc.Read(p)
+	if errors.Is(err, io.EOF) {
+		c.eof = true
+	}
+
+	return n, err
+}
+
+func (c *cmdReadCloser) Close() error {
+	if c.closed {
+		return nil
+	}
+	c.closed = true
+
+	closeErr := c.rc.Close()
+	if !c.eof && c.cmd.Process != nil {
+		_ = c.cmd.Process.Kill()
+	}
+	waitErr := c.cmd.Wait()
+	if !c.eof {
+		return closeErr
+	}
+	if waitErr != nil {
+		if msg := strings.TrimSpace(c.stderr.String()); msg != "" {
+			return fmt.Errorf("read %s: %w (%s)", c.label, waitErr, msg)
+		}
+
+		return fmt.Errorf("read %s: %w", c.label, waitErr)
+	}
+
+	return closeErr
 }
 
 // pathAt reports whether the commit holds path, without reading its content.
