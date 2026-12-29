@@ -576,6 +576,29 @@ controlplane:
 ```
 Timestamped attestations will be verified against the root material of the TSA, ensuring that any attempt to tamper with it will be detected.
 
+### Match OIDC logins to Chainloop accounts
+
+Chainloop works with any OpenID Connect provider, for example Microsoft Entra ID (Azure AD), Auth0, Okta, Keycloak, Google, or Dex. The first login links the identity of the user in the provider (issuer and subject) to an account. The next logins use this link, so a change of email in the provider does not change the account.
+
+After an upgrade from a version without these links, each account is linked at its next login.
+
+The first login of an identity finds the account by email, or creates it. Chainloop uses `preferred_username` if it is an email, or else `email`. An account has one identity for each provider. If a broker such as Auth0 gives a user different subjects, for example one for Google and one for a password, only the first one that logs in is linked and the others are refused. The control plane logs the reason of each refused login.
+
+#### Require verified emails
+
+We recommend to set `controlplane.auth.oidc.requireEmailVerified` to `true` if your provider sends the `email_verified` claim. Then a login needs a verified email, and Chainloop uses only `email` to find the account.
+
+| Provider | `requireEmailVerified` |
+| --- | --- |
+| Auth0, Google, Okta, Dex | Enable it. In Auth0, check first that your enterprise connections report verified emails |
+| Keycloak | Enable it. With LDAP or another identity provider, turn on "Trust Email" first |
+| Microsoft Entra ID (Azure AD) | Do not enable it. Entra does not send the claim, and all the logins would be refused |
+| Other providers | Enable it if the ID token has `email_verified: true` |
+
+#### Provider subjects
+
+The provider must give each user a stable and unique subject. Dex static users with no `userID` all have the same subject, so Chainloop does not link them and matches them by email at each login. Set a `userID` for each one.
+
 ### Insert custom Certificate Authorities (CAs)
 
 In some scenarios, you might want to add custom Certificate Authorities to the Chainloop deployment. Like in the instance where your OIDC provider uses a self-signed certificate. To do so, add the PEM-encoded CA certificate to the `customCAs` list in either `controlplane` or `cas` sections, in your `values.yaml` file like in the example below.
@@ -755,6 +778,7 @@ Once done, you can access with [two predefined users](https://github.com/chainlo
 | `controlplane.auth.oidc.clientSecret`        | OIDC IDp clientSecret                                                                                  | `""`  |
 | `controlplane.auth.oidc.loginURLOverride`    | Optional OIDC login URL override, useful to point to custom login pages                                |       |
 | `controlplane.auth.oidc.externalURL`         | Optional External URL for the controlplane to the outside world                                        |       |
+| `controlplane.auth.oidc.requireEmailVerified` | Recommended. Require the email_verified claim to be true in each login. Enable it if the IDp sends the claim (Auth0, Google, Okta, Keycloak, Dex). Do not enable it for Microsoft Entra ID, which does not send it |       |
 | `controlplane.auth.allowList.rules`          | List of domains or emails to allow                                                                     |       |
 | `controlplane.auth.allowList.selectedRoutes` | List of selected routes to allow. If not set it applies to all routes                                  |       |
 | `controlplane.auth.allowList.customMessage`  | Custom message to display when a user is not allowed                                                   |       |

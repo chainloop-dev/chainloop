@@ -48,6 +48,8 @@ type Tx struct {
 	RobotAccount *RobotAccountClient
 	// User is the client for interacting with the User builders.
 	User *UserClient
+	// UserIdentity is the client for interacting with the UserIdentity builders.
+	UserIdentity *UserIdentityClient
 	// Workflow is the client for interacting with the Workflow builders.
 	Workflow *WorkflowClient
 	// WorkflowContract is the client for interacting with the WorkflowContract builders.
@@ -207,6 +209,7 @@ func (tx *Tx) init() {
 	tx.ReferrerReference = NewReferrerReferenceClient(tx.config)
 	tx.RobotAccount = NewRobotAccountClient(tx.config)
 	tx.User = NewUserClient(tx.config)
+	tx.UserIdentity = NewUserIdentityClient(tx.config)
 	tx.Workflow = NewWorkflowClient(tx.config)
 	tx.WorkflowContract = NewWorkflowContractClient(tx.config)
 	tx.WorkflowContractVersion = NewWorkflowContractVersionClient(tx.config)

@@ -301,6 +301,11 @@ message Auth {
     // Optional login URL that will be used by the CLI to start the OIDC flow
     // If not provided, it will default to [controlplane domain]/login
     string login_url_override = 5;
+    // Require the email_verified claim to be true in each login, and use only the email claim to find the
+    // account. Recommended: enable it if the provider sends the claim, for example Auth0, Google, Okta,
+    // Keycloak or Dex. Do not enable it for Microsoft Entra ID, it does not send the claim and all the
+    // logins would be refused
+    bool require_email_verified = 6;
   }
 }
 

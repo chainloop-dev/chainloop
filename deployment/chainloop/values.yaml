@@ -292,12 +292,15 @@ controlplane:
     ## @param controlplane.auth.oidc.clientSecret OIDC IDp clientSecret
     ## @extra controlplane.auth.oidc.loginURLOverride Optional OIDC login URL override, useful to point to custom login pages
     ## @extra controlplane.auth.oidc.externalURL Optional External URL for the controlplane to the outside world
+    ## @extra controlplane.auth.oidc.requireEmailVerified Recommended. Require the email_verified claim to be true in each login. Enable it if the IDp sends the claim (Auth0, Google, Okta, Keycloak, Dex). Do not enable it for Microsoft Entra ID, which does not send it
     oidc:
       url: ""
       clientID: ""
       clientSecret: ""
       # loginURLOverride: ""
       # externalURL: ""
+      ## Recommended if the IDp sends the email_verified claim. Not supported by Microsoft Entra ID
+      # requireEmailVerified: true
 
     ## @extra controlplane.auth.allowList.rules List of domains or emails to allow
     ## @extra controlplane.auth.allowList.selectedRoutes List of selected routes to allow. If not set it applies to all routes

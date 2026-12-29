@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"slices"
 	"strings"
@@ -204,7 +203,7 @@ func parseCallbackOrigins(raw []string) ([]string, error) {
 			return nil, fmt.Errorf("origin %q: %w", o, err)
 		}
 
-		if u.Scheme != "http" && u.Scheme != "https" {
+		if u.Scheme != "http" && u.Scheme != schemeHTTPS {
 			return nil, fmt.Errorf("origin %q: scheme must be http or https", o)
 		}
 
@@ -272,7 +271,7 @@ func callbackAllowed(callback string, allowedOrigins []string) error {
 		return nil
 	}
 
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != "http" && u.Scheme != schemeHTTPS {
 		return errInvalidCallback
 	}
 
@@ -505,68 +504,36 @@ func loginHandler(svc *AuthService, w http.ResponseWriter, r *http.Request) *oau
 	return nil
 }
 
-// Extract custom claims
-type upstreamOIDCclaims struct {
-	Email string `json:"email"`
-	// This value is present  in the case of Microsoft Entra IDp
-	// It might show the user's proxy email used during login
-	// https://learn.microsoft.com/en-us/entra/identity/authentication/howto-authentication-use-email-signin
-	// https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference
-	PreferredUsername string   `json:"preferred_username"`
-	FamilyName        string   `json:"family_name"`
-	GivenName         string   `json:"given_name"`
-	Groups            []string `json:"groups"`
-}
-
-// Will retrieve the email from the preferred username if it's a valid email
-// or fallback to the email field
-func (c *upstreamOIDCclaims) preferredEmail() string {
-	if c.PreferredUsername != "" {
-		// validate that this is an email since according to the Entra spec this might be a phone or username
-		if _, err := mail.ParseAddress(c.PreferredUsername); err == nil {
-			return c.PreferredUsername
-		}
-	}
-
-	return c.Email
-}
-
 func callbackHandler(svc *AuthService, w http.ResponseWriter, r *http.Request) *oauthResp {
 	ctx := context.Background()
 	// if OIDC provider returns an error, show the error to the user
 	if desc := r.URL.Query().Get(oidcErrorParam); desc != "" {
-		// Do not redirect if there is no dedicated login page
-		if !svc.AuthURLs.loginIsOverridden {
-			return newOauthResp(http.StatusUnauthorized, errors.New(desc), true)
-		}
-
-		// redirect to the login page to and show it to the user
-		redirectURL, err := url.Parse(svc.AuthURLs.Login)
-		if err != nil {
-			return newOauthResp(http.StatusInternalServerError, fmt.Errorf("failed to redirect to login: %w", err), false)
-		}
-
-		q := redirectURL.Query()
-		q.Set(oidcErrorParam, desc)
-		redirectURL.RawQuery = q.Encode()
-
-		return &oauthResp{http.StatusUnauthorized, nil, true, redirectURL}
+		return svc.loginError(http.StatusUnauthorized, desc)
 	}
 
 	// Get information from google OIDC token
-	claims, errWithCode := extractUserInfoFromToken(ctx, svc, r)
+	claims, identity, errWithCode := extractUserInfoFromToken(ctx, svc, r)
 	if errWithCode != nil {
 		return newOauthResp(errWithCode.code, errWithCode.err, errWithCode.showErrToUser)
 	}
 
+	if svc.authConfig.GetOidc().GetRequireEmailVerified() && !bool(claims.EmailVerified) {
+		svc.log.WithContext(ctx).Warnw("msg", "login refused", "reason", "the email is not verified", "issuer", identity.Issuer, "subject", identity.Subject)
+		return svc.loginError(http.StatusForbidden, "your email address is not verified by your identity provider, please verify it and log in again, or contact your administrator")
+	}
+
 	// Create user if needed
-	u, err := svc.userUseCase.UpsertByEmail(ctx, claims.preferredEmail(), &biz.UpsertByEmailOpts{
+	u, err := svc.userUseCase.UpsertByIdentity(ctx, identity, &biz.UpsertByEmailOpts{
 		FirstName: &claims.GivenName,
 		LastName:  &claims.FamilyName,
 		SSOGroups: claims.Groups,
 		Source:    "oidc",
 	})
 	if err != nil {
+		if refused, ok := biz.AsErrLoginRefused(err); ok {
+			svc.log.WithContext(ctx).Warnw("msg", "login refused", "reason", refused.Reason, "issuer", identity.Issuer, "subject", identity.Subject)
+			return svc.loginError(http.StatusForbidden, refused.Error())
+		}
 		return newOauthResp(http.StatusInternalServerError, fmt.Errorf("failed to find or create user: %w", err), false)
 	}
 
@@ -576,6 +543,24 @@ func callbackHandler(svc *AuthService, w http.ResponseWriter, r *http.Request) *
 	}
 
 	return svc.deliverLogin(ctx, w, r, u.ID)
+}
+
+// loginError shows a failed login to the user, in the dedicated login page if there is one
+func (svc *AuthService) loginError(code int, desc string) *oauthResp {
+	if !svc.AuthURLs.loginIsOverridden {
+		return newOauthResp(code, errors.New(desc), true)
+	}
+
+	redirectURL, err := url.Parse(svc.AuthURLs.Login)
+	if err != nil {
+		return newOauthResp(http.StatusInternalServerError, fmt.Errorf("failed to redirect to login: %w", err), false)
+	}
+
+	q := redirectURL.Query()
+	q.Set(oidcErrorParam, desc)
+	redirectURL.RawQuery = q.Encode()
+
+	return &oauthResp{code, nil, true, redirectURL}
 }
 
 // deliverLogin hands the session of the user over to the client that started the login: a
@@ -680,16 +665,16 @@ func crafCallbackURL(callback, param, value string) (string, error) {
 	return callbackURL.String(), nil
 }
 
-// Returns the claims from the OIDC token received during the OIDC callback
-func extractUserInfoFromToken(ctx context.Context, svc *AuthService, r *http.Request) (*upstreamOIDCclaims, *oauthResp) {
+// Returns the claims and the identity from the OIDC token received during the OIDC callback
+func extractUserInfoFromToken(ctx context.Context, svc *AuthService, r *http.Request) (*upstreamOIDCclaims, *biz.ExternalIdentity, *oauthResp) {
 	cookieState, err := r.Cookie(cookieOauthStateName)
 	// if the cookie is not found, it likely means the authentication process has expired
 	if err != nil {
-		return nil, newOauthResp(http.StatusUnauthorized, errors.New("the authentication process has expired, please try again"), true)
+		return nil, nil, newOauthResp(http.StatusUnauthorized, errors.New("the authentication process has expired, please try again"), true)
 	}
 
 	if r.URL.Query().Get("state") != cookieState.Value {
-		return nil, newOauthResp(http.StatusUnauthorized, errors.New("the authentication was invalid, please try again"), true)
+		return nil, nil, newOauthResp(http.StatusUnauthorized, errors.New("the authentication was invalid, please try again"), true)
 	}
 
 	code := r.URL.Query().Get("code")
@@ -700,26 +685,26 @@ func extractUserInfoFromToken(ctx context.Context, svc *AuthService, r *http.Req
 	// Exchange the code for a token
 	oauth2Token, err := svc.authenticator.Exchange(ctx, code)
 	if err != nil {
-		return nil, newOauthResp(http.StatusUnauthorized, err, false)
+		return nil, nil, newOauthResp(http.StatusUnauthorized, err, false)
 	}
 
 	// It's a valid Oauth2 token
 	if !oauth2Token.Valid() {
-		return nil, newOauthResp(http.StatusUnauthorized, errors.New("retrieved invalid Token"), false)
+		return nil, nil, newOauthResp(http.StatusUnauthorized, errors.New("retrieved invalid Token"), false)
 	}
 
 	// Parse and verify ID token content and signature
 	idToken, err := svc.authenticator.VerifyIDToken(ctx, oauth2Token)
 	if err != nil {
-		return nil, newOauthResp(http.StatusInternalServerError, err, false)
+		return nil, nil, newOauthResp(http.StatusInternalServerError, err, false)
 	}
 
-	var claims *upstreamOIDCclaims
-	if err := idToken.Claims(&claims); err != nil {
-		return nil, newOauthResp(http.StatusInternalServerError, err, false)
+	claims := &upstreamOIDCclaims{}
+	if err := idToken.Claims(claims); err != nil {
+		return nil, nil, newOauthResp(http.StatusInternalServerError, err, false)
 	}
 
-	return claims, nil
+	return claims, claims.identity(idToken.Issuer, idToken.Subject, svc.authConfig.GetOidc().GetRequireEmailVerified()), nil
 }
 
 // Take an upstream token from Google and generates a temporary Chainloop JWT
