@@ -1671,8 +1671,13 @@ type Auth_OIDC struct {
 	// Optional login URL that will be used by the CLI to start the OIDC flow
 	// If not provided, it will default to [controlplane domain]/login
 	LoginUrlOverride string `protobuf:"bytes,5,opt,name=login_url_override,json=loginUrlOverride,proto3" json:"login_url_override,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Require the email_verified claim to be true in each login, and use only the email claim to find the
+	// account. Recommended: enable it if the provider sends the claim, for example Auth0, Google, Okta,
+	// Keycloak or Dex. Do not enable it for Microsoft Entra ID, it does not send the claim and all the
+	// logins would be refused
+	RequireEmailVerified bool `protobuf:"varint,6,opt,name=require_email_verified,json=requireEmailVerified,proto3" json:"require_email_verified,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Auth_OIDC) Reset() {
@@ -1731,6 +1736,13 @@ func (x *Auth_OIDC) GetLoginUrlOverride() string {
 		return x.LoginUrlOverride
 	}
 	return ""
+}
+
+func (x *Auth_OIDC) GetRequireEmailVerified() bool {
+	if x != nil {
+		return x.RequireEmailVerified
+	}
+	return false
 }
 
 type CA_FileCA struct {
@@ -1999,7 +2011,7 @@ const file_controlplane_config_v1_conf_proto_rawDesc = "" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12$\n" +
 	"\x0emin_open_conns\x18\x03 \x01(\x05R\fminOpenConns\x12$\n" +
 	"\x0emax_open_conns\x18\x04 \x01(\x05R\fmaxOpenConns\x12F\n" +
-	"\x12max_conn_idle_time\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x0fmaxConnIdleTime\"\x95\x04\n" +
+	"\x12max_conn_idle_time\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\x0fmaxConnIdleTime\"\xcb\x04\n" +
 	"\x04Auth\x129\n" +
 	"\x19generated_jws_hmac_secret\x18\x02 \x01(\tR\x16generatedJwsHmacSecret\x12@\n" +
 	"\n" +
@@ -2007,12 +2019,13 @@ const file_controlplane_config_v1_conf_proto_rawDesc = "" +
 	"\"cas_robot_account_private_key_path\x18\x04 \x01(\tR\x1dcasRobotAccountPrivateKeyPath\x125\n" +
 	"\x04oidc\x18\x06 \x01(\v2!.controlplane.config.v1.Auth.OIDCR\x04oidc\x12\x19\n" +
 	"\bdev_user\x18\a \x01(\tR\adevUser\x12B\n" +
-	"\x1ballow_legacy_login_callback\x18\b \x01(\bH\x00R\x18allowLegacyLoginCallback\x88\x01\x01\x1a\x8e\x01\n" +
+	"\x1ballow_legacy_login_callback\x18\b \x01(\bH\x00R\x18allowLegacyLoginCallback\x88\x01\x01\x1a\xc4\x01\n" +
 	"\x04OIDC\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12#\n" +
 	"\rclient_secret\x18\x03 \x01(\tR\fclientSecret\x12,\n" +
-	"\x12login_url_override\x18\x05 \x01(\tR\x10loginUrlOverrideB\x1e\n" +
+	"\x12login_url_override\x18\x05 \x01(\tR\x10loginUrlOverride\x124\n" +
+	"\x16require_email_verified\x18\x06 \x01(\bR\x14requireEmailVerifiedB\x1e\n" +
 	"\x1c_allow_legacy_login_callback\"W\n" +
 	"\x03TSA\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12&\n" +

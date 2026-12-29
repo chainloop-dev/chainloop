@@ -75,6 +75,10 @@ type ActionsOpts struct {
 	AuthTokenRaw string
 	OutputFormat string
 	CLIVersion   string
+	// Organization is the name of the organization that CPConnection uses.
+	// Clients of other APIs must send this one: the saved configuration does not
+	// have an organization that comes from the attestation state or .chainloop.yml.
+	Organization string
 }
 
 type OffsetPagination struct {

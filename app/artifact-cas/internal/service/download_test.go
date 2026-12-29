@@ -38,12 +38,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWriteDownloadErrorCancellation(t *testing.T) {
+func TestWriteDownloadError(t *testing.T) {
 	tests := []struct {
 		name      string
 		err       error
 		canceled  bool
 		wantError bool
+		// wantNotFound means a 404 that is not reported to Sentry
+		wantNotFound bool
 	}{
 		{
 			name:     "HTTP2 connection disconnect with canceled request",
@@ -74,6 +76,11 @@ func TestWriteDownloadErrorCancellation(t *testing.T) {
 			err:       context.DeadlineExceeded,
 			wantError: true,
 		},
+		{
+			name:         "artifact removed after the metadata check",
+			err:          backend.NewErrNotFound("artifact"),
+			wantNotFound: true,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,11 +103,16 @@ func TestWriteDownloadErrorCancellation(t *testing.T) {
 			w := httptest.NewRecorder()
 			svc.writeDownloadError(ctx, w, tc.err, downloadDigestHex)
 
-			if tc.wantError {
+			switch {
+			case tc.wantNotFound:
+				assert.Zero(t, reported, "a missing artifact must not reach Sentry")
+				assert.Equal(t, http.StatusNotFound, w.Code)
+				assert.Contains(t, w.Body.String(), "artifact not found")
+			case tc.wantError:
 				assert.Equal(t, 1, reported)
 				assert.Equal(t, http.StatusInternalServerError, w.Code)
-				assert.Contains(t, w.Body.String(), "server error")
-			} else {
+				assert.Equal(t, "server error\n", w.Body.String(), "the body must not show the internal error format")
+			default:
 				assert.Zero(t, reported, "canceled downloads must not reach Sentry")
 				assert.False(t, w.Flushed)
 				assert.Empty(t, w.Header(), "do not attempt an error response after disconnect")

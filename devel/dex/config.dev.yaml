@@ -20,8 +20,10 @@ enablePasswordDB: true
 
 staticPasswords:
   - email: "john@chainloop.local"
+    userID: "a1c3d6f0-6d0b-4a37-9a3e-2f7f0f6c1b01"
     # password: "password"
     hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
   - email: "sarah@chainloop.local"
+    userID: "a1c3d6f0-6d0b-4a37-9a3e-2f7f0f6c1b02"
     # password: "password"
     hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"

@@ -186,6 +186,56 @@ func TestAttestationOrganizationPrecedence(t *testing.T) {
 	}
 }
 
+// The action options carry the resolved organization, so that other API clients
+// send the same one as the control plane connection.
+func TestAttestationActionOptsOrganization(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		flag       string
+		repository string
+		local      string
+		saved      string
+		want       string
+	}{
+		{name: "flag", flag: "flag-org", local: "local-org", saved: "saved-org", want: "flag-org"},
+		{name: "local state without saved default", local: "local-org", want: "local-org"},
+		{name: "local state over saved default", local: "local-org", saved: "saved-org", want: "local-org"},
+		{name: "repository without saved default", repository: "repository-org", want: "repository-org"},
+		{name: "saved default", saved: "saved-org", want: "saved-org"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.repository != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, ".chainloop.yml"), []byte("organization: "+tc.repository+"\n"), 0o600))
+			}
+			t.Chdir(dir)
+
+			root, cmd := newAttestationOrganizationTestCommand(t, "push", tc.saved)
+			if tc.flag != "" {
+				require.NoError(t, root.PersistentFlags().Set(confOptions.organization.flagName, tc.flag))
+			}
+			if tc.local != "" {
+				attestationLocalStatePath = writeAttestationOrganizationState(t, tc.local)
+			}
+			apiToken = "test-token"
+			viper.Set(confOptions.controlplaneAPI.viperKey, "localhost:0")
+
+			previousOpts, previousIsUser := ActionOpts, authTokenIsUser
+			ActionOpts = nil
+			t.Cleanup(func() {
+				if ActionOpts != nil {
+					assert.NoError(t, cleanup(ActionOpts.CPConnection))
+				}
+				ActionOpts, authTokenIsUser = previousOpts, previousIsUser
+			})
+
+			require.NoError(t, resolveAttestationOrganization(cmd))
+			require.NoError(t, ensureActionOpts(cmd))
+			assert.Equal(t, tc.want, ActionOpts.Organization)
+		})
+	}
+}
+
 func TestAttestationVerifyDoesNotReadRepositoryOrganization(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".chainloop.yml"), []byte("organization: repository-org\n"), 0o600))

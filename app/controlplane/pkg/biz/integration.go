@@ -21,10 +21,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/plugins/sdk/v1"
 	"github.com/chainloop-dev/chainloop/pkg/credentials"
+	"github.com/chainloop-dev/chainloop/pkg/netguard"
 	"github.com/chainloop-dev/chainloop/pkg/otelx"
 	"github.com/chainloop-dev/chainloop/pkg/servicelogger"
 	"github.com/go-kratos/kratos/v2/log"
@@ -110,6 +112,35 @@ func NewIntegrationUseCase(opts *NewIntegrationUseCaseOpts) *IntegrationUseCase 
 	return &IntegrationUseCase{opts.IRepo, opts.IaRepo, opts.WfRepo, opts.CredsRW, servicelogger.ScopedHelper(opts.Logger, "biz/integration")}
 }
 
+// The errors of an integration can hold details of the service it connects to,
+// and text that the service returned, so users get these messages instead.
+const (
+	errMsgIntegrationRegister = "the integration could not be registered: check its settings and credentials, and that Chainloop can reach the service"
+	errMsgIntegrationAttach   = "the integration could not be attached: check its settings, and that Chainloop can reach the service"
+)
+
+// integrationErrorCategory returns a fixed name for the cause of an integration
+// error. Log it instead of the error, whose text can hold credentials. It matches
+// on the text because the error of a plugin loses its type over gRPC.
+func integrationErrorCategory(err error) string {
+	categories := []struct{ text, name string }{
+		{netguard.ErrBlockedTarget.Error(), "blocked_target"},
+		{"no such host", "host_not_found"},
+		{"connection refused", "connection_refused"},
+		{"i/o timeout", "timeout"},
+		{context.DeadlineExceeded.Error(), "timeout"},
+		{"x509: ", "tls_certificate"},
+	}
+
+	for _, c := range categories {
+		if strings.Contains(err.Error(), c.text) {
+			return c.name
+		}
+	}
+
+	return "other"
+}
+
 // Persist the secret and integration with its configuration in the database
 func (uc *IntegrationUseCase) RegisterAndSave(ctx context.Context, orgID, name, description string, i sdk.FanOut, regConfig *structpb.Struct) (*Integration, error) {
 	ctx, span := otelx.Start(ctx, integrationTracer, "IntegrationUseCase.RegisterAndSave")
@@ -140,9 +171,12 @@ func (uc *IntegrationUseCase) RegisterAndSave(ctx context.Context, orgID, name, 
 		return nil, NewErrValidation(err)
 	}
 
+	// Read it before the registration, because a plugin that stops has no description
+	kind := i.Describe().ID
 	registrationResponse, err := i.Register(ctx, &sdk.RegistrationRequest{Payload: pluginRequest})
 	if err != nil {
-		return nil, NewErrValidation(err)
+		uc.logger.Warnw("msg", "integration registration failed", "kind", kind, "orgID", orgID, "category", integrationErrorCategory(err))
+		return nil, NewErrValidationStr(errMsgIntegrationRegister)
 	}
 
 	var secretID string
@@ -157,7 +191,7 @@ func (uc *IntegrationUseCase) RegisterAndSave(ctx context.Context, orgID, name, 
 	// Persist the integration configuration
 	reg, err := uc.integrationRepo.Create(ctx, &IntegrationCreateOpts{
 		Name:  name,
-		OrgID: orgUUID, Kind: i.Describe().ID, Description: description,
+		OrgID: orgUUID, Kind: kind, Description: description,
 		SecretName: secretID, Config: registrationResponse.Configuration,
 	})
 	if err != nil {
@@ -247,7 +281,8 @@ func (uc *IntegrationUseCase) AttachToWorkflow(ctx context.Context, opts *Attach
 			RegistrationInfo: &sdk.RegistrationResponse{Credentials: creds, Configuration: integration.Config},
 		})
 	if err != nil {
-		return nil, NewErrValidation(err)
+		uc.logger.Warnw("msg", "integration attachment failed", "kind", integration.Kind, "orgID", opts.OrgID, "integrationID", opts.IntegrationID, "category", integrationErrorCategory(err))
+		return nil, NewErrValidationStr(errMsgIntegrationAttach)
 	}
 
 	// Persist the attachment

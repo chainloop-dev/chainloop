@@ -120,6 +120,26 @@ func (s *casDownloadRBACIntegrationSuite) SetupTest() {
 }
 
 func (s *casDownloadRBACIntegrationSuite) TestGetDownloadURL() {
+	s.Run("malformed digest does not expose internal error wrapping", func() {
+		user, err := s.User.UpsertByEmail(context.Background(), "malformed-digest@example.com", nil)
+		s.Require().NoError(err)
+		_, err = s.Membership.Create(context.Background(), s.org.ID, user.ID)
+		s.Require().NoError(err)
+
+		ctx := entities.WithCurrentUser(context.Background(), &entities.User{ID: user.ID, Email: user.Email})
+		ctx = entities.WithCurrentOrg(ctx, &entities.Org{ID: s.org.ID, Name: s.org.Name})
+
+		_, err = s.redirectSvc.GetDownloadURL(ctx, &pb.GetDownloadURLRequest{Digest: "sha256:malformed"})
+		s.Require().Error(err)
+		s.True(kerrors.IsBadRequest(err), "expected bad request, got %v", err)
+
+		got := kerrors.FromError(err)
+		s.Contains(got.GetMessage(), "invalid digest format")
+		s.NotContains(got.GetMessage(), "cas mapping")
+		// the server logs keep the whole chain
+		s.ErrorContains(got.Unwrap(), "failed to find cas mapping")
+	})
+
 	s.Run("project-scoped token cannot download another project's artifact", func() {
 		_, err := s.redirectSvc.GetDownloadURL(s.ctxForToken(s.projectToken), &pb.GetDownloadURLRequest{Digest: digestProjectB})
 		s.Require().Error(err)

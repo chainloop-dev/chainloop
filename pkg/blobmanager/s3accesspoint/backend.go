@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -32,6 +33,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/aws/smithy-go"
+	"github.com/cenkalti/backoff/v4"
 	pb "github.com/chainloop-dev/chainloop/app/artifact-cas/api/cas/v1"
 	robotaccount "github.com/chainloop-dev/chainloop/internal/robotaccount/cas"
 	backend "github.com/chainloop-dev/chainloop/pkg/blobmanager"
@@ -41,6 +43,10 @@ import (
 const (
 	annotationNameAuthor   = "author"
 	annotationNameFilename = "filename"
+
+	// sessionPolicyMaxWait bounds the wait for a managed session policy that
+	// STS does not know yet. A policy that is really missing fails after it.
+	sessionPolicyMaxWait = 10 * time.Second
 )
 
 // ErrMissingRequestingOrg is returned when a request reaches the backend
@@ -333,7 +339,7 @@ func (p *sessionCredentialsProvider) Retrieve(ctx context.Context) (aws.Credenti
 		input.Policy = aws.String(buildSessionPolicy(p.creds.AccessPointARN))
 	}
 
-	out, err := p.stsClient.AssumeRole(ctx, input)
+	out, err := p.assumeRole(ctx, input)
 	if err != nil {
 		return aws.Credentials{}, errorsx.Errorf("sts:AssumeRole for org %s: %w", info.OrgID, err)
 	}
@@ -349,6 +355,36 @@ func (p *sessionCredentialsProvider) Retrieve(ctx context.Context) (aws.Credenti
 		CanExpire:       true,
 		Expires:         aws.ToTime(out.Credentials.Expiration),
 	}, nil
+}
+
+// assumeRole calls sts:AssumeRole and, when the request references a managed
+// session policy, retries while STS does not know that policy. IAM is eventually
+// consistent, so the policy of an organization created moments ago may not be
+// visible to STS yet. Any other error is returned at once.
+func (p *sessionCredentialsProvider) assumeRole(ctx context.Context, input *sts.AssumeRoleInput) (*sts.AssumeRoleOutput, error) {
+	b := backoff.NewExponentialBackOff(
+		backoff.WithInitialInterval(500*time.Millisecond),
+		backoff.WithMaxInterval(3*time.Second),
+		backoff.WithMaxElapsedTime(sessionPolicyMaxWait),
+	)
+
+	return backoff.RetryWithData(func() (*sts.AssumeRoleOutput, error) {
+		out, err := p.stsClient.AssumeRole(ctx, input)
+		if err != nil && (len(input.PolicyArns) == 0 || !isSessionPolicyNotFound(err)) {
+			return nil, backoff.Permanent(err)
+		}
+		return out, err
+	}, backoff.WithContext(b, ctx))
+}
+
+// isSessionPolicyNotFound reports whether STS rejected the request because a
+// managed policy in PolicyArns does not exist. STS has no specific code for it:
+// ValidationError also covers malformed requests, which a retry can't fix, so
+// the message is checked too.
+func isSessionPolicyNotFound(err error) bool {
+	apiErr, ok := errors.AsType[smithy.APIError](err)
+	return ok && apiErr.ErrorCode() == "ValidationError" &&
+		strings.Contains(apiErr.ErrorMessage(), "does not match an existing IAM Managed Policy ARN")
 }
 
 // roleSessionName binds the AssumeRole session to the requesting org.

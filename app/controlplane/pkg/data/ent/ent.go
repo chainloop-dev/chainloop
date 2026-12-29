@@ -30,6 +30,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/referrerreference"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/robotaccount"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/user"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/useridentity"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflow"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontract"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflowcontractversion"
@@ -113,6 +114,7 @@ func checkColumn(t, c string) error {
 			referrerreference.Table:       referrerreference.ValidColumn,
 			robotaccount.Table:            robotaccount.ValidColumn,
 			user.Table:                    user.ValidColumn,
+			useridentity.Table:            useridentity.ValidColumn,
 			workflow.Table:                workflow.ValidColumn,
 			workflowcontract.Table:        workflowcontract.ValidColumn,
 			workflowcontractversion.Table: workflowcontractversion.ValidColumn,

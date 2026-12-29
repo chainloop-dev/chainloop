@@ -25,9 +25,11 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	v1 "github.com/chainloop-dev/chainloop/app/artifact-cas/api/cas/v1"
 	casJWT "github.com/chainloop-dev/chainloop/internal/robotaccount/cas"
@@ -439,31 +441,72 @@ func (s *bytestreamSuite) TestReadStorageErrors() {
 		downloadErr error
 		wantCode    codes.Code
 		wantMsg     string
+		// wantReported means the error is reported to Sentry
+		wantReported bool
 	}{
 		{
-			name:        "download error is masked",
-			downloadErr: errors.New("error downloading"),
-			wantCode:    codes.Internal,
+			name:         "download error is masked",
+			downloadErr:  errors.New("error downloading"),
+			wantCode:     codes.Internal,
+			wantReported: true,
 		},
 		{
-			name:        "download access denied tells the client the cause",
-			downloadErr: fmt.Errorf("downloading the artifact: %w", backend.NewErrAccessDenied(errors.New("403 Forbidden"))),
-			wantCode:    codes.FailedPrecondition,
-			wantMsg:     errStorageAccessDenied,
+			name:         "download access denied tells the client the cause",
+			downloadErr:  fmt.Errorf("downloading the artifact: %w", backend.NewErrAccessDenied(errors.New("403 Forbidden"))),
+			wantCode:     codes.FailedPrecondition,
+			wantMsg:      errStorageAccessDenied,
+			wantReported: true,
+		},
+		{
+			name:        "missing artifact is a client error",
+			downloadErr: fmt.Errorf("downloading the artifact: %w", backend.NewErrNotFound("artifact")),
+			wantCode:    codes.NotFound,
+			wantMsg:     "artifact not found",
 		},
 	}
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
-			s.ociBackend.On("Download", mock.Anything, mock.Anything, s.resource.Digest).Return(tc.downloadErr)
+			s.ociBackend.On("Download", mock.Anything, mock.Anything, otherDigest).Return(tc.downloadErr)
 
-			reader, err := s.client.Read(s.downCtx, &bytestream.ReadRequest{ResourceName: s.resource.Digest})
+			reader, err := s.client.Read(s.downCtx, &bytestream.ReadRequest{ResourceName: otherDigest})
 			s.Require().NoError(err)
 
 			_, err = reader.Recv()
 			assertGRPCError(s.T(), err, tc.wantCode, tc.wantMsg)
-			// the storage error is reported to Sentry
-			s.Len(s.sentry.recorded(), 1)
+			if tc.wantReported {
+				s.Len(s.sentry.recorded(), 1)
+			} else {
+				s.Empty(s.sentry.recorded())
+			}
+			s.Empty(s.audit.published)
+		})
+	}
+}
+
+// The mock fails the test on any backend call made for a malformed digest.
+func (s *bytestreamSuite) TestReadInvalidDigest() {
+	testCases := []struct {
+		name   string
+		digest string
+	}{
+		{name: "too short", digest: "deadbeef"},
+		{name: "not hexadecimal", digest: strings.Repeat("z", 64)},
+		{name: "path traversal", digest: "../" + otherDigest},
+		{name: "with the algorithm prefix", digest: "sha256:" + otherDigest},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			// an unexpected backend call stops the handler without a reply, so do not wait forever
+			ctx, cancel := context.WithTimeout(s.downCtx, 5*time.Second)
+			defer cancel()
+			reader, err := s.client.Read(ctx, &bytestream.ReadRequest{ResourceName: tc.digest})
+			s.Require().NoError(err)
+
+			_, err = reader.Recv()
+			assertGRPCError(s.T(), err, codes.InvalidArgument, "invalid digest")
+			s.Empty(s.sentry.recorded())
 		})
 	}
 }
@@ -538,14 +581,14 @@ func (s *bytestreamSuite) TestReadAuthorizedDigest() {
 }
 
 func (s *bytestreamSuite) TestDownloadFoundMistmathedDigest() {
-	s.ociBackend.On("Download", mock.Anything, mock.Anything, "deadbeef").
+	s.ociBackend.On("Download", mock.Anything, mock.Anything, otherDigest).
 		Return(nil).Run(func(args mock.Arguments) {
 		buf := bytes.NewBuffer([]byte("hello world"))
 		_, err := io.Copy(args.Get(1).(io.Writer), buf)
 		s.NoError(err)
 	})
 
-	reader, err := s.client.Read(s.downCtx, &bytestream.ReadRequest{ResourceName: "deadbeef"})
+	reader, err := s.client.Read(s.downCtx, &bytestream.ReadRequest{ResourceName: otherDigest})
 	s.NoError(err)
 
 	// The content is verified on disk before anything is sent, so the very first
@@ -593,7 +636,12 @@ type bytestreamSuite struct {
 // Run after each test
 func (s *bytestreamSuite) TearDownTest() {
 	s.conn.Close()
-	s.srv.Stop()
+	// GracefulStop blocks until in-flight handlers return, unlike Stop which only
+	// signals cancellation. Closing the connection above cancels them, so this drains
+	// promptly. It matters because a Write handler unwinding after a client disconnect
+	// still removes its staging file: without waiting, that cleanup can race the
+	// per-test TempDir RemoveAll and fail it with "directory not empty".
+	s.srv.GracefulStop()
 }
 
 // SetupSubTest and TearDownSubTest give every s.Run subtest its own server,

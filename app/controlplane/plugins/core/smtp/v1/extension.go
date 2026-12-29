@@ -17,18 +17,26 @@ package smtp
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	nsmtp "net/smtp"
+	"time"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/plugins/sdk/v1"
 	"github.com/chainloop-dev/chainloop/pkg/errorsx"
+	"github.com/chainloop-dev/chainloop/pkg/netguard"
 	"github.com/go-kratos/kratos/v2/log"
 )
 
 type Integration struct {
 	*sdk.FanOutIntegration
+	// dial opens the connection to the SMTP server
+	dial netguard.DialFunc
 }
+
+const dialTimeout = 10 * time.Second
 
 type registrationRequest struct {
 	To       string `json:"to" jsonschema:"format=email,description=The email address to send the email to."`
@@ -58,7 +66,9 @@ type attachmentState struct {
 
 const description = "Send emails with information about a received attestation"
 
-func New(l log.Logger) (sdk.FanOut, error) {
+// New creates the SMTP integration. netPolicy applies to the connections to the
+// SMTP server set in the registration.
+func New(l log.Logger, netPolicy sdk.NetworkPolicy) (sdk.FanOut, error) {
 	base, err := sdk.NewFanOut(
 		&sdk.NewParams{
 			ID:          "smtp",
@@ -76,11 +86,16 @@ func New(l log.Logger) (sdk.FanOut, error) {
 		return nil, err
 	}
 
-	return &Integration{base}, nil
+	dial := (&net.Dialer{Timeout: dialTimeout}).DialContext
+	if netPolicy.BlockPrivateTargets {
+		dial = netguard.PublicOnlyDialContext(net.DefaultResolver.LookupIPAddr, dial)
+	}
+
+	return &Integration{FanOutIntegration: base, dial: dial}, nil
 }
 
 // Register is executed when a operator wants to register a specific instance of this integration with their Chainloop organization
-func (i *Integration) Register(_ context.Context, req *sdk.RegistrationRequest) (*sdk.RegistrationResponse, error) {
+func (i *Integration) Register(ctx context.Context, req *sdk.RegistrationRequest) (*sdk.RegistrationResponse, error) {
 	i.Logger.Info("registration requested")
 
 	// Unmarshal the request
@@ -104,7 +119,7 @@ func (i *Integration) Register(_ context.Context, req *sdk.RegistrationRequest) 
 	- To: %s
 	`
 	body := fmt.Sprintf(tpl, i.Describe().ID, i.Describe().Version, host, port, user, from, to)
-	err := sendEmail(host, port, user, password, from, to, "", subject, body)
+	err := i.sendEmail(ctx, host, port, user, password, from, to, "", subject, body)
 	if err != nil {
 		return nil, fmt.Errorf("sending an email: %w", err)
 	}
@@ -141,7 +156,7 @@ func (i *Integration) Attach(_ context.Context, req *sdk.AttachmentRequest) (*sd
 }
 
 // Send the SBOM to the configured Dependency Track instance
-func (i *Integration) Execute(_ context.Context, req *sdk.ExecutionRequest) error {
+func (i *Integration) Execute(ctx context.Context, req *sdk.ExecutionRequest) error {
 	i.Logger.Info("execution requested")
 
 	if err := validateExecuteRequest(req); err != nil {
@@ -166,7 +181,7 @@ func (i *Integration) Execute(_ context.Context, req *sdk.ExecutionRequest) erro
 	// send the email
 	to, from, user, password, host, port := rc.To, rc.From, rc.User, req.RegistrationInfo.Credentials.Password, rc.Host, rc.Port
 	subject := "[chainloop] New workflow run finished successfully!"
-	if err := sendEmail(host, port, user, password, from, to, ac.CC, subject,
+	if err := i.sendEmail(ctx, host, port, user, password, from, to, ac.CC, subject,
 		"<pre>"+summary+"</pre>"); err != nil {
 		return fmt.Errorf("sending an email: %w", err)
 	}
@@ -194,7 +209,7 @@ func validateExecuteRequest(req *sdk.ExecutionRequest) error {
 	return nil
 }
 
-func sendEmail(host string, port string, user, password, from, to, cc, subject, body string) error {
+func (i *Integration) sendEmail(ctx context.Context, host string, port string, user, password, from, to, cc, subject, body string) error {
 	message := "From: " + from + "\n" +
 		"To: " + to + "\n" +
 		"CC: " + cc + "\n" +
@@ -203,10 +218,62 @@ func sendEmail(host string, port string, user, password, from, to, cc, subject, 
 		body
 
 	auth := nsmtp.PlainAuth("", user, password, host)
-	err := nsmtp.SendMail(host+":"+port, auth, from, []string{to}, []byte(message))
+	conn, err := i.dial(ctx, "tcp", host+":"+port)
 	if err != nil {
+		return errorsx.Errorf("error connecting to the SMTP server: %w", err)
+	}
+
+	if err := deliver(conn, host, auth, from, to, []byte(message)); err != nil {
 		return errorsx.Errorf("error sending email: %w", err)
 	}
 
 	return nil
+}
+
+// deliver sends a message over conn and closes it. It follows the same steps as
+// smtp.SendMail, which does not accept an existing connection.
+func deliver(conn net.Conn, host string, auth nsmtp.Auth, from, to string, message []byte) error {
+	c, err := nsmtp.NewClient(conn, host)
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	defer c.Close()
+
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return err
+		}
+	}
+
+	if ok, _ := c.Extension("AUTH"); !ok {
+		return errors.New("smtp: server doesn't support AUTH")
+	}
+
+	if err := c.Auth(auth); err != nil {
+		return err
+	}
+
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+
+	if err := c.Rcpt(to); err != nil {
+		return err
+	}
+
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+
+	if _, err := w.Write(message); err != nil {
+		return err
+	}
+
+	if err := w.Close(); err != nil {
+		return err
+	}
+
+	return c.Quit()
 }

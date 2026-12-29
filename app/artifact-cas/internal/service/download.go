@@ -89,7 +89,7 @@ func (s *DownloadService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "backend not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		http.Error(w, sl.LogAndMaskErr(ctx, err, s.log).Error(), http.StatusInternalServerError)
+		s.writeInternalError(ctx, w, err)
 		return
 	}
 
@@ -98,7 +98,7 @@ func (s *DownloadService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "artifact not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		http.Error(w, sl.LogAndMaskErr(ctx, err, s.log).Error(), http.StatusInternalServerError)
+		s.writeInternalError(ctx, w, err)
 		return
 	}
 
@@ -176,8 +176,8 @@ func etagMatches(ifNoneMatch, etag string) bool {
 // writeDownloadError maps a staging or streaming failure of a download to its
 // HTTP response. A mismatch means the backend holds content that does not hash
 // to its key, corrupt or tampered, so it is a 500 carrying both digests rather
-// than blamed on the caller. A client that went away gets nothing. Anything
-// else is masked.
+// than blamed on the caller. A client that went away gets nothing. An artifact
+// removed after the metadata check is a 404. Anything else is masked.
 func (s *DownloadService) writeDownloadError(ctx context.Context, w http.ResponseWriter, err error, digest string) {
 	if _, ok := errors.AsType[*digestMismatchError](err); ok {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -190,6 +190,19 @@ func (s *DownloadService) writeDownloadError(ctx context.Context, w http.Respons
 		s.log.Infow("msg", "download canceled", "digest", digest)
 		return
 	}
+	if backend.IsNotFound(err) {
+		s.log.Infow("msg", "artifact not found", "digest", digest)
+		http.Error(w, "artifact not found", http.StatusNotFound)
+		return
+	}
 
-	http.Error(w, sl.LogAndMaskErr(ctx, err, s.log).Error(), http.StatusInternalServerError)
+	s.writeInternalError(ctx, w, err)
+}
+
+// writeInternalError logs and reports err, and answers with the generic message
+// of the masked error. Only the message is sent: the Error method of a kratos
+// error prints its internal fields (code, reason, metadata, and cause).
+func (s *DownloadService) writeInternalError(ctx context.Context, w http.ResponseWriter, err error) {
+	masked := kerrors.FromError(sl.LogAndMaskErr(ctx, err, s.log))
+	http.Error(w, masked.GetMessage(), http.StatusInternalServerError)
 }

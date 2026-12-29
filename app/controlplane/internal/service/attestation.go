@@ -446,15 +446,11 @@ func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte
 		}
 	}
 
-	secretName := casBackend.SecretName
-
 	// Run integrations dispatcher
 	panicguard.Go(s.log, "integration-dispatcher", func() {
 		if err := s.integrationDispatcher.Run(context.TODO(), &dispatcher.RunOpts{
 			Envelope: dsseEnv, OrgID: robotAccount.OrgID, WorkflowID: wf.ID.String(),
-			DownloadBackendType: string(casBackend.Provider),
-			DownloadSecretName:  secretName,
-			WorkflowRunID:       workflowRunID,
+			WorkflowRunID: workflowRunID,
 		}); err != nil {
 			_ = handleUseCaseErr(ctx, err, s.log)
 		}

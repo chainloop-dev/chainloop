@@ -44,14 +44,18 @@ dex:
   ## Bitnami Dex image
   ## ref: https://hub.docker.com/r/bitnami/argo-cd/tags/
   ## @skip dex.staticUsers[0].email
+  ## @skip dex.staticUsers[0].userID
   ## @skip dex.staticUsers[0].hash
   ## @skip dex.staticUsers[1].email
+  ## @skip dex.staticUsers[1].userID
   ## @skip dex.staticUsers[1].hash
   staticUsers:
     - email: "john@chainloop.local"
+      userID: "a1c3d6f0-6d0b-4a37-9a3e-2f7f0f6c1b01"
       # password: "password"
       hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W" # development-only user # nosemgrep
     - email: "sarah@chainloop.local"
+      userID: "a1c3d6f0-6d0b-4a37-9a3e-2f7f0f6c1b02"
       # password: "password"
       hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W" # development-only user # nosemgrep
   ## @param dex.image.registry [default: REGISTRY_NAME] Dex image registry

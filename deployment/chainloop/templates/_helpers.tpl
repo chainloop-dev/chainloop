@@ -191,6 +191,9 @@ OIDC settings, will fallback to development settings if needed
     {{- if .oidc.loginURLOverride }}
     login_url_override: "{{ .oidc.loginURLOverride }}"
     {{- end }}
+    {{- if .oidc.requireEmailVerified }}
+    require_email_verified: true
+    {{- end }}
     {{- end }}
   {{- else }}
     {{- with .Values.controlplane.auth }}
@@ -199,6 +202,9 @@ OIDC settings, will fallback to development settings if needed
     client_secret: "{{ required "oidc clientSecret required" .oidc.clientSecret }}"
     {{- if .oidc.loginURLOverride }}
     login_url_override: "{{ .oidc.loginURLOverride }}"
+    {{- end }}
+    {{- if .oidc.requireEmailVerified }}
+    require_email_verified: true
     {{- end }}
     {{- end }}
   {{- end }}

@@ -207,6 +207,7 @@ func ensureActionOpts(cmd *cobra.Command) error {
 	}
 
 	ActionOpts = newActionOpts(logger, conn, authToken)
+	ActionOpts.Organization = orgName
 
 	// Add custom builtins to rego engine
 	if err = builtins.RegisterDiscoverBuiltin(conn); err != nil {

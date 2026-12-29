@@ -115,6 +115,12 @@ func (s *CASBackendService) Update(ctx context.Context, req *pb.CASBackendServic
 		return nil, handleUseCaseErr(ctx, err, s.log)
 	}
 
+	// Managed backends can't be modified. The use case refuses them too, but the
+	// credentials validation below comes first and its error holds the real location.
+	if backend.Managed {
+		return nil, errors.BadRequest("invalid CAS backend", "managed CAS backends cannot be modified")
+	}
+
 	// if we are updating credentials we need to validate them
 	// to do so we load a backend provider and call ValidateAndExtractCredentials
 	var creds any
@@ -238,9 +244,7 @@ func bizCASBackendToPb(in *biz.CASBackend) *pb.CASBackendItem {
 		r.ValidationStatus = pb.CASBackendItem_VALIDATION_STATUS_INVALID
 	}
 
-	if in.ValidationError != nil {
-		r.ValidationError = in.ValidationError
-	}
+	r.ValidationError = biz.DisplayValidationError(in, in.ValidationError)
 
 	return r
 }

@@ -108,6 +108,7 @@ func WithForcedOrganization(orgName string) ExecutorOption {
 
 		clone := *e.actionOpts
 		clone.CPConnection = conn
+		clone.Organization = orgName
 		e.actionOpts = &clone
 		e.ownedConn = conn
 

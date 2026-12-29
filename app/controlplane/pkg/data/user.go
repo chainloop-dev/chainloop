@@ -23,6 +23,7 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/user"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/useridentity"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data/ent/workflow"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/pagination"
 	"github.com/chainloop-dev/chainloop/pkg/otelx"
@@ -178,6 +179,57 @@ func (r *userRepo) FindUsersWithAccessPropertyNotSet(ctx context.Context) ([]*bi
 	}
 
 	return result, nil
+}
+
+func (r *userRepo) FindByIdentity(ctx context.Context, issuer, subject string) (*biz.User, error) {
+	ctx, span := otelx.Start(ctx, userRepoTracer, "UserRepo.FindByIdentity")
+	defer span.End()
+
+	u, err := r.data.DB.UserIdentity.Query().
+		Where(useridentity.Issuer(issuer), useridentity.Subject(subject)).
+		QueryUser().
+		Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("finding user by identity: %w", err)
+	}
+
+	return entUserToBizUser(u), nil
+}
+
+func (r *userRepo) HasIdentityFrom(ctx context.Context, userID uuid.UUID, issuer string) (bool, error) {
+	ctx, span := otelx.Start(ctx, userRepoTracer, "UserRepo.HasIdentityFrom")
+	defer span.End()
+
+	return r.data.DB.UserIdentity.Query().
+		Where(useridentity.UserID(userID), useridentity.Issuer(issuer)).
+		Exist(ctx)
+}
+
+func (r *userRepo) LinkIdentity(ctx context.Context, userID uuid.UUID, issuer, subject string) error {
+	ctx, span := otelx.Start(ctx, userRepoTracer, "UserRepo.LinkIdentity")
+	defer span.End()
+
+	err := r.data.DB.UserIdentity.Create().SetUserID(userID).SetIssuer(issuer).SetSubject(subject).Exec(ctx)
+	if err == nil {
+		return nil
+	}
+	if !ent.IsConstraintError(err) {
+		return fmt.Errorf("linking identity: %w", err)
+	}
+
+	// A concurrent login of the same identity could have linked it already
+	owner, findErr := r.FindByIdentity(ctx, issuer, subject)
+	if findErr != nil {
+		return findErr
+	}
+	if owner != nil && owner.ID == userID.String() {
+		return nil
+	}
+
+	return biz.NewErrAlreadyExistsStr("the user or the identity is linked already")
 }
 
 func entUserToBizUser(eu *ent.User) *biz.User {

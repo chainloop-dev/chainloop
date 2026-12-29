@@ -36,7 +36,7 @@ const (
 )
 
 // NetworkPolicy carries the outbound restrictions a deployment puts on the
-// plugins whose destination is an arbitrary URL taken from their registration
+// plugins whose destination is an arbitrary URL or host taken from their registration
 // config. It mirrors the control plane's plugins_network_policy config.
 type NetworkPolicy struct {
 	// BlockPrivateTargets refuses destinations that are not publicly

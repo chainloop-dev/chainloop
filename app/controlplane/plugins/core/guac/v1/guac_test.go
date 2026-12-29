@@ -17,11 +17,20 @@ package guac
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"cloud.google.com/go/storage"
 	"github.com/chainloop-dev/chainloop/app/controlplane/plugins/sdk/v1"
+	"github.com/chainloop-dev/chainloop/pkg/netguard"
 	"github.com/fsouza/fake-gcs-server/fakestorage"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/stretchr/testify/assert"
@@ -161,6 +170,7 @@ func TestGuacIntegration(t *testing.T) {
 
 func TestValidateGCSCredentials(t *testing.T) {
 	const wantUnsupportedType = "unsupported Google credential type"
+	const wantUnsupportedTokenURI = "unsupported token_uri"
 
 	testCases := []struct {
 		name    string
@@ -170,6 +180,29 @@ func TestValidateGCSCredentials(t *testing.T) {
 		{
 			name:  "service account key is accepted",
 			creds: `{"type":"service_account","project_id":"p"}`,
+		},
+		{
+			name:  "service account key with the Google token endpoint is accepted",
+			creds: `{"type":"service_account","token_uri":"https://oauth2.googleapis.com/token"}`,
+		},
+		{
+			name:  "service account key with an older Google token endpoint is accepted",
+			creds: `{"type":"service_account","token_uri":"https://accounts.google.com/o/oauth2/token"}`,
+		},
+		{
+			name:    "other token endpoint is rejected",
+			creds:   `{"type":"service_account","token_uri":"https://example.com/token"}`,
+			wantErr: wantUnsupportedTokenURI,
+		},
+		{
+			name:    "plain HTTP token endpoint is rejected",
+			creds:   `{"type":"service_account","token_uri":"http://oauth2.googleapis.com/token"}`,
+			wantErr: wantUnsupportedTokenURI,
+		},
+		{
+			name:    "token endpoint is checked regardless of the key case",
+			creds:   `{"type":"service_account","Token_URI":"https://example.com/token"}`,
+			wantErr: wantUnsupportedTokenURI,
 		},
 		{
 			name:    "external account is rejected",
@@ -224,4 +257,65 @@ func TestValidateGCSCredentials(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.wantErr)
 		})
 	}
+}
+
+// roundTripFunc answers the requests of a client in place of the network.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func testServiceAccountKey(t *testing.T, tokenURI string) string {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+
+	raw, err := json.Marshal(map[string]string{
+		"type": "service_account", "client_email": "sa@example.com", "token_uri": tokenURI,
+		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+	})
+	require.NoError(t, err)
+
+	return string(raw)
+}
+
+func TestNewStorageClient(t *testing.T) {
+	t.Run("token and storage requests use the transport", func(t *testing.T) {
+		var hosts []string
+		transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			hosts = append(hosts, r.URL.Host)
+			rec := httptest.NewRecorder()
+			rec.Header().Set("Content-Type", "application/json")
+			if r.URL.Host == "oauth2.googleapis.com" {
+				_, _ = rec.WriteString(`{"access_token":"test-token","token_type":"Bearer","expires_in":3600}`)
+			} else {
+				assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
+				_, _ = rec.WriteString(`{"name":"my-bucket"}`)
+			}
+			return rec.Result(), nil
+		})
+
+		client, err := newStorageClient(t.Context(), testServiceAccountKey(t, "https://oauth2.googleapis.com/token"), transport)
+		require.NoError(t, err)
+		attrs, err := client.Bucket("my-bucket").Attrs(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "my-bucket", attrs.Name)
+		assert.Equal(t, []string{"oauth2.googleapis.com", "storage.googleapis.com"}, hosts)
+	})
+
+	t.Run("destinations that are not public are refused", func(t *testing.T) {
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			hits.Add(1)
+		}))
+		defer srv.Close()
+
+		client, err := newStorageClient(t.Context(), testServiceAccountKey(t, srv.URL), netguard.Transport())
+		require.NoError(t, err)
+		_, err = client.Bucket("my-bucket").Attrs(t.Context())
+		require.ErrorContains(t, err, netguard.ErrBlockedTarget.Error())
+		assert.Zero(t, hits.Load())
+	})
 }
