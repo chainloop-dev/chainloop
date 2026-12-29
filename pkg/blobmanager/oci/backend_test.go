@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	pb "github.com/chainloop-dev/chainloop/app/artifact-cas/api/cas/v1"
+	backend "github.com/chainloop-dev/chainloop/pkg/blobmanager"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
@@ -215,12 +216,22 @@ func (s *testSuite) TestDownload() {
 		wantErr bool
 		errMsg  string
 		want    string
+		// wantNotFound means the error is a backend.ErrNotFound
+		wantNotFound bool
 	}{
 		{
 			name:    "empty digest",
 			digest:  "",
 			wantErr: true,
 			errMsg:  "digest is empty",
+		},
+		{
+			name:         "not found",
+			digest:       "deadbeef",
+			writer:       bytes.NewBuffer(nil),
+			wantErr:      true,
+			wantNotFound: true,
+			errMsg:       "not found",
 		},
 		{
 			name:   "get content",
@@ -240,6 +251,7 @@ func (s *testSuite) TestDownload() {
 			err := s.validBackend.Download(context.Background(), tc.writer, tc.digest)
 			if tc.wantErr {
 				assert.ErrorContains(err, tc.errMsg)
+				assert.Equal(tc.wantNotFound, backend.IsNotFound(err))
 			} else {
 				assert.NoError(err)
 				assert.Equal(tc.want, tc.writer.String())

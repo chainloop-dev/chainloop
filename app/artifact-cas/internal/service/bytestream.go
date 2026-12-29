@@ -32,6 +32,7 @@ import (
 	sl "github.com/chainloop-dev/chainloop/pkg/servicelogger"
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
+	"github.com/opencontainers/go-digest"
 	"google.golang.org/genproto/googleapis/bytestream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -339,6 +340,12 @@ func (s *ByteStreamService) Read(req *bytestream.ReadRequest, stream bytestream.
 		return kerrors.BadRequest("resource name", "empty resource name")
 	}
 
+	// The resource name is the hex part of the digest. A malformed one can not
+	// match any artifact, so it is rejected before any backend call.
+	if err := digest.SHA256.Validate(req.ResourceName); err != nil {
+		return kerrors.BadRequest("resource name", "invalid digest")
+	}
+
 	// A token scoped to a digest can only read that digest
 	if err := info.CheckDigest(req.ResourceName); err != nil {
 		return kerrors.Forbidden("service", err.Error())
@@ -381,6 +388,7 @@ func (s *ByteStreamService) Read(req *bytestream.ReadRequest, stream bytestream.
 // status. A mismatch means the backend holds content that does not hash to its
 // key, corrupt or tampered, so it is reported as DataLoss with both digests
 // rather than blamed on the caller. A client that went away is not an error.
+// A missing artifact is a client error, so it is not reported to Sentry.
 // Anything else goes to storageErr.
 func (s *ByteStreamService) downloadError(ctx context.Context, err error, digest string) error {
 	if _, ok := errors.AsType[*digestMismatchError](err); ok {
@@ -389,6 +397,10 @@ func (s *ByteStreamService) downloadError(ctx context.Context, err error, digest
 	if isClientDisconnect(err) {
 		s.log.Infow("msg", "download canceled", "digest", digest)
 		return nil
+	}
+	if backend.IsNotFound(err) {
+		s.log.Infow("msg", "artifact not found", "digest", digest)
+		return kerrors.NotFound("not found", "artifact not found")
 	}
 
 	return s.storageErr(ctx, err)
