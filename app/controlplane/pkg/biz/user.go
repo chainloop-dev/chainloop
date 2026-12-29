@@ -55,6 +55,13 @@ type UserRepo interface {
 	UpdateNameAndLastName(ctx context.Context, userID uuid.UUID, firstName, lastName *string) (*User, error)
 	HasUsersWithAccessPropertyNotSet(ctx context.Context) (bool, error)
 	FindUsersWithAccessPropertyNotSet(ctx context.Context) ([]*User, error)
+	// FindByIdentity returns the user linked to the external identity, nil if there is none
+	FindByIdentity(ctx context.Context, issuer, subject string) (*User, error)
+	// HasIdentityFrom tells if the user is linked to any identity of the issuer
+	HasIdentityFrom(ctx context.Context, userID uuid.UUID, issuer string) (bool, error)
+	// LinkIdentity links the external identity to the user. It returns ErrAlreadyExists if the identity is
+	// linked to another user, or if the user is linked to a different identity of the same issuer
+	LinkIdentity(ctx context.Context, userID uuid.UUID, issuer, subject string) error
 }
 
 type UserOrgFinder interface {
@@ -161,20 +168,43 @@ func (uc *UserUseCase) UpsertByEmail(ctx context.Context, email string, opts *Up
 	if opts == nil {
 		opts = &UpsertByEmailOpts{}
 	}
-	// emails are case-insensitive
-	email = strings.ToLower(email)
-	u, err := uc.userRepo.FindByEmail(ctx, email)
+
+	u, created, err := uc.findOrCreateByEmail(ctx, email, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	// Signup case
-	if u == nil {
-		u, err = uc.userRepo.CreateByEmail(ctx, email, opts.FirstName, opts.LastName)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create user: %w", err)
-		}
+	return uc.completeLogin(ctx, u, created, opts)
+}
 
+// findOrCreateByEmail also tells if the user was created
+func (uc *UserUseCase) findOrCreateByEmail(ctx context.Context, email string, opts *UpsertByEmailOpts) (*User, bool, error) {
+	// emails are case-insensitive
+	email = strings.ToLower(email)
+	u, err := uc.userRepo.FindByEmail(ctx, email)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if u != nil {
+		return u, false, nil
+	}
+
+	u, err = uc.userRepo.CreateByEmail(ctx, email, opts.FirstName, opts.LastName)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to create user: %w", err)
+	}
+
+	return u, true, nil
+}
+
+// completeLogin records the signup or login of an authenticated user and refreshes its profile,
+// organizations and access
+func (uc *UserUseCase) completeLogin(ctx context.Context, u *User, created bool, opts *UpsertByEmailOpts) (*User, error) {
+	var err error
+
+	// Signup case
+	if created {
 		// set the context user so it can be used in the auditor
 		ctx = entities.WithCurrentUser(ctx, &entities.User{Email: u.Email, ID: u.ID, FirstName: u.FirstName, LastName: u.LastName})
 		uc.auditorUC.Dispatch(ctx, &events.UserSignedUp{
