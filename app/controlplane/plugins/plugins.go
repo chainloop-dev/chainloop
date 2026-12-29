@@ -57,21 +57,24 @@ type PluginInitializer interface {
 }
 
 // Init a go-plugin plugin
-type goPluginInitializer struct{}
+type goPluginInitializer struct {
+	netPolicy sdk.NetworkPolicy
+}
 
 // Load the available third party integrations, these integrations can come in the form of
 // a) Plugins implemented with go-plugin, compiled as a separate binary and placed in pluginsDir
 // b) Built-in plugins implemented as a go modules and loaded in memory
 // Important: Plugins have precedence over built-in plugins
 //
-// netPolicy applies to the plugins whose destination is an arbitrary URL taken
-// from their registration config. Plugins whose destination is a known public
+// netPolicy applies to the plugins whose destination is an arbitrary URL or host taken
+// from their registration config, both built-in and loaded from pluginsDir.
+// Plugins whose destination is a known public
 // service enforce their own, stricter policy.
 func Load(pluginsDir string, netPolicy sdk.NetworkPolicy, l log.Logger) (plugins sdk.AvailablePlugins, err error) {
 	// Array of built-in plugins to enable which are loaded in host memory dynamically
 	toEnableBuiltIn := []sdk.FanOutFactory{
 		func(l log.Logger) (sdk.FanOut, error) { return dependencytrack.New(l, netPolicy) },
-		smtp.New,
+		func(l log.Logger) (sdk.FanOut, error) { return smtp.New(l, netPolicy) },
 		discord.New,
 		guac.New,
 		slack.New,
@@ -85,7 +88,7 @@ func Load(pluginsDir string, netPolicy sdk.NetworkPolicy, l log.Logger) (plugins
 	// Load plugins from a directory
 	dirLoader := &directoryLoader{
 		pluginsDir:  pluginsDir,
-		initializer: &goPluginInitializer{},
+		initializer: &goPluginInitializer{netPolicy: netPolicy},
 		logger:      logger,
 	}
 
@@ -191,11 +194,14 @@ func (i *goPluginInitializer) Init(path string) (*sdk.FanOutP, error) {
 		plugin_sdk.PluginName: &plugin_sdk.GRPCFanOutPlugin{},
 	}
 
+	cmd := exec.Command(path) // path comes from plugin discovery in the operator-set plugins directory // nosemgrep
+	cmd.Env = i.netPolicy.Env()
+
 	// Plugin load test
 	client := plugin.NewClient(&plugin.ClientConfig{
 		HandshakeConfig:  plugin_sdk.HandshakeConfig,
 		Plugins:          pluginSet,
-		Cmd:              exec.Command(path), // path comes from plugin discovery in the operator-set plugins directory // nosemgrep
+		Cmd:              cmd,
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 		AutoMTLS:         true,
 	})

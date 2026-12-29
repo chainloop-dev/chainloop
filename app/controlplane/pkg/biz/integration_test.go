@@ -228,7 +228,8 @@ func (s *testSuite) TestAttachWorkflow() {
 			AttachmentConfig:  s.configStruct,
 		})
 		assert.ErrorAs(err, &biz.ErrValidation{})
-		assert.ErrorContains(err, "invalid attachment options")
+		assert.ErrorContains(err, "the integration could not be attached")
+		s.NotContains(err.Error(), "invalid attachment options")
 	})
 }
 

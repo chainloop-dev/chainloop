@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"time"
 
@@ -110,6 +111,20 @@ func NewIntegrationUseCase(opts *NewIntegrationUseCaseOpts) *IntegrationUseCase 
 	return &IntegrationUseCase{opts.IRepo, opts.IaRepo, opts.WfRepo, opts.CredsRW, servicelogger.ScopedHelper(opts.Logger, "biz/integration")}
 }
 
+// The errors of an integration can hold details of the service it connects to,
+// so users get these messages and the details stay in the logs.
+const (
+	errMsgIntegrationRegister = "the integration could not be registered: check its settings and credentials, and that Chainloop can reach the service"
+	errMsgIntegrationAttach   = "the integration could not be attached: check its settings, and that Chainloop can reach the service"
+)
+
+var urlRegexp = regexp.MustCompile(`https?://[^\s"'<>]+`)
+
+// maskURLs masks the URLs in s, since the one of a webhook is a secret.
+func maskURLs(s string) string {
+	return urlRegexp.ReplaceAllStringFunc(s, sdk.MaskURL)
+}
+
 // Persist the secret and integration with its configuration in the database
 func (uc *IntegrationUseCase) RegisterAndSave(ctx context.Context, orgID, name, description string, i sdk.FanOut, regConfig *structpb.Struct) (*Integration, error) {
 	ctx, span := otelx.Start(ctx, integrationTracer, "IntegrationUseCase.RegisterAndSave")
@@ -142,7 +157,8 @@ func (uc *IntegrationUseCase) RegisterAndSave(ctx context.Context, orgID, name, 
 
 	registrationResponse, err := i.Register(ctx, &sdk.RegistrationRequest{Payload: pluginRequest})
 	if err != nil {
-		return nil, NewErrValidation(err)
+		uc.logger.Warnw("msg", "integration registration failed", "kind", i.Describe().ID, "orgID", orgID, "error", maskURLs(err.Error()))
+		return nil, NewErrValidationStr(errMsgIntegrationRegister)
 	}
 
 	var secretID string
@@ -247,7 +263,8 @@ func (uc *IntegrationUseCase) AttachToWorkflow(ctx context.Context, opts *Attach
 			RegistrationInfo: &sdk.RegistrationResponse{Credentials: creds, Configuration: integration.Config},
 		})
 	if err != nil {
-		return nil, NewErrValidation(err)
+		uc.logger.Warnw("msg", "integration attachment failed", "kind", integration.Kind, "orgID", opts.OrgID, "integrationID", opts.IntegrationID, "error", maskURLs(err.Error()))
+		return nil, NewErrValidationStr(errMsgIntegrationAttach)
 	}
 
 	// Persist the attachment

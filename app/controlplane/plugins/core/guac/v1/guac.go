@@ -22,7 +22,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"cloud.google.com/go/storage"
@@ -30,7 +32,10 @@ import (
 	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
 	"github.com/chainloop-dev/chainloop/app/controlplane/plugins/sdk/v1"
 	"github.com/chainloop-dev/chainloop/pkg/errorsx"
+	"github.com/chainloop-dev/chainloop/pkg/netguard"
 	"github.com/go-kratos/kratos/v2/log"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 )
 
@@ -84,6 +89,15 @@ func New(l log.Logger) (sdk.FanOut, error) {
 // gcsServiceAccountType is the only Google credential type GUAC accepts.
 const gcsServiceAccountType = "service_account"
 
+// googleTokenURIs are the Google token endpoints a service account key can
+// carry, including the ones found in older keys.
+var googleTokenURIs = []string{
+	"https://oauth2.googleapis.com/token",
+	"https://oauth2.mtls.googleapis.com/token",
+	"https://www.googleapis.com/oauth2/v4/token",
+	"https://accounts.google.com/o/oauth2/token",
+}
+
 // validateGCSCredentials checks that the supplied credentials are a Google
 // service account key, the only type GUAC supports, and rejects anything else.
 //
@@ -91,9 +105,13 @@ const gcsServiceAccountType = "service_account"
 // type differently when it builds the client. GUAC only ever needs a service
 // account key to write to a bucket, so the type is checked up front and every
 // other type is refused, keeping the credential path narrow and predictable.
+//
+// The token endpoint is also read from the key. When present, it must be one
+// of Google's. When absent, the SDK uses Google's default.
 func validateGCSCredentials(raw string) error {
 	var parsed struct {
-		Type string `json:"type"`
+		Type     string `json:"type"`
+		TokenURI string `json:"token_uri"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return fmt.Errorf("credentials are not valid JSON: %w", err)
@@ -103,7 +121,26 @@ func validateGCSCredentials(raw string) error {
 		return fmt.Errorf("unsupported Google credential type %q: only a service account key is accepted", parsed.Type)
 	}
 
+	if parsed.TokenURI != "" && !slices.Contains(googleTokenURIs, parsed.TokenURI) {
+		return errors.New("unsupported token_uri: only Google token endpoints are accepted")
+	}
+
 	return nil
+}
+
+// newStorageClient returns a client that sends all its requests, including the
+// ones that get a token, through transport.
+func newStorageClient(ctx context.Context, serviceAccountKey string, transport http.RoundTripper) (*storage.Client, error) {
+	conf, err := google.JWTConfigFromJSON([]byte(serviceAccountKey), storage.ScopeFullControl)
+	if err != nil {
+		return nil, fmt.Errorf("loading the service account key: %w", err)
+	}
+
+	// The oauth2 library takes from the context the client for the token
+	// requests, and also its transport for the authenticated ones.
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: transport})
+
+	return storage.NewClient(ctx, option.WithHTTPClient(conf.Client(ctx)))
 }
 
 // Register is executed when a operator wants to register a specific instance of this integration with their Chainloop organization
@@ -123,7 +160,7 @@ func (i *Integration) Register(ctx context.Context, req *sdk.RegistrationRequest
 	}
 
 	// Check that the credentials are valid and the bucket exists
-	client, err := storage.NewClient(ctx, option.WithCredentialsJSON([]byte(request.Credentials)))
+	client, err := newStorageClient(ctx, request.Credentials, netguard.Transport())
 	if err != nil {
 		return nil, errorsx.Errorf("creating storage client: %w", err)
 	}
@@ -174,7 +211,7 @@ func (i *Integration) Execute(ctx context.Context, req *sdk.ExecutionRequest) er
 		return fmt.Errorf("invalid credentials: %w", err)
 	}
 
-	client, err := storage.NewClient(ctx, option.WithCredentialsJSON([]byte(req.RegistrationInfo.Credentials.Password)))
+	client, err := newStorageClient(ctx, req.RegistrationInfo.Credentials.Password, netguard.Transport())
 	if err != nil {
 		return errorsx.Errorf("creating storage client: %w", err)
 	}
