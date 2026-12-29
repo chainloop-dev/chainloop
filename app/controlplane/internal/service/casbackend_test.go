@@ -19,10 +19,18 @@ import (
 	"testing"
 	"time"
 
+	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
+	bizMocks "github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/mocks"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/usercontext/entities"
+	backends "github.com/chainloop-dev/chainloop/pkg/blobmanager"
 	"github.com/chainloop-dev/chainloop/pkg/blobmanager/s3accesspoint"
+	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // TestBizCASBackendToPb_HidesManagedDetails guards the rule that
@@ -36,6 +44,8 @@ func TestBizCASBackendToPb_HidesManagedDetails(t *testing.T) {
 	realLocation := "arn:aws:s3:us-east-1:471112941097:accesspoint/chainloop-org-dev"
 	realProvider := biz.CASBackendProvider("AWS-S3-ACCESS-POINT")
 
+	realValidationError := "invalid credentials: location does not match access_point_arn \"" + realLocation + "\""
+
 	base := biz.CASBackend{
 		ID:          uuid.New(),
 		Name:        "backend",
@@ -44,6 +54,9 @@ func TestBizCASBackendToPb_HidesManagedDetails(t *testing.T) {
 		UpdatedAt:   &now,
 		ValidatedAt: &now,
 		Provider:    realProvider,
+
+		ValidationStatus: biz.CASBackendValidationFailed,
+		ValidationError:  &realValidationError,
 	}
 
 	t.Run("non-managed exposes location and provider verbatim", func(t *testing.T) {
@@ -54,6 +67,8 @@ func TestBizCASBackendToPb_HidesManagedDetails(t *testing.T) {
 			"non-managed rows must surface their real location")
 		assert.Equal(t, string(realProvider), got.Provider,
 			"non-managed rows must surface their real provider")
+		assert.Equal(t, realValidationError, got.GetValidationError(),
+			"non-managed rows must surface their real validation error")
 		assert.False(t, got.IsManaged)
 	})
 
@@ -65,8 +80,52 @@ func TestBizCASBackendToPb_HidesManagedDetails(t *testing.T) {
 			"managed rows must never leak the underlying AP ARN")
 		assert.Equal(t, biz.CASBackendManagedProviderDisplay, got.Provider,
 			"managed rows must never leak the backing provider ID")
+		assert.Equal(t, biz.CASBackendManagedValidationErrorDisplay, got.GetValidationError(),
+			"managed rows must never leak the underlying validation error")
 		assert.True(t, got.IsManaged)
 	})
+
+	t.Run("managed without a validation error reports none", func(t *testing.T) {
+		in := base
+		in.Managed = true
+		in.ValidationError = nil
+		assert.Nil(t, bizCASBackendToPb(&in).ValidationError)
+	})
+}
+
+// TestCASBackendServiceUpdate_RejectsManaged checks that an update of a managed
+// backend is refused before its credentials are validated. The validation error
+// of the provider holds the real location, so it must not reach the client.
+func TestCASBackendServiceUpdate_RejectsManaged(t *testing.T) {
+	orgID := uuid.New()
+	managed := &biz.CASBackend{
+		ID: uuid.New(), Name: "managed", OrganizationID: orgID, Managed: true,
+		Provider: s3accesspoint.ProviderID,
+		Location: "arn:aws:s3:us-east-1:123456789012:accesspoint/chainloop-org-real",
+	}
+
+	repo := bizMocks.NewCASBackendRepo(t)
+	repo.On("FindByNameInOrg", mock.Anything, orgID, managed.Name).Return(managed, nil)
+	providers := backends.Providers{s3accesspoint.ProviderID: s3accesspoint.NewBackendProvider(nil)}
+	uc, err := biz.NewCASBackendUseCase(repo, nil, providers, nil, nil, nil)
+	require.NoError(t, err)
+
+	// Well-formed credentials that point to another access point
+	creds, err := structpb.NewStruct(map[string]any{
+		"AccessPointARN": "arn:aws:s3:us-east-1:123456789012:accesspoint/other",
+		"Region":         "us-east-1",
+		"BaseRoleARN":    "arn:aws:iam::123456789012:role/other",
+	})
+	require.NoError(t, err)
+
+	ctx := entities.WithCurrentOrg(t.Context(), &entities.Org{ID: orgID.String()})
+	_, err = NewCASBackendService(uc, providers).Update(ctx, &pb.CASBackendServiceUpdateRequest{
+		Name: managed.Name, Credentials: creds,
+	})
+	require.Error(t, err)
+	assert.True(t, kerrors.IsBadRequest(err))
+	assert.Contains(t, err.Error(), "managed CAS backends cannot be modified")
+	assert.NotContains(t, err.Error(), managed.Location)
 }
 
 // TestIsManagedOnlyProvider locks down which provider IDs are reserved

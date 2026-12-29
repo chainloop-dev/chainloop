@@ -65,6 +65,11 @@ const (
 	// need to know about ownership without revealing the backing
 	// technology.
 	CASBackendManagedProviderDisplay = "Chainloop"
+
+	// CASBackendManagedValidationErrorDisplay is the placeholder substituted
+	// for CASBackend.ValidationError on managed backends. The real error can
+	// hold ARNs of the storage. It remains in the DB and in the logs.
+	CASBackendManagedValidationErrorDisplay = "the storage managed by Chainloop is not available, contact support"
 )
 
 // displayLocation returns the location string we expose outside the
@@ -94,6 +99,17 @@ func displayProvider(b *CASBackend) string {
 		return CASBackendManagedProviderDisplay
 	}
 	return string(b.Provider)
+}
+
+// DisplayValidationError returns the validation error we expose outside the
+// controlplane's trust boundary, or nil when there is none. Managed backends
+// report a stable placeholder, since the real error can hold storage details.
+// Non-managed backends pass through their error, so users can fix the config.
+func DisplayValidationError(b *CASBackend, validationError *string) *string {
+	if b == nil || validationError == nil || !b.Managed {
+		return validationError
+	}
+	return ToPtr(CASBackendManagedValidationErrorDisplay)
 }
 
 var CASBackendInlineDescription = "Embed artifacts content in the attestation (fallback)"
@@ -846,8 +862,8 @@ func (uc *CASBackendUseCase) PerformValidation(ctx context.Context, id string) e
 			isRecovery := previousStatus == CASBackendValidationFailed && validationStatus == CASBackendValidationOK
 
 			var validationErrorStr string
-			if validationError != nil {
-				validationErrorStr = *validationError
+			if displayErr := DisplayValidationError(backend, validationError); displayErr != nil {
+				validationErrorStr = *displayErr
 			}
 
 			// Create and send event for the status change
