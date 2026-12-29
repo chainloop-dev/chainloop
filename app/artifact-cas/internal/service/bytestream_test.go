@@ -593,7 +593,12 @@ type bytestreamSuite struct {
 // Run after each test
 func (s *bytestreamSuite) TearDownTest() {
 	s.conn.Close()
-	s.srv.Stop()
+	// GracefulStop blocks until in-flight handlers return, unlike Stop which only
+	// signals cancellation. Closing the connection above cancels them, so this drains
+	// promptly. It matters because a Write handler unwinding after a client disconnect
+	// still removes its staging file: without waiting, that cleanup can race the
+	// per-test TempDir RemoveAll and fail it with "directory not empty".
+	s.srv.GracefulStop()
 }
 
 // SetupSubTest and TearDownSubTest give every s.Run subtest its own server,
