@@ -19,11 +19,13 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
+	"github.com/aws/smithy-go"
 	pb "github.com/chainloop-dev/chainloop/app/artifact-cas/api/cas/v1"
 	robotaccount "github.com/chainloop-dev/chainloop/internal/robotaccount/cas"
 	jwtmiddleware "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
@@ -293,4 +295,126 @@ func assertFailedClosed(t *testing.T, err error) {
 	require.Error(t, err)
 	require.Containsf(t, err.Error(), ErrMissingRequestingOrg.Error(),
 		"expected fail-closed missing-org error, got %q", err)
+}
+
+// sequenceSTSAssumer fails the first len(errs) calls with the given errors,
+// or every call when always is set, and records the number of calls.
+type sequenceSTSAssumer struct {
+	fakeSTSAssumer
+	errs   []error
+	always error
+	calls  int
+}
+
+func (f *sequenceSTSAssumer) AssumeRole(ctx context.Context, in *sts.AssumeRoleInput, opts ...func(*sts.Options)) (*sts.AssumeRoleOutput, error) {
+	f.calls++
+	if f.always != nil {
+		return nil, f.always
+	}
+	if f.calls <= len(f.errs) {
+		return nil, f.errs[f.calls-1]
+	}
+	return f.fakeSTSAssumer.AssumeRole(ctx, in, opts...)
+}
+
+// TestRetrieve_RetriesMissingSessionPolicy covers the propagation delay of the
+// managed policy of a new organization. The clock is fake (synctest), so the
+// backoff takes no real time.
+func TestRetrieve_RetriesMissingSessionPolicy(t *testing.T) {
+	missingPolicy := &smithy.OperationError{
+		ServiceID:     "STS",
+		OperationName: "AssumeRole",
+		Err: &smithy.GenericAPIError{
+			Code:    "ValidationError",
+			Message: "At least one Policy ARN in the PolicyArns parameter does not match an existing IAM Managed Policy ARN.",
+		},
+	}
+	otherValidation := &smithy.GenericAPIError{Code: "ValidationError", Message: "1 validation error detected"}
+	accessDenied := &smithy.GenericAPIError{Code: "AccessDenied", Message: "not authorized to perform sts:AssumeRole"}
+
+	const policyARN = "arn:aws:iam::123456789012:policy/chainloop-org-acme"
+
+	tests := []struct {
+		name      string
+		policyARN string
+		sts       *sequenceSTSAssumer
+		// wantCalls is the exact number of STS calls, or 0 when only the time bound matters
+		wantCalls int
+		wantErr   error
+	}{
+		{
+			name:      "policy becomes visible after two attempts",
+			policyARN: policyARN,
+			sts:       &sequenceSTSAssumer{errs: []error{missingPolicy, missingPolicy}},
+			wantCalls: 3,
+		},
+		{
+			name:      "policy never becomes visible",
+			policyARN: policyARN,
+			sts:       &sequenceSTSAssumer{always: missingPolicy},
+			wantErr:   missingPolicy,
+		},
+		{
+			name:      "another validation error is not retried",
+			policyARN: policyARN,
+			sts:       &sequenceSTSAssumer{always: otherValidation},
+			wantCalls: 1,
+			wantErr:   otherValidation,
+		},
+		{
+			name:      "access denied is not retried",
+			policyARN: policyARN,
+			sts:       &sequenceSTSAssumer{always: accessDenied},
+			wantCalls: 1,
+			wantErr:   accessDenied,
+		},
+		{
+			name:      "error after a retry stops the retries",
+			policyARN: policyARN,
+			sts:       &sequenceSTSAssumer{errs: []error{missingPolicy, accessDenied}},
+			wantCalls: 2,
+			wantErr:   accessDenied,
+		},
+		{
+			name:      "inline policy is not retried",
+			sts:       &sequenceSTSAssumer{always: missingPolicy},
+			wantCalls: 1,
+			wantErr:   missingPolicy,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := &sessionCredentialsProvider{
+					stsClient: tc.sts,
+					creds: &Credentials{
+						AccessPointARN:   "arn:aws:s3:us-east-1:123456789012:accesspoint/chainloop-org-acme",
+						Region:           "us-east-1",
+						BaseRoleARN:      "arn:aws:iam::123456789012:role/chainloop-cas-base",
+						SessionPolicyARN: tc.policyARN,
+					},
+				}
+				ctx := jwtmiddleware.NewContext(t.Context(), &robotaccount.Claims{
+					OrgID: "acme-uuid", StoredSecretID: "foo", BackendType: ProviderID, Role: robotaccount.Downloader,
+				})
+
+				start := time.Now()
+				creds, err := p.Retrieve(ctx)
+				assert.LessOrEqual(t, time.Since(start), sessionPolicyMaxWait)
+
+				if tc.wantCalls > 0 {
+					assert.Equal(t, tc.wantCalls, tc.sts.calls)
+				} else {
+					assert.Greater(t, tc.sts.calls, 1)
+				}
+				if tc.wantErr != nil {
+					require.ErrorIs(t, err, tc.wantErr)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, "AKFAKE", creds.AccessKeyID)
+			})
+		})
+	}
 }

@@ -111,7 +111,7 @@ func TestWriteDownloadError(t *testing.T) {
 			case tc.wantError:
 				assert.Equal(t, 1, reported)
 				assert.Equal(t, http.StatusInternalServerError, w.Code)
-				assert.Contains(t, w.Body.String(), "server error")
+				assert.Equal(t, "server error\n", w.Body.String(), "the body must not show the internal error format")
 			default:
 				assert.Zero(t, reported, "canceled downloads must not reach Sentry")
 				assert.False(t, w.Flushed)
