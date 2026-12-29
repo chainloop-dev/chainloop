@@ -27,10 +27,10 @@ import (
 // Plugin entrypoint
 func main() {
 	if err := plugin.Serve(&plugin.ServeOpts{
-		// Served as a standalone process, this plugin gets no configuration
-		// from the control plane, so it keeps the default network policy.
+		// Served as a standalone process, this plugin gets the network policy
+		// from the environment that the control plane sets.
 		Factory: func(l kratoslog.Logger) (sdk.FanOut, error) {
-			return dependencytrack.New(l, sdk.NetworkPolicy{})
+			return dependencytrack.New(l, sdk.NetworkPolicyFromEnv())
 		},
 	}); err != nil {
 		log.Fatal(err)

@@ -1,5 +1,5 @@
 //
-// Copyright 2023 The Chainloop Authors.
+// Copyright 2023-2026 The Chainloop Authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,10 +16,16 @@
 package smtp
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"fmt"
+	"net"
+	"strings"
 	"testing"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/plugins/sdk/v1"
+	"github.com/chainloop-dev/chainloop/pkg/netguard"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -46,7 +52,7 @@ func TestValidateRegistrationInput(t *testing.T) {
 		},
 	}
 
-	integration, err := New(nil)
+	integration, err := New(nil, sdk.NetworkPolicy{})
 	require.NoError(t, err)
 
 	for _, tc := range testCases {
@@ -84,7 +90,7 @@ func TestValidateAttachmentInput(t *testing.T) {
 		},
 	}
 
-	integration, err := New(nil)
+	integration, err := New(nil, sdk.NetworkPolicy{})
 	require.NoError(t, err)
 
 	for _, tc := range testCases {
@@ -102,6 +108,100 @@ func TestValidateAttachmentInput(t *testing.T) {
 }
 
 func TestNewIntegration(t *testing.T) {
-	_, err := New(nil)
+	_, err := New(nil, sdk.NetworkPolicy{})
 	assert.NoError(t, err)
+}
+
+func TestRegisterNetworkPolicy(t *testing.T) {
+	testCases := []struct {
+		name      string
+		netPolicy sdk.NetworkPolicy
+		blocked   bool
+	}{
+		{name: "private targets allowed by default"},
+		{name: "private targets blocked", netPolicy: sdk.NetworkPolicy{BlockPrivateTargets: true}, blocked: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			addr, received := fakeSMTPServer(t)
+			host, port, err := net.SplitHostPort(addr)
+			require.NoError(t, err)
+
+			integration, err := New(nil, tc.netPolicy)
+			require.NoError(t, err)
+
+			payload, err := json.Marshal(map[string]string{
+				"to": "to@example.com", "from": "from@example.com", "user": "user", "password": "pass", "host": host, "port": port,
+			})
+			require.NoError(t, err)
+
+			_, err = integration.Register(context.Background(), &sdk.RegistrationRequest{Payload: payload})
+			if tc.blocked {
+				require.ErrorIs(t, err, netguard.ErrBlockedTarget)
+				assert.Empty(t, received)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Contains(t, <-received, "New SMTP integration added")
+		})
+	}
+}
+
+// fakeSMTPServer accepts one SMTP session on the loopback interface and sends
+// the message it gets to the returned channel.
+func fakeSMTPServer(t *testing.T) (string, <-chan string) {
+	t.Helper()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = l.Close() })
+
+	received := make(chan string, 1)
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		r := bufio.NewReader(conn)
+		fmt.Fprint(conn, "220 test ESMTP\r\n")
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+
+			switch cmd := strings.ToUpper(strings.TrimSpace(line)); {
+			case strings.HasPrefix(cmd, "EHLO"):
+				fmt.Fprint(conn, "250-test\r\n250 AUTH PLAIN\r\n")
+			case strings.HasPrefix(cmd, "AUTH"):
+				fmt.Fprint(conn, "235 ok\r\n")
+			case cmd == "DATA":
+				fmt.Fprint(conn, "354 go ahead\r\n")
+				var msg strings.Builder
+				for {
+					l, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					if l == ".\r\n" {
+						break
+					}
+					msg.WriteString(l)
+				}
+				received <- msg.String()
+				fmt.Fprint(conn, "250 ok\r\n")
+			case cmd == "QUIT":
+				fmt.Fprint(conn, "221 bye\r\n")
+				return
+			default:
+				fmt.Fprint(conn, "250 ok\r\n")
+			}
+		}
+	}()
+
+	return l.Addr().String(), received
 }
