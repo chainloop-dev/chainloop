@@ -153,6 +153,8 @@ func TestClients_FilesAt_ReadsBaseContentAndMissingPaths(t *testing.T) {
 	runIndexGit(t, dir, "config", "user.name", "Test")
 	binary := []byte{0, '\n', 0xff}
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "binary.dat"), binary, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.txt"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "with space.txt"), []byte("space\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "line\nbreak.txt"), []byte("line break\n"), 0o600))
 	runIndexGit(t, dir, "add", "-A")
 	runIndexGit(t, dir, "commit", "-qm", "base")
@@ -160,7 +162,7 @@ func TestClients_FilesAt_ReadsBaseContentAndMissingPaths(t *testing.T) {
 
 	for name, client := range testClients() {
 		t.Run(name, func(t *testing.T) {
-			paths := []string{"binary.dat", "missing file.txt"}
+			paths := []string{"binary.dat", "empty.txt", "with space.txt", "missing file.txt"}
 			_, hasGitBinary := client.(*ExecClient)
 			if hasGitBinary {
 				paths = append(paths, "line\nbreak.txt")
@@ -172,10 +174,19 @@ func TestClients_FilesAt_ReadsBaseContentAndMissingPaths(t *testing.T) {
 			// Then
 			require.NoError(t, err)
 			require.Equal(t, binary, contents["binary.dat"])
+			require.Empty(t, contents["empty.txt"])
+			require.Equal(t, []byte("space\n"), contents["with space.txt"])
 			require.Nil(t, contents["missing file.txt"])
 			if hasGitBinary {
 				require.Equal(t, []byte("line break\n"), contents["line\nbreak.txt"])
 			}
+			missing, err := client.FilesAt(dir, "deadbeef00000000000000000000000000000000", paths[:1])
+			require.Error(t, err)
+			require.Nil(t, missing)
+
+			empty, err := client.FilesAt(dir, base, nil)
+			require.NoError(t, err)
+			require.Empty(t, empty)
 		})
 	}
 }

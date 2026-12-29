@@ -206,12 +206,45 @@ func (c *GoGitClient) FileAt(repoRoot, sha, path string) ([]byte, error) {
 // FilesAt reads base content for multiple paths, keeping absent paths nil.
 func (c *GoGitClient) FilesAt(repoRoot, sha string, paths []string) (map[string][]byte, error) {
 	contents := make(map[string][]byte, len(paths))
+	if len(paths) == 0 {
+		return contents, nil
+	}
+
+	repo, err := openRepo(repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("open repo: %w", err)
+	}
+
+	hash, err := repo.ResolveRevision(plumbing.Revision(sha))
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", sha, err)
+	}
+
+	commit, err := repo.CommitObject(*hash)
+	if err != nil {
+		return nil, fmt.Errorf("get commit %s: %w", sha, err)
+	}
+
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, fmt.Errorf("get tree of %s: %w", sha, err)
+	}
+
 	for _, path := range paths {
-		content, err := c.FileAt(repoRoot, sha, path)
+		file, err := tree.File(path)
+		if errors.Is(err, object.ErrFileNotFound) {
+			contents[path] = nil
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get %s at %s: %w", path, sha, err)
+		}
+
+		content, err := file.Contents()
 		if err != nil {
 			return nil, fmt.Errorf("read %s at %s: %w", path, sha, err)
 		}
-		contents[path] = content
+		contents[path] = []byte(content)
 	}
 
 	return contents, nil

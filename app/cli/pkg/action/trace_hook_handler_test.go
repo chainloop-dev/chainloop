@@ -519,6 +519,58 @@ func runGit(t *testing.T, dir string, args ...string) {
 	require.NoError(t, err, "git %v: %s", args, string(out))
 }
 
+// filesAtCountingClient records whether callers use the batched file reader
+// rather than issuing one FileAt request per path.
+type filesAtCountingClient struct {
+	tracegit.Client
+	filesAtCalls   int
+	fileAtCalls    int
+	requestedPaths []string
+}
+
+func (c *filesAtCountingClient) FilesAt(repoRoot, sha string, paths []string) (map[string][]byte, error) {
+	c.filesAtCalls++
+	c.requestedPaths = append([]string(nil), paths...)
+
+	return c.Client.FilesAt(repoRoot, sha, paths)
+}
+
+func (c *filesAtCountingClient) FileAt(repoRoot, sha, path string) ([]byte, error) {
+	c.fileAtCalls++
+
+	return c.Client.FileAt(repoRoot, sha, path)
+}
+
+func TestSettleCommittedLines_BatchesUniquePendingPathsAcrossSessions(t *testing.T) {
+	dir, gitDir := initGitRepo(t)
+	store := state.NewGitStore(gitDir)
+	require.NoError(t, store.InitTraceDir())
+
+	files := map[string]string{
+		"first.go":  "package first\n",
+		"shared.go": "package shared\n",
+	}
+	for path, content := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, path), []byte(content), 0600))
+	}
+
+	require.NoError(t, store.RecordLineRanges("sess-a", "first.go", []aicodingsession.LineRange{{Start: 1, End: 1}}))
+	require.NoError(t, store.RecordLineRanges("sess-a", "shared.go", []aicodingsession.LineRange{{Start: 1, End: 1}}))
+	require.NoError(t, store.RecordLineRanges("sess-b", "shared.go", []aicodingsession.LineRange{{Start: 1, End: 1}}))
+
+	runGit(t, dir, "add", "first.go", "shared.go")
+	runGit(t, dir, "commit", "-m", "feat: add shared files")
+	sha := headSHA(t, dir)
+
+	client := &filesAtCountingClient{Client: tracegit.NewGitClient()}
+	require.NoError(t, settleCommittedLines(client, store, dir, sha, []string{"sess-a", "sess-b"}))
+
+	assert.Equal(t, 1, client.filesAtCalls, "all pending files should be fetched in one batch")
+	assert.Zero(t, client.fileAtCalls, "the successful batch should not fall back to per-file reads")
+	assert.ElementsMatch(t, []string{"first.go", "shared.go"}, client.requestedPaths,
+		"each unique pending path should be requested exactly once")
+}
+
 func TestHandlePostCommit_UsesTrailerWhenPresent(t *testing.T) {
 	dir, gitDir := initGitRepo(t)
 	store := state.NewGitStore(gitDir)

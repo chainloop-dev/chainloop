@@ -329,23 +329,74 @@ func settleCommittedLines(client tracegit.Client, store *state.Store, repoRoot, 
 			linesByPath[fl.Path] = fl
 		}
 	}
+	attrs := make(map[string]*state.AILineAttribution, len(sessionIDs))
+	pendingPaths := make(map[string]struct{})
 
 	for _, sid := range sessionIDs {
 		attr := store.LoadAILineAttribution(sid)
+		attrs[sid] = attr
+
+		for _, path := range committed {
+			if _, pending := attr.Pending[path]; pending {
+				pendingPaths[path] = struct{}{}
+			}
+		}
+	}
+
+	paths := make([]string, 0, len(pendingPaths))
+	for _, path := range committed {
+		if _, pending := pendingPaths[path]; pending {
+			paths = append(paths, path)
+		}
+	}
+
+	worktreeByPath := make(map[string][]byte, len(paths))
+	for _, path := range paths {
+		worktree, _ := os.ReadFile(filepath.Join(repoRoot, path))
+		worktreeByPath[path] = worktree
+	}
+
+	atCommitByPath, readErr := client.FilesAt(repoRoot, sha, paths)
+
+	if readErr != nil {
+		atCommitByPath = make(map[string][]byte, len(paths))
+
+		for _, path := range paths {
+			content, err := client.FileAt(repoRoot, sha, path)
+			if err == nil {
+				atCommitByPath[path] = content
+			}
+		}
+	}
+
+	for _, sid := range sessionIDs {
+		attr := attrs[sid]
 		settled := make(map[string]state.LineSet, len(committed))
+
 		for _, path := range committed {
 			if _, pending := attr.Pending[path]; !pending {
 				continue
 			}
 
-			worktree, _ := os.ReadFile(filepath.Join(repoRoot, path))
-			atCommit, err := client.FileAt(repoRoot, sha, path)
-			clean := err == nil && bytes.Equal(worktree, atCommit)
-			settled[path] = attribution.SettleCommit(attr.Open[path], linesByPath[path], worktree, clean)
+			atCommit, readable := atCommitByPath[path]
+			worktree := worktreeByPath[path]
+
+			clean := readable && bytes.Equal(worktree, atCommit)
+
+			settled[path] = attribution.SettleCommit(
+				attr.Open[path],
+				linesByPath[path],
+				worktree,
+				clean,
+			)
 		}
 
 		if err := store.MarkCommitted(sid, sha, settled); err != nil {
-			return fmt.Errorf("mark attribution committed for session %s: %w", sid, err)
+			return fmt.Errorf(
+				"mark attribution committed for session %s: %w",
+				sid,
+				err,
+			)
 		}
 	}
 
