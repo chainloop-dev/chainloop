@@ -610,14 +610,21 @@ func (g *GroupService) userHasPermissionOnGroupMembershipsWithPolicy(ctx context
 		return errors.BadRequest("invalid", "invalid organization ID")
 	}
 
+	// Check the caller's membership in the organization. API tokens (and any caller without a
+	// user membership in the context) carry no group memberships, so there is no group role to
+	// match below. Guard against a nil membership to avoid a nil-pointer dereference and deny the
+	// operation, the same outcome as a membership that matches no group.
+	m := entities.CurrentMembership(ctx)
+	if m == nil {
+		return errors.Forbidden("forbidden", "operation not allowed")
+	}
+
 	// Resolve the group identifier to a valid group ID
 	resolvedGroupID, err := g.groupUseCase.ValidateGroupIdentifier(ctx, orgUUID, groupID, groupName)
 	if err != nil {
 		return handleUseCaseErr(ctx, err, g.log)
 	}
 
-	// Check the user's membership in the organization
-	m := entities.CurrentMembership(ctx)
 	for _, rm := range m.Resources {
 		if rm.ResourceType == authz.ResourceTypeGroup && rm.ResourceID == resolvedGroupID {
 			pass, err := g.authz.Enforce(ctx, string(rm.Role), policy)
