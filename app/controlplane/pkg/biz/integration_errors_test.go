@@ -30,23 +30,57 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-// TestRegisterAndSave_HidesIntegrationError checks that the details of a failed
-// registration go to the logs and not to the user.
+// TestRegisterAndSave_HidesIntegrationError checks that the text of a plugin
+// error, which can hold credentials, reaches neither the user nor the logs.
 func TestRegisterAndSave_HidesIntegrationError(t *testing.T) {
-	i := mocks.NewFanOut(t)
-	i.On("Describe").Return(&sdk.IntegrationInfo{ID: "my-plugin", RegistrationJSONSchema: []byte("{}")})
-	i.On("ValidateRegistrationRequest", mock.Anything).Return(nil).Maybe()
-	i.On("Register", mock.Anything, mock.Anything).Return(nil,
-		errors.New(`Get "https://hooks.example.com/services/T0/verysecret": internal.svc resolves to 10.1.2.3`))
+	testCases := []struct {
+		name         string
+		err          string
+		wantCategory string
+	}{
+		{
+			name:         "blocked target",
+			err:          `Get "https://hooks.example.com/verysecret": blocked outbound request: "internal.svc" resolves to non-public address 10.1.2.3`,
+			wantCategory: "blocked_target",
+		},
+		{
+			name:         "text of the remote server",
+			err:          "sending an email: 535 rejected AHVzZXIAdmVyeXNlY3JldA== verysecret",
+			wantCategory: "other",
+		},
+		{
+			name:         "refused connection",
+			err:          "dial tcp 10.1.2.3:25: connect: connection refused",
+			wantCategory: "connection_refused",
+		},
+		{
+			name:         "timeout",
+			err:          "dial tcp 10.1.2.3:25: i/o timeout",
+			wantCategory: "timeout",
+		},
+	}
 
-	var logs bytes.Buffer
-	uc := NewIntegrationUseCase(&NewIntegrationUseCaseOpts{Logger: log.NewStdLogger(&logs)})
-	_, err := uc.RegisterAndSave(t.Context(), uuid.NewString(), "name", "", i, &structpb.Struct{})
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			i := mocks.NewFanOut(t)
+			i.On("Describe").Return(&sdk.IntegrationInfo{ID: "my-plugin", RegistrationJSONSchema: []byte("{}")})
+			i.On("ValidateRegistrationRequest", mock.Anything).Return(nil).Maybe()
+			i.On("Register", mock.Anything, mock.Anything).Return(nil, errors.New(tc.err))
 
-	require.Error(t, err)
-	assert.True(t, IsErrValidation(err))
-	assert.Contains(t, err.Error(), errMsgIntegrationRegister)
-	assert.NotContains(t, err.Error(), "10.1.2.3")
-	assert.Contains(t, logs.String(), "10.1.2.3")
-	assert.NotContains(t, logs.String(), "verysecret")
+			var logs bytes.Buffer
+			uc := NewIntegrationUseCase(&NewIntegrationUseCaseOpts{Logger: log.NewStdLogger(&logs)})
+			_, err := uc.RegisterAndSave(t.Context(), uuid.NewString(), "name", "", i, &structpb.Struct{})
+
+			require.Error(t, err)
+			assert.True(t, IsErrValidation(err))
+			assert.Contains(t, err.Error(), errMsgIntegrationRegister)
+			assert.Contains(t, logs.String(), "my-plugin")
+			assert.Contains(t, logs.String(), "category="+tc.wantCategory)
+
+			for _, secret := range []string{"verysecret", "AHVzZXIAdmVyeXNlY3JldA==", "10.1.2.3", "internal.svc"} {
+				assert.NotContains(t, err.Error(), secret)
+				assert.NotContains(t, logs.String(), secret)
+			}
+		})
+	}
 }
