@@ -247,6 +247,47 @@ func (b *Backend) Download(ctx context.Context, w io.Writer, digest string) erro
 	return errorsx.WithStack(err)
 }
 
+// SaveReceipt implements backend.ReceiptStore
+func (b *Backend) SaveReceipt(ctx context.Context, projectID, digest string) error {
+	name, err := backend.ReceiptName(projectID, digest)
+	if err != nil {
+		return err
+	}
+
+	if _, err := b.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:   aws.String(b.bucket),
+		Key:      aws.String(name),
+		Body:     strings.NewReader(""),
+		Metadata: map[string]string{annotationNameAuthor: backend.AuthorAnnotation},
+	}); err != nil {
+		return errorsx.Errorf("saving upload receipt: %w", err)
+	}
+
+	return nil
+}
+
+// HasReceipt implements backend.ReceiptStore
+func (b *Backend) HasReceipt(ctx context.Context, projectID, digest string) (bool, error) {
+	name, err := backend.ReceiptName(projectID, digest)
+	if err != nil {
+		return false, err
+	}
+
+	if _, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(b.bucket),
+		Key:    aws.String(name),
+	}); err != nil {
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NotFound" {
+			return false, nil
+		}
+
+		return false, errorsx.Errorf("reading upload receipt: %w", err)
+	}
+
+	return true, nil
+}
+
 // CheckWritePermissions performs an actual write to the repository to check that the credentials
 func (b *Backend) CheckWritePermissions(ctx context.Context) error {
 	testObject := "healthcheck"

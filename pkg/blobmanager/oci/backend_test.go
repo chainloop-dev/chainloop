@@ -164,6 +164,54 @@ func (s *testSuite) TestExists() {
 	}
 }
 
+func (s *testSuite) TestReceipt() {
+	ctx := context.Background()
+	const digest = "aabbccddeeff"
+
+	found, err := s.validBackend.HasReceipt(ctx, "project-a", digest)
+	s.Require().NoError(err)
+	s.False(found)
+
+	// Saving it again is not an error
+	for range 2 {
+		s.Require().NoError(s.validBackend.SaveReceipt(ctx, "project-a", digest))
+	}
+
+	found, err = s.validBackend.HasReceipt(ctx, "project-a", digest)
+	s.Require().NoError(err)
+	s.True(found)
+
+	found, err = s.validBackend.HasReceipt(ctx, "project-b", digest)
+	s.Require().NoError(err)
+	s.False(found)
+
+	// A receipt is not an artifact
+	found, err = s.validBackend.Exists(ctx, digest)
+	s.Require().NoError(err)
+	s.False(found)
+}
+
+// Only a 404 means that there is no receipt.
+func (s *testSuite) TestHasReceiptStatus() {
+	for status, wantErr := range map[int]bool{http.StatusNotFound: false, http.StatusUnauthorized: true, http.StatusForbidden: true} {
+		s.Run(http.StatusText(status), func() {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v2/" {
+					w.WriteHeader(status)
+				}
+			}))
+			defer server.Close()
+			u, err := url.Parse(server.URL)
+			s.Require().NoError(err)
+
+			b := &Backend{repo: u.Host, prefix: "chainloop", keychain: authn.DefaultKeychain}
+			found, err := b.HasReceipt(context.Background(), "project-a", "deadbeef")
+			s.False(found)
+			s.Equal(wantErr, err != nil, err)
+		})
+	}
+}
+
 func (s *testSuite) TestDescribe() {
 	testCases := []struct {
 		name    string

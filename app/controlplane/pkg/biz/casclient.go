@@ -31,6 +31,8 @@ import (
 	"github.com/chainloop-dev/chainloop/pkg/servicelogger"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 var casClientTracer = otelx.Tracer("chainloop-controlplane", "biz/casclient")
@@ -53,9 +55,16 @@ type CASDownloader interface {
 	Download(ctx context.Context, backendType, secretID string, orgID uuid.UUID, w io.Writer, digest string) error
 }
 
+type CASReceiptChecker interface {
+	// HasUploadReceipt reports if the project uploaded the full content of the artifact.
+	// It is false when the artifact is not in the storage.
+	HasUploadReceipt(ctx context.Context, backendType, secretID string, orgID, projectID uuid.UUID, digest string) (bool, error)
+}
+
 type CASClient interface {
 	CASUploader
 	CASDownloader
+	CASReceiptChecker
 }
 
 // Function that returns a CAS client including a connection closer method
@@ -147,6 +156,32 @@ func (uc *CASClientUseCase) Download(ctx context.Context, backendType, secretID 
 	uc.logger.Infow("msg", "download finalized", "digest", digest)
 
 	return nil
+}
+
+func (uc *CASClientUseCase) HasUploadReceipt(ctx context.Context, backendType, secretID string, orgID, projectID uuid.UUID, digest string) (bool, error) {
+	ctx, span := otelx.Start(ctx, casClientTracer, "CASClientUseCase.HasUploadReceipt")
+	defer span.End()
+
+	if projectID == uuid.Nil {
+		return false, errors.New("project id is required")
+	}
+
+	client, closeFn, err := uc.casAPIClient(&CASCredsOpts{BackendType: backendType, SecretPath: secretID, Role: casJWT.Downloader, OrgID: orgID, Digest: digest, ProjectID: projectID})
+	if err != nil {
+		return false, fmt.Errorf("failed to create cas client: %w", err)
+	}
+	defer closeFn()
+
+	info, err := client.Describe(ctx, digest)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return false, nil
+		}
+
+		return false, fmt.Errorf("failed to look up the upload receipt: %w", err)
+	}
+
+	return info.HasReceipt, nil
 }
 
 // create a client with a temporary set of credentials for a specific operation

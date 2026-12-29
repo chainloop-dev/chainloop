@@ -75,8 +75,8 @@ func (b *Backend) getServiceURL() string {
 }
 
 // blob client used for operating with a single blob
-func (b *Backend) blobClient(digest string) (*blob.Client, error) {
-	blobClient, err := blob.NewClient(b.resourcePath(digest), b.credentials, nil)
+func (b *Backend) blobClient(name string) (*blob.Client, error) {
+	blobClient, err := blob.NewClient(b.resourcePath(name), b.credentials, nil)
 	if err != nil {
 		return nil, errorsx.Errorf("failed to create Azure Blob Storage client: %w", err)
 	}
@@ -84,11 +84,11 @@ func (b *Backend) blobClient(digest string) (*blob.Client, error) {
 	return blobClient, nil
 }
 
-func (b *Backend) resourcePath(digest string) string {
+func (b *Backend) resourcePath(name string) string {
 	if b.endpoint != "" {
-		return fmt.Sprintf("https://%s.%s/%s/%s", b.storageAccountName, b.endpoint, b.container, resourceName(digest))
+		return fmt.Sprintf("https://%s.%s/%s/%s", b.storageAccountName, b.endpoint, b.container, name)
 	}
-	return fmt.Sprintf("https://%s.blob.core.windows.net/%s/%s", b.storageAccountName, b.container, resourceName(digest))
+	return fmt.Sprintf("https://%s.blob.core.windows.net/%s/%s", b.storageAccountName, b.container, name)
 }
 
 func resourceName(digest string) string {
@@ -146,7 +146,7 @@ func (b *Backend) Upload(ctx context.Context, r io.Reader, resource *pb.CASResou
 }
 
 func (b *Backend) Describe(ctx context.Context, digest string) (*pb.CASResource, error) {
-	blobClient, err := b.blobClient(digest)
+	blobClient, err := b.blobClient(resourceName(digest))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Azure Blob Storage client: %w", err)
 	}
@@ -205,6 +205,51 @@ func (b *Backend) Download(ctx context.Context, w io.Writer, digest string) erro
 	}
 
 	return nil
+}
+
+// SaveReceipt implements backend.ReceiptStore. The container already exists,
+// because a receipt is saved only for an artifact that is in it.
+func (b *Backend) SaveReceipt(ctx context.Context, projectID, digest string) error {
+	name, err := backend.ReceiptName(projectID, digest)
+	if err != nil {
+		return err
+	}
+
+	client, err := b.client()
+	if err != nil {
+		return err
+	}
+
+	if _, err := client.UploadBuffer(ctx, b.container, name, nil, &azblob.UploadBufferOptions{
+		Metadata: map[string]*string{annotationNameAuthor: to.Ptr(backend.AuthorAnnotation)},
+	}); err != nil {
+		return errorsx.Errorf("saving upload receipt: %w", err)
+	}
+
+	return nil
+}
+
+// HasReceipt implements backend.ReceiptStore
+func (b *Backend) HasReceipt(ctx context.Context, projectID, digest string) (bool, error) {
+	name, err := backend.ReceiptName(projectID, digest)
+	if err != nil {
+		return false, err
+	}
+
+	client, err := b.blobClient(name)
+	if err != nil {
+		return false, err
+	}
+
+	if _, err := client.GetProperties(ctx, nil); err != nil {
+		if bloberror.HasCode(err, bloberror.BlobNotFound) {
+			return false, nil
+		}
+
+		return false, errorsx.Errorf("reading upload receipt: %w", err)
+	}
+
+	return true, nil
 }
 
 // CheckWritePermissions performs an actual write to the repository to check that the credentials

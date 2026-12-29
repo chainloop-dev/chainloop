@@ -108,6 +108,12 @@ func (b *diskBackend) Exists(_ context.Context, digest string) (bool, error) {
 	}
 	return err == nil, err
 }
+func (b *diskBackend) SaveReceipt(_ context.Context, projectID, digest string) error {
+	return os.WriteFile(filepath.Join(b.dir, projectID+"-"+digest), nil, 0o600)
+}
+func (b *diskBackend) HasReceipt(ctx context.Context, projectID, digest string) (bool, error) {
+	return b.Exists(ctx, projectID+"-"+digest)
+}
 func (*diskBackend) CheckWritePermissions(context.Context) error { return nil }
 
 func casTestOpts(t testing.TB) *Opts {
@@ -179,11 +185,11 @@ func casTestConn(t testing.TB, addr string, useTLS bool) *grpcLib.ClientConn {
 	return conn
 }
 
-func casTestToken(t testing.TB, role casJWT.Role, maxBytes int64, expires time.Duration) string {
+func casTestToken(t testing.TB, role casJWT.Role, maxBytes int64, expires time.Duration, opts ...casJWT.GenerateOpt) string {
 	t.Helper()
 	builder, err := casJWT.NewBuilder(casJWT.WithPrivateKey("testdata/test-key.ec.pem"), casJWT.WithIssuer("cas-transport-test"), casJWT.WithExpiration(expires))
 	require.NoError(t, err)
-	token, err := builder.GenerateJWT("test", "test-secret", casJWT.JWTAudience, role, maxBytes, "test-org")
+	token, err := builder.GenerateJWT("test", "test-secret", casJWT.JWTAudience, role, maxBytes, "test-org", opts...)
 	require.NoError(t, err)
 	return token
 }

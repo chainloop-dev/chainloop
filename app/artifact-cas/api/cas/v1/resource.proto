@@ -31,6 +31,9 @@ message ResourceServiceDescribeRequest {
 
 message ResourceServiceDescribeResponse {
   CASResource result = 1;
+  // The project of the token uploaded the full content of this artifact.
+  // Always false when the token has no project.
+  bool has_receipt = 2;
 }
 
 message CASResource {

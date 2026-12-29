@@ -8,7 +8,10 @@ export const protobufPackage = "controlplane.v1";
 
 export interface CASCredentialsServiceGetRequest {
   role: CASCredentialsServiceGetRequest_Role;
-  /** digest of the artifact, used to find the backend of a download and to scope the token when scope_to_digest is set */
+  /**
+   * digest of the artifact, used to find the backend of a download and to scope the token.
+   * Required for downloads.
+   */
   digest: string;
   /**
    * flag the minted token as internal platform traffic so the CAS skips audit
@@ -16,8 +19,8 @@ export interface CASCredentialsServiceGetRequest {
    */
   sourceInternal: boolean;
   /**
-   * scope the token to the requested digest, so the CAS rejects reads or writes of any other artifact.
-   * Requires a digest.
+   * scope an upload token to the requested digest, so the CAS rejects writes of any other artifact.
+   * Requires a digest. Download tokens are always scoped to the digest.
    */
   scopeToDigest: boolean;
 }

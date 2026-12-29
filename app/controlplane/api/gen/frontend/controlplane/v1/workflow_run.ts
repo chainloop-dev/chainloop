@@ -673,6 +673,11 @@ export interface WorkflowRunServiceViewResponse_VerificationResult {
 
 export interface AttestationServiceGetUploadCredsRequest {
   workflowRunId: string;
+  /**
+   * flag the minted token as internal platform traffic so the CAS skips audit
+   * event emission for it. Only honored for system API tokens, ignored otherwise.
+   */
+  sourceInternal: boolean;
 }
 
 export interface AttestationServiceGetUploadCredsResponse {
@@ -4311,13 +4316,16 @@ export const WorkflowRunServiceViewResponse_VerificationResult = {
 };
 
 function createBaseAttestationServiceGetUploadCredsRequest(): AttestationServiceGetUploadCredsRequest {
-  return { workflowRunId: "" };
+  return { workflowRunId: "", sourceInternal: false };
 }
 
 export const AttestationServiceGetUploadCredsRequest = {
   encode(message: AttestationServiceGetUploadCredsRequest, writer: _m0.Writer = _m0.Writer.create()): _m0.Writer {
     if (message.workflowRunId !== "") {
       writer.uint32(10).string(message.workflowRunId);
+    }
+    if (message.sourceInternal === true) {
+      writer.uint32(16).bool(message.sourceInternal);
     }
     return writer;
   },
@@ -4336,6 +4344,13 @@ export const AttestationServiceGetUploadCredsRequest = {
 
           message.workflowRunId = reader.string();
           continue;
+        case 2:
+          if (tag !== 16) {
+            break;
+          }
+
+          message.sourceInternal = reader.bool();
+          continue;
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -4346,12 +4361,16 @@ export const AttestationServiceGetUploadCredsRequest = {
   },
 
   fromJSON(object: any): AttestationServiceGetUploadCredsRequest {
-    return { workflowRunId: isSet(object.workflowRunId) ? String(object.workflowRunId) : "" };
+    return {
+      workflowRunId: isSet(object.workflowRunId) ? String(object.workflowRunId) : "",
+      sourceInternal: isSet(object.sourceInternal) ? Boolean(object.sourceInternal) : false,
+    };
   },
 
   toJSON(message: AttestationServiceGetUploadCredsRequest): unknown {
     const obj: any = {};
     message.workflowRunId !== undefined && (obj.workflowRunId = message.workflowRunId);
+    message.sourceInternal !== undefined && (obj.sourceInternal = message.sourceInternal);
     return obj;
   },
 
@@ -4366,6 +4385,7 @@ export const AttestationServiceGetUploadCredsRequest = {
   ): AttestationServiceGetUploadCredsRequest {
     const message = createBaseAttestationServiceGetUploadCredsRequest();
     message.workflowRunId = object.workflowRunId ?? "";
+    message.sourceInternal = object.sourceInternal ?? false;
     return message;
   },
 };

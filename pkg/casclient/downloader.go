@@ -94,6 +94,7 @@ func (c *Client) Describe(ctx context.Context, digest string) (*ResourceInfo, er
 
 	return &ResourceInfo{
 		Digest: resp.GetResult().GetDigest(), Filename: resp.Result.GetFileName(), Size: resp.Result.GetSize(),
+		HasReceipt: resp.GetHasReceipt(),
 	}, nil
 }
 

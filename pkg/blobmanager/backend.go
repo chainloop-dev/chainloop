@@ -18,6 +18,7 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -42,6 +43,26 @@ type UploaderDownloader interface {
 	Uploader
 	Downloader
 	Describer
+	ReceiptStore
+}
+
+// ReceiptStore records which projects uploaded the full content of an artifact.
+// Client uploads are stored under their digest, so a client can not create a receipt.
+type ReceiptStore interface {
+	// SaveReceipt must be called only after the content sent by the project was verified
+	SaveReceipt(ctx context.Context, projectID, digest string) error
+	// HasReceipt returns an error when the storage can not tell if the receipt exists
+	HasReceipt(ctx context.Context, projectID, digest string) (bool, error)
+}
+
+// ReceiptName returns the name of the receipt of a project for the hex digest of an artifact.
+// The name starts with the type of the owner, to leave room for other types.
+func ReceiptName(projectID, digest string) (string, error) {
+	if projectID == "" || digest == "" {
+		return "", errors.New("a receipt needs a project and a digest")
+	}
+
+	return fmt.Sprintf("receipt-project-%s-%s", projectID, digest), nil
 }
 
 type Describer interface {

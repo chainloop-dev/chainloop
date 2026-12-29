@@ -32,6 +32,8 @@ type ResourceInfo struct {
 	Digest   string
 	Filename string
 	Size     int64
+	// HasReceipt is true when the project of the token uploaded the full content
+	HasReceipt bool
 }
 
 type Uploader interface {
@@ -47,9 +49,14 @@ type Downloader interface {
 	IsReady(ctx context.Context) (bool, error)
 }
 
+type Describer interface {
+	Describe(ctx context.Context, digest string) (*ResourceInfo, error)
+}
+
 type DownloaderUploader interface {
 	Downloader
 	Uploader
+	Describer
 }
 
 type CASBackend struct {

@@ -135,7 +135,7 @@ func (s *WorkflowRunService) policyEvaluationsMaxInlineBytes() int64 {
 func (s *WorkflowRunService) resolvePolicyEvaluations(
 	ctx context.Context,
 	ref *chainloop.PolicyEvaluationsRef,
-	orgID uuid.UUID,
+	orgID, projectID uuid.UUID,
 ) *resolvedPolicyEvaluations {
 	if ref == nil {
 		return nil
@@ -158,11 +158,14 @@ func (s *WorkflowRunService) resolvePolicyEvaluations(
 	}
 
 	// A cached bundle costs no CAS round trip.
-	if cached, found, err := s.policyEvalCache.Get(ctx, digest); err == nil && found {
+	cacheKey := policyEvalCacheKey(projectID, digest)
+	if cached, found, err := s.policyEvalCache.Get(ctx, cacheKey); err == nil && found {
 		return s.decodePolicyEvaluations(cached, digest, mediaType)
 	}
 
-	mapping, err := s.casMappingUC.FindCASMappingForDownloadByOrg(ctx, digest, []uuid.UUID{orgID}, nil)
+	// The client writes the digest, so only a bundle of the project of the run is accepted
+	projectScope := biz.RBACScopes{orgID: {ProjectIDs: []uuid.UUID{projectID}}}
+	mapping, err := s.casMappingUC.FindCASMappingForDownloadByOrg(ctx, digest, []uuid.UUID{orgID}, projectScope)
 	if err != nil {
 		s.log.Warnw("msg", "finding CAS mapping for policy evaluations", "digest", digest, "err", err)
 		return unavailablePolicyEvaluations(digest, bundleSize, mediaType)
@@ -176,7 +179,7 @@ func (s *WorkflowRunService) resolvePolicyEvaluations(
 	}
 
 	data := buf.Bytes()
-	_ = s.policyEvalCache.Set(ctx, digest, data)
+	_ = s.policyEvalCache.Set(ctx, cacheKey, data)
 
 	return s.decodePolicyEvaluations(data, digest, mediaType)
 }
@@ -394,7 +397,7 @@ func (s *WorkflowRunService) View(ctx context.Context, req *pb.WorkflowRunServic
 			return nil, handleUseCaseErr(ctx, err, s.log)
 		}
 
-		if resolved := s.resolvePolicyEvaluations(ctx, predicate.GetPolicyEvaluationsRef(), run.Workflow.OrgID); resolved != nil {
+		if resolved := s.resolvePolicyEvaluations(ctx, predicate.GetPolicyEvaluationsRef(), run.Workflow.OrgID, run.Workflow.ProjectID); resolved != nil {
 			// The reference always travels back so the caller can fetch the
 			// bundle from the CAS; the evaluations only when they were inlined.
 			policyEvaluationsRef = resolved.ref
@@ -875,4 +878,10 @@ func bizWorkflowRunProgressToPb(in *biz.WorkflowRunProgress) *pb.WorkflowRunProg
 	}
 
 	return out
+}
+
+// policyEvalCacheKey includes the project because the client writes the digest: a bundle that was
+// read for one project must not be served to another one.
+func policyEvalCacheKey(projectID uuid.UUID, digest string) string {
+	return projectID.String() + "-" + digest
 }

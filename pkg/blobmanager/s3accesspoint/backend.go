@@ -133,6 +133,20 @@ func NewBackend(ctx context.Context, creds *Credentials) (*Backend, error) {
 // invariant the credentials provider enforces, just surfaced earlier
 // with a clearer error.
 func (b *Backend) keyFor(ctx context.Context, digest string) (string, error) {
+	return tenantKey(ctx, "sha256:"+digest)
+}
+
+// receiptKeyFor builds the key of an upload receipt, under the same tenant prefix as its artifacts
+func (b *Backend) receiptKeyFor(ctx context.Context, projectID, digest string) (string, error) {
+	name, err := backend.ReceiptName(projectID, digest)
+	if err != nil {
+		return "", err
+	}
+
+	return tenantKey(ctx, name)
+}
+
+func tenantKey(ctx context.Context, name string) (string, error) {
 	claims, err := robotaccount.InfoFromAuth(ctx)
 	if err != nil {
 		return "", err
@@ -140,7 +154,7 @@ func (b *Backend) keyFor(ctx context.Context, digest string) (string, error) {
 	if claims.OrgID == "" {
 		return "", ErrMissingRequestingOrg
 	}
-	return fmt.Sprintf("%s/sha256:%s", claims.OrgID, digest), nil
+	return fmt.Sprintf("%s/%s", claims.OrgID, name), nil
 }
 
 func (b *Backend) Exists(ctx context.Context, digest string) (bool, error) {
@@ -235,6 +249,47 @@ func (b *Backend) Download(ctx context.Context, w io.Writer, digest string) erro
 		Key:    aws.String(key),
 	})
 	return errorsx.WithStack(err)
+}
+
+// SaveReceipt implements backend.ReceiptStore
+func (b *Backend) SaveReceipt(ctx context.Context, projectID, digest string) error {
+	key, err := b.receiptKeyFor(ctx, projectID, digest)
+	if err != nil {
+		return err
+	}
+
+	if _, err := b.s3Client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:   aws.String(b.creds.AccessPointARN),
+		Key:      aws.String(key),
+		Body:     strings.NewReader(""),
+		Metadata: map[string]string{annotationNameAuthor: backend.AuthorAnnotation},
+	}); err != nil {
+		return errorsx.Errorf("saving upload receipt: %w", err)
+	}
+
+	return nil
+}
+
+// HasReceipt implements backend.ReceiptStore
+func (b *Backend) HasReceipt(ctx context.Context, projectID, digest string) (bool, error) {
+	key, err := b.receiptKeyFor(ctx, projectID, digest)
+	if err != nil {
+		return false, err
+	}
+
+	if _, err := b.s3Client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(b.creds.AccessPointARN),
+		Key:    aws.String(key),
+	}); err != nil {
+		var apiErr smithy.APIError
+		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "NotFound" {
+			return false, nil
+		}
+
+		return false, errorsx.Errorf("reading upload receipt: %w", err)
+	}
+
+	return true, nil
 }
 
 // CheckWritePermissions verifies that the calling org can actually mint a

@@ -693,6 +693,9 @@ func (s *bytestreamSuite) setup(opts ...NewOpt) {
 					if v := md.Get("source-internal"); len(v) > 0 {
 						claims.SourceInternal = true
 					}
+					if v := md.Get("project-id"); len(v) > 0 {
+						claims.ProjectID = v[0]
+					}
 					if maxBytes := md.Get("max-bytes"); len(maxBytes) > 0 {
 						parsedMaxBytes, err := strconv.ParseInt(maxBytes[0], 10, 64)
 						require.NoError(s.T(), err)

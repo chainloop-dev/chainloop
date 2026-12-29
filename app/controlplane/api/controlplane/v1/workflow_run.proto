@@ -492,6 +492,9 @@ message WorkflowRunServiceViewResponse {
 
 message AttestationServiceGetUploadCredsRequest {
   string workflow_run_id = 1;
+  // flag the minted token as internal platform traffic so the CAS skips audit
+  // event emission for it. Only honored for system API tokens, ignored otherwise.
+  bool source_internal = 2;
 }
 
 message AttestationServiceGetUploadCredsResponse {

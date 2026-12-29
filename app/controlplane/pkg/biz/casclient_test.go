@@ -17,14 +17,21 @@ package biz_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	conf "github.com/chainloop-dev/chainloop/app/controlplane/internal/conf/controlplane/config/v1"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
+	casJWT "github.com/chainloop-dev/chainloop/internal/robotaccount/cas"
 	"github.com/chainloop-dev/chainloop/pkg/casclient"
 	"github.com/chainloop-dev/chainloop/pkg/casclient/mocks"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestIsReady(t *testing.T) {
@@ -78,6 +85,50 @@ func TestIsReady(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestHasUploadReceipt(t *testing.T) {
+	const digest = "sha256:b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c"
+	projectID := uuid.New()
+
+	testCases := []struct {
+		name      string
+		projectID uuid.UUID
+		info      *casclient.ResourceInfo
+		err       error
+		want      bool
+		wantErr   bool
+	}{
+		{name: "receipt", projectID: projectID, info: &casclient.ResourceInfo{HasReceipt: true}, want: true},
+		{name: "no receipt", projectID: projectID, info: &casclient.ResourceInfo{}},
+		{name: "artifact not in the storage", projectID: projectID, err: fmt.Errorf("describe: %w", status.Error(codes.NotFound, "not found"))},
+		{name: "storage error", projectID: projectID, err: status.Error(codes.Internal, "server error"), wantErr: true},
+		{name: "no project", wantErr: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			factory := func(_ *conf.Bootstrap_CASServer, token string) (casclient.DownloaderUploader, func(), error) {
+				claims := &casJWT.Claims{}
+				_, _, err := jwt.NewParser().ParseUnverified(token, claims)
+				require.NoError(t, err)
+				assert.Equal(t, tc.projectID.String(), claims.ProjectID)
+				assert.Equal(t, digest, claims.Digest)
+				assert.Equal(t, casJWT.Downloader, claims.Role)
+
+				c := mocks.NewDownloaderUploader(t)
+				c.On("Describe", mock.Anything, digest).Return(tc.info, tc.err)
+				return c, func() {}, nil
+			}
+			credsUC, err := biz.NewCASCredentialsUseCase(&conf.Auth{CasRobotAccountPrivateKeyPath: "testdata/test-key.ec.pem"})
+			require.NoError(t, err)
+			uc := biz.NewCASClientUseCase(credsUC, &conf.Bootstrap_CASServer{Grpc: &conf.Server_GRPC{Addr: "localhost:1111"}}, nil, biz.WithClientFactory(factory))
+
+			got, err := uc.HasUploadReceipt(context.Background(), "OCI", "secret", uuid.New(), tc.projectID, digest)
+			assert.Equal(t, tc.wantErr, err != nil, err)
 			assert.Equal(t, tc.want, got)
 		})
 	}

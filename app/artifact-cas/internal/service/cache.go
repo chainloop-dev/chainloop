@@ -77,6 +77,11 @@ func (s *commonService) existenceKey(info *casJWT.Claims, digest string) string 
 		return ""
 	}
 
+	// An entry of a project also means that the project has a receipt
+	if info.ProjectID != "" {
+		digest = info.ProjectID + "/" + digest
+	}
+
 	return casexistence.Key(info.OrgID, info.BackendType, info.StoredSecretID, digest)
 }
 
@@ -104,6 +109,17 @@ func (s *commonService) storeExistence(ctx context.Context, key string, size int
 
 	if err := s.existence.Set(ctx, key, casexistence.Entry{Size: size}); err != nil {
 		s.log.Warnw("msg", "existence cache store failed", "error", err)
+	}
+}
+
+// dropExistence removes a cached entry that the storage contradicts. Best-effort.
+func (s *commonService) dropExistence(ctx context.Context, key string) {
+	if key == "" {
+		return
+	}
+
+	if err := s.existence.Delete(ctx, key); err != nil {
+		s.log.Warnw("msg", "existence cache delete failed", "error", err)
 	}
 }
 

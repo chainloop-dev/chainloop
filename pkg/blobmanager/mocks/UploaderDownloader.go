@@ -94,6 +94,44 @@ func (_m *UploaderDownloader) Exists(ctx context.Context, digest string) (bool, 
 	return r0, r1
 }
 
+// HasReceipt provides a mock function with given fields: ctx, projectID, digest
+func (_m *UploaderDownloader) HasReceipt(ctx context.Context, projectID string, digest string) (bool, error) {
+	ret := _m.Called(ctx, projectID, digest)
+
+	var r0 bool
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) (bool, error)); ok {
+		return rf(ctx, projectID, digest)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) bool); ok {
+		r0 = rf(ctx, projectID, digest)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
+		r1 = rf(ctx, projectID, digest)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// SaveReceipt provides a mock function with given fields: ctx, projectID, digest
+func (_m *UploaderDownloader) SaveReceipt(ctx context.Context, projectID string, digest string) error {
+	ret := _m.Called(ctx, projectID, digest)
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, string) error); ok {
+		r0 = rf(ctx, projectID, digest)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
 // Upload provides a mock function with given fields: ctx, r, resource
 func (_m *UploaderDownloader) Upload(ctx context.Context, r io.Reader, resource *v1.CASResource) error {
 	ret := _m.Called(ctx, r, resource)

@@ -66,6 +66,18 @@ func (s *ResourceService) Describe(ctx context.Context, req *v1.ResourceServiceD
 	}
 
 	res, err := b.Describe(ctx, req.Digest)
+
+	var hasReceipt bool
+	if info.ProjectID != "" {
+		if err == nil {
+			hasReceipt, err = b.HasReceipt(ctx, info.ProjectID, req.Digest)
+		}
+		// Without this, a cached entry would make the CAS skip the upload that saves the receipt again
+		if !hasReceipt {
+			s.dropExistence(ctx, s.existenceKey(info, req.Digest))
+		}
+	}
+
 	if err != nil && backend.IsNotFound(err) {
 		return nil, errors.NotFound("not found", err.Error())
 	} else if err != nil {
@@ -73,6 +85,7 @@ func (s *ResourceService) Describe(ctx context.Context, req *v1.ResourceServiceD
 	}
 
 	return &v1.ResourceServiceDescribeResponse{
-		Result: &v1.CASResource{Digest: res.Digest, FileName: res.FileName, Size: res.Size},
+		Result:     &v1.CASResource{Digest: res.Digest, FileName: res.FileName, Size: res.Size},
+		HasReceipt: hasReceipt,
 	}, nil
 }

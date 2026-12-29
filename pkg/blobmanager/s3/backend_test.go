@@ -111,6 +111,37 @@ func (s *testSuite) TestExists() {
 	})
 }
 
+func (s *testSuite) TestReceipt() {
+	ctx := context.Background()
+	const digest = "aabbccddeeff"
+
+	found, err := s.backend.HasReceipt(ctx, "project-a", digest)
+	s.Require().NoError(err)
+	s.False(found)
+
+	// Saving it again is not an error
+	for range 2 {
+		s.Require().NoError(s.backend.SaveReceipt(ctx, "project-a", digest))
+	}
+
+	found, err = s.backend.HasReceipt(ctx, "project-a", digest)
+	s.Require().NoError(err)
+	s.True(found)
+
+	found, err = s.backend.HasReceipt(ctx, "project-b", digest)
+	s.Require().NoError(err)
+	s.False(found)
+
+	// A receipt is not an artifact
+	found, err = s.backend.Exists(ctx, digest)
+	s.Require().NoError(err)
+	s.False(found)
+
+	_, err = s.invalidBackend.HasReceipt(ctx, "project-a", digest)
+	s.Error(err)
+	s.Error(s.invalidBackend.SaveReceipt(ctx, "project-a", digest))
+}
+
 func (s *testSuite) TestDescribe() {
 	s.T().Run("doesn't exist", func(t *testing.T) {
 		artifact, err := s.backend.Describe(context.Background(), "aabbccddeeff")

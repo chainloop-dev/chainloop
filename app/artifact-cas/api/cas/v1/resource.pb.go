@@ -82,8 +82,11 @@ func (x *ResourceServiceDescribeRequest) GetDigest() string {
 }
 
 type ResourceServiceDescribeResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Result        *CASResource           `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Result *CASResource           `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	// The project of the token uploaded the full content of this artifact.
+	// Always false when the token has no project.
+	HasReceipt    bool `protobuf:"varint,2,opt,name=has_receipt,json=hasReceipt,proto3" json:"has_receipt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -123,6 +126,13 @@ func (x *ResourceServiceDescribeResponse) GetResult() *CASResource {
 		return x.Result
 	}
 	return nil
+}
+
+func (x *ResourceServiceDescribeResponse) GetHasReceipt() bool {
+	if x != nil {
+		return x.HasReceipt
+	}
+	return false
 }
 
 type CASResource struct {
@@ -192,9 +202,11 @@ const file_cas_v1_resource_proto_rawDesc = "" +
 	"\n" +
 	"\x15cas/v1/resource.proto\x12\x06cas.v1\x1a\x1bbuf/validate/validate.proto\"A\n" +
 	"\x1eResourceServiceDescribeRequest\x12\x1f\n" +
-	"\x06digest\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06digest\"N\n" +
+	"\x06digest\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06digest\"o\n" +
 	"\x1fResourceServiceDescribeResponse\x12+\n" +
-	"\x06result\x18\x01 \x01(\v2\x13.cas.v1.CASResourceR\x06result\"V\n" +
+	"\x06result\x18\x01 \x01(\v2\x13.cas.v1.CASResourceR\x06result\x12\x1f\n" +
+	"\vhas_receipt\x18\x02 \x01(\bR\n" +
+	"hasReceipt\"V\n" +
 	"\vCASResource\x12\x1b\n" +
 	"\tfile_name\x18\x01 \x01(\tR\bfileName\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x12\n" +

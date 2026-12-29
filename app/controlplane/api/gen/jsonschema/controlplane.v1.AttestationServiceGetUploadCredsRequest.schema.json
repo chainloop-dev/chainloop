@@ -3,11 +3,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "patternProperties": {
+    "^(sourceInternal)$": {
+      "description": "flag the minted token as internal platform traffic so the CAS skips audit\n event emission for it. Only honored for system API tokens, ignored otherwise.",
+      "type": "boolean"
+    },
     "^(workflowRunId)$": {
       "type": "string"
     }
   },
   "properties": {
+    "source_internal": {
+      "description": "flag the minted token as internal platform traffic so the CAS skips audit\n event emission for it. Only honored for system API tokens, ignored otherwise.",
+      "type": "boolean"
+    },
     "workflow_run_id": {
       "type": "string"
     }

@@ -1960,8 +1960,11 @@ func (x *WorkflowRunServiceViewResponse) GetResult() *WorkflowRunServiceViewResp
 type AttestationServiceGetUploadCredsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	WorkflowRunId string                 `protobuf:"bytes,1,opt,name=workflow_run_id,json=workflowRunId,proto3" json:"workflow_run_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// flag the minted token as internal platform traffic so the CAS skips audit
+	// event emission for it. Only honored for system API tokens, ignored otherwise.
+	SourceInternal bool `protobuf:"varint,2,opt,name=source_internal,json=sourceInternal,proto3" json:"source_internal,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AttestationServiceGetUploadCredsRequest) Reset() {
@@ -1999,6 +2002,13 @@ func (x *AttestationServiceGetUploadCredsRequest) GetWorkflowRunId() string {
 		return x.WorkflowRunId
 	}
 	return ""
+}
+
+func (x *AttestationServiceGetUploadCredsRequest) GetSourceInternal() bool {
+	if x != nil {
+		return x.SourceInternal
+	}
+	return false
 }
 
 type AttestationServiceGetUploadCredsResponse struct {
@@ -3229,9 +3239,10 @@ const file_controlplane_v1_workflow_run_proto_rawDesc = "" +
 	"\fverification\x18\x03 \x01(\v2B.controlplane.v1.WorkflowRunServiceViewResponse.VerificationResultR\fverification\x1aW\n" +
 	"\x12VerificationResult\x12\x1a\n" +
 	"\bverified\x18\x01 \x01(\bR\bverified\x12%\n" +
-	"\x0efailure_reason\x18\x02 \x01(\tR\rfailureReason\"Q\n" +
+	"\x0efailure_reason\x18\x02 \x01(\tR\rfailureReason\"z\n" +
 	"'AttestationServiceGetUploadCredsRequest\x12&\n" +
-	"\x0fworkflow_run_id\x18\x01 \x01(\tR\rworkflowRunId\"\xdf\x01\n" +
+	"\x0fworkflow_run_id\x18\x01 \x01(\tR\rworkflowRunId\x12'\n" +
+	"\x0fsource_internal\x18\x02 \x01(\bR\x0esourceInternal\"\xdf\x01\n" +
 	"(AttestationServiceGetUploadCredsResponse\x12X\n" +
 	"\x06result\x18\x01 \x01(\v2@.controlplane.v1.AttestationServiceGetUploadCredsResponse.ResultR\x06result\x1aY\n" +
 	"\x06Result\x12\x14\n" +

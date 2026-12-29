@@ -18,6 +18,7 @@ package service
 import (
 	"context"
 	"io"
+	"slices"
 	"testing"
 
 	pb "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
@@ -79,7 +80,7 @@ func testPolicyEvaluationsRef(sizeBytes int64) *chainloop.PolicyEvaluationsRef {
 }
 
 func TestResolvePolicyEvaluations(t *testing.T) {
-	orgID := uuid.New()
+	orgID, projectID := uuid.New(), uuid.New()
 	bundle := policyEvaluationsBundle(t)
 
 	testCases := []struct {
@@ -215,14 +216,15 @@ func TestResolvePolicyEvaluations(t *testing.T) {
 				if tc.mappingErr != nil {
 					mapping = nil
 				}
-				mappingRepo.On("FindByDigestInOrgs", mock.Anything, testBundleDigest, mock.Anything, mock.Anything).
+				wantScopes := biz.RBACScopes{orgID: {ProjectIDs: []uuid.UUID{projectID}}}
+				mappingRepo.On("FindByDigestInOrgs", mock.Anything, testBundleDigest, []uuid.UUID{orgID}, wantScopes).
 					Return(mapping, tc.mappingErr)
 			}
 
 			cache, err := policyevalbundle.New(ctx, nil, nil)
 			require.NoError(t, err)
 			if tc.seedCache != nil {
-				require.NoError(t, cache.Set(ctx, testBundleDigest, tc.seedCache))
+				require.NoError(t, cache.Set(ctx, policyEvalCacheKey(projectID, testBundleDigest), tc.seedCache))
 			}
 
 			svc := NewWorkflowRunService(&NewWorkflowRunServiceOpts{
@@ -241,7 +243,7 @@ func TestResolvePolicyEvaluations(t *testing.T) {
 				ref = testPolicyEvaluationsRef(tc.bundleSize)
 			}
 
-			got := svc.resolvePolicyEvaluations(ctx, ref, orgID)
+			got := svc.resolvePolicyEvaluations(ctx, ref, orgID, projectID)
 
 			if tc.wantNilResolution {
 				assert.Nil(t, got)
@@ -282,6 +284,64 @@ func TestResolvePolicyEvaluations(t *testing.T) {
 			if !tc.wantDownloadCall {
 				casClient.AssertNotCalled(t, "Download", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			}
+		})
+	}
+}
+
+// A bundle that was cached for one project must not be served to another one
+func TestResolvePolicyEvaluationsCacheIsPerProject(t *testing.T) {
+	ctx := context.Background()
+	bundle := policyEvaluationsBundle(t)
+	orgID, projectID := uuid.New(), uuid.New()
+
+	casClient := bizMocks.NewCASClient(t)
+	casClient.On("Download", mock.Anything, mock.Anything, mock.Anything, orgID, mock.Anything, testBundleDigest).
+		Run(func(args mock.Arguments) {
+			_, err := args.Get(4).(io.Writer).Write(bundle)
+			require.NoError(t, err)
+		}).Return(nil).Once()
+
+	// Only the first project has a mapping for the bundle
+	mappingRepo := bizMocks.NewCASMappingRepo(t)
+	mappingRepo.On("FindByDigestInOrgs", mock.Anything, testBundleDigest, mock.Anything, mock.Anything).
+		Return(func(_ context.Context, _ string, _ []uuid.UUID, scopes biz.RBACScopes) (*biz.CASMapping, error) {
+			if scope, ok := scopes[orgID]; ok && slices.Contains(scope.ProjectIDs, projectID) {
+				return &biz.CASMapping{CASBackend: &biz.CASBackend{OrganizationID: orgID}}, nil
+			}
+			return nil, nil
+		})
+
+	cache, err := policyevalbundle.New(ctx, nil, nil)
+	require.NoError(t, err)
+	svc := NewWorkflowRunService(&NewWorkflowRunServiceOpts{
+		CASClient:       casClient,
+		CASMappingUC:    biz.NewCASMappingUseCase(mappingRepo, nil, nil),
+		PolicyEvalCache: cache,
+		BootstrapConfig: &conf.Bootstrap{},
+	})
+
+	testCases := []struct {
+		name             string
+		orgID, projectID uuid.UUID
+		wantEvaluations  bool
+	}{
+		{name: "the project of the bundle", orgID: orgID, projectID: projectID, wantEvaluations: true},
+		{name: "the same project, from the cache", orgID: orgID, projectID: projectID, wantEvaluations: true},
+		{name: "another project of the organization", orgID: orgID, projectID: uuid.New()},
+		{name: "another organization", orgID: uuid.New(), projectID: uuid.New()},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := svc.resolvePolicyEvaluations(ctx, testPolicyEvaluationsRef(int64(len(bundle))), tc.orgID, tc.projectID)
+			require.NotNil(t, got)
+			if tc.wantEvaluations {
+				assert.NotEmpty(t, got.evaluations)
+				return
+			}
+
+			assert.Empty(t, got.evaluations)
+			assert.Equal(t, pb.PolicyEvaluationsRef_REASON_UNAVAILABLE, got.ref.GetReason())
 		})
 	}
 }

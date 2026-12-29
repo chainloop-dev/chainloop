@@ -58,13 +58,21 @@ type CASCredsOpts struct {
 	// SourceInternal flags tokens minted for the control plane's own CAS
 	// client so the CAS can skip audit events for internal traffic
 	SourceInternal bool
-	// Digest, when set, scopes the token to that single artifact
+	// Digest scopes the token to that single artifact. Required for
+	// downloads, optional for uploads.
 	Digest string
+	// ProjectID, when set, makes the CAS keep and look up the upload receipts of this project
+	ProjectID uuid.UUID
 }
 
 func (uc *CASCredentialsUseCase) GenerateTemporaryCredentials(backendRef *CASCredsOpts) (string, error) {
 	if backendRef.OrgID == uuid.Nil {
 		return "", fmt.Errorf("org id is required")
+	}
+
+	// The CAS lets a token without a digest read every artifact in the backend
+	if backendRef.Role == robotaccount.Downloader && backendRef.Digest == "" {
+		return "", NewErrValidationStr("a digest is required for download credentials")
 	}
 
 	var opts []robotaccount.GenerateOpt
@@ -78,6 +86,10 @@ func (uc *CASCredentialsUseCase) GenerateTemporaryCredentials(backendRef *CASCre
 		}
 
 		opts = append(opts, robotaccount.WithDigest(backendRef.Digest))
+	}
+
+	if backendRef.ProjectID != uuid.Nil {
+		opts = append(opts, robotaccount.WithProjectID(backendRef.ProjectID.String()))
 	}
 
 	return uc.jwtBuilder.GenerateJWT(backendRef.BackendType, backendRef.SecretPath, jwt.CASAudience, backendRef.Role, backendRef.MaxBytes, backendRef.OrgID.String(), opts...)

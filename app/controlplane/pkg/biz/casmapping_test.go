@@ -16,7 +16,6 @@
 package biz_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -24,7 +23,6 @@ import (
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	repoM "github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/mocks"
-	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/uuid"
 	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"github.com/stretchr/testify/mock"
@@ -102,10 +100,6 @@ func (s *casMappingSuite) TestLookupDigestsInAttestation() {
 			attPath: "testdata/attestations/full.json",
 			want: []*biz.CASMappingLookupRef{
 				{
-					Name:   "attestation",
-					Digest: "sha256:63f811807585a7359882fc4e28bc8e08555d9743aa07a2965217b30ef2ba14a5",
-				},
-				{
 					Name:   "skynet-sbom",
 					Digest: "sha256:16159bb881eb4ab7eb5d8afc5350b0feeed1e31c0a268e355e74f9ccbe885e0c",
 				},
@@ -118,21 +112,12 @@ func (s *casMappingSuite) TestLookupDigestsInAttestation() {
 		{
 			name:    "no-materials",
 			attPath: "testdata/attestations/empty.json",
-			want: []*biz.CASMappingLookupRef{
-				{
-					Name:   "attestation",
-					Digest: "sha256:b447f27683a88b55d529744d56c83c42fbe7d05692efaa6e5eddfadec392f812",
-				},
-			},
+			want:    []*biz.CASMappingLookupRef{},
 		},
 		{
 			name:    "with-policy-evaluations-ref",
 			attPath: "testdata/attestations/full-with-policy-evaluations-ref.json",
 			want: []*biz.CASMappingLookupRef{
-				{
-					Name:   "attestation",
-					Digest: "sha256:724b081c081fe79e308d100ccdeba8ecc77052a9e76ad638fdfe8a8db96b1c9b",
-				},
 				{
 					Name:   "skynet-sbom",
 					Digest: "sha256:16159bb881eb4ab7eb5d8afc5350b0feeed1e31c0a268e355e74f9ccbe885e0c",
@@ -161,10 +146,7 @@ func (s *casMappingSuite) TestLookupDigestsInAttestation() {
 			var envelope *dsse.Envelope
 			require.NoError(s.T(), json.Unmarshal(attJSON, &envelope))
 
-			h, _, err := v1.SHA256(bytes.NewReader(attJSON))
-			require.NoError(s.T(), err)
-
-			got, err := s.useCase.LookupDigestsInAttestation(envelope, h)
+			got, err := s.useCase.LookupDigestsInAttestation(envelope)
 			if tc.wantErr {
 				s.Error(err)
 			} else {

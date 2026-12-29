@@ -31,6 +31,7 @@ import (
 	"time"
 
 	v1 "github.com/chainloop-dev/chainloop/app/artifact-cas/api/cas/v1"
+	casJWT "github.com/chainloop-dev/chainloop/internal/robotaccount/cas"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/bytestream"
@@ -209,7 +210,7 @@ func (s *bytestreamSuite) TestWriteWithoutStagingDirIsRefused() {
 	svc := NewByteStreamService(nil, WithStagingDir(""))
 	_, err := svc.spillVerifyUpload(context.Background(), nil, nil, &writeRequest{
 		resource: &v1.CASResource{Digest: sha256Hex([]byte("x")), FileName: "x.bin"},
-	}, 0)
+	}, &casJWT.Claims{}, false)
 	s.ErrorContains(err, "no staging directory configured")
 }
 

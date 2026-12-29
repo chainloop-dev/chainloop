@@ -82,8 +82,11 @@ func (s *CASCredentialsService) Get(ctx context.Context, req *pb.CASCredentialsS
 		policyToCheck = authz.PolicyArtifactUpload
 	}
 
+	// Access is checked for the requested digest only, so a download token must never reach any other artifact
+	scopeToDigest := role == casJWT.Downloader || req.GetScopeToDigest()
+
 	// Without a digest the scoped request would silently mint an unscoped token
-	if req.GetScopeToDigest() && req.GetDigest() == "" {
+	if scopeToDigest && req.GetDigest() == "" {
 		return nil, errors.BadRequest("invalid argument", "a digest is required to scope the credentials")
 	}
 
@@ -154,7 +157,7 @@ func (s *CASCredentialsService) Get(ctx context.Context, req *pb.CASCredentialsS
 	}
 
 	ref := &biz.CASCredsOpts{BackendType: string(backend.Provider), SecretPath: backend.SecretName, Role: role, MaxBytes: backend.Limits.MaxBytes, OrgID: backend.OrganizationID, SourceInternal: sourceInternal}
-	if req.GetScopeToDigest() {
+	if scopeToDigest {
 		ref.Digest = req.GetDigest()
 	}
 

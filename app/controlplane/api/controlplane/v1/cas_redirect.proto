@@ -28,8 +28,8 @@ service CASRedirectService {
 
 message GetDownloadURLRequest {
   string digest = 1 [(buf.validate.field).string = {min_len: 1}];
-  // scope the token in the URL to the requested digest, so the CAS rejects reads of any other artifact
-  bool scope_to_digest = 2;
+  // no longer has an effect, the token in the URL is always scoped to the requested digest
+  bool scope_to_digest = 2 [deprecated = true];
 }
 
 message GetDownloadURLResponse {

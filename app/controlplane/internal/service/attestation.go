@@ -42,6 +42,7 @@ import (
 	errors "github.com/go-kratos/kratos/v2/errors"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 )
 
 type AttestationService struct {
@@ -362,6 +363,63 @@ func retryCASUploadAttempts(ctx context.Context, b backoff.BackOff, upload func(
 	return err
 }
 
+const (
+	maxConcurrentReceiptChecks = 50
+	// Below the default request timeout of 10s, so the client gets the storage error and can push again
+	receiptCheckMaxElapsedTime = 8 * time.Second
+)
+
+// checkUploadReceipts fails when the project did not upload one of the artifacts, or when the
+// storage can not tell.
+func (s *AttestationService) checkUploadReceipts(ctx context.Context, refs []*biz.CASMappingLookupRef, projectID uuid.UUID, casBackend *biz.CASBackend) error {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxConcurrentReceiptChecks)
+
+	seen := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		if _, ok := seen[ref.Digest]; ok {
+			continue
+		}
+		seen[ref.Digest] = struct{}{}
+
+		g.Go(func() error {
+			// A panic must fail the check, not the process
+			err := fmt.Errorf("checking the upload of %q", ref.Name)
+			panicguard.Recover(s.log, "cas-receipt-check", func() {
+				err = s.checkUploadReceipt(ctx, ref, projectID, casBackend)
+			})
+
+			return err
+		})
+	}
+
+	return g.Wait()
+}
+
+func (s *AttestationService) checkUploadReceipt(ctx context.Context, ref *biz.CASMappingLookupRef, projectID uuid.UUID, casBackend *biz.CASBackend) error {
+	var found bool
+	check := func() (err error) {
+		found, err = s.attestationUseCase.HasUploadReceipt(ctx, string(casBackend.Provider), casBackend.SecretName, casBackend.OrganizationID, projectID, ref.Digest)
+		return err
+	}
+	notify := func(err error, next time.Duration) {
+		s.log.Warnw("msg", "upload receipt check failed, retrying", "digest", ref.Digest, "retryIn", next, "error", err)
+	}
+
+	b := backoff.NewExponentialBackOff()
+	b.MaxElapsedTime = receiptCheckMaxElapsedTime
+	if err := retryCASUploadAttempts(ctx, b, check, notify); err != nil {
+		return fmt.Errorf("checking the upload of %q: %w", ref.Name, err)
+	}
+
+	if !found {
+		s.log.Warnw("msg", "attestation rejected: artifact not uploaded by the project", "name", ref.Name, "digest", ref.Digest, "project", projectID)
+		return biz.NewErrValidationStr(fmt.Sprintf("the project did not upload the file %q (%s). Add it to the attestation again", ref.Name, ref.Digest))
+	}
+
+	return nil
+}
+
 // storeAttestation stores and processes a Sigstore attestation bundle.
 func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte, robotAccount *usercontext.RobotAccount, wf *biz.Workflow, wfRun *biz.WorkflowRun, markAsReleased *bool) (*v1.Hash, error) {
 	workflowRunID := wfRun.ID.String()
@@ -380,6 +438,20 @@ func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte
 	if !casBackend.Inline && casBackend.ValidationStatus != biz.CASBackendValidationOK {
 		if err = s.casUC.PerformValidation(ctx, casBackend.ID.String()); err != nil {
 			return nil, cpAPI.ErrorCasBackendErrorReasonInvalid("your CAS backend can't be reached")
+		}
+	}
+
+	// A client can list any digest, so each one is checked before anything is stored.
+	// Only the references in this list get a CAS mapping below.
+	var references []*biz.CASMappingLookupRef
+	if !casBackend.Inline {
+		references, err = s.casMappingUseCase.LookupDigestsInAttestation(dsseEnv)
+		if err != nil {
+			return nil, handleUseCaseErr(ctx, err, s.log)
+		}
+
+		if err := s.checkUploadReceipts(ctx, references, wf.ProjectID, casBackend); err != nil {
+			return nil, handleUseCaseErr(ctx, err, s.log)
 		}
 	}
 
@@ -429,12 +501,8 @@ func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte
 	}
 
 	if !casBackend.Inline {
-		// Store the mappings in the DB
-		references, err := s.casMappingUseCase.LookupDigestsInAttestation(dsseEnv, *digest)
-		if err != nil {
-			return nil, handleUseCaseErr(ctx, err, s.log)
-		}
-
+		// Store the mappings in the DB. The attestation needs no receipt, the control plane uploads it.
+		references = append(references, &biz.CASMappingLookupRef{Name: "attestation", Digest: digest.String()})
 		for _, ref := range references {
 			s.log.Infow("msg", "creating CAS mapping", "name", ref.Name, "digest", ref.Digest, "project", wf.ProjectID.String(), "workflowRun", workflowRunID, "casBackend", casBackend.ID.String())
 			if _, err := s.casMappingUseCase.Create(ctx, ref.Digest, casBackend.ID.String(), &biz.CASMappingCreateOpts{
@@ -604,7 +672,12 @@ func (s *AttestationService) GetUploadCreds(ctx context.Context, req *cpAPI.Atte
 	// Return the backend information and associated credentials (if applicable)
 	resp := &cpAPI.AttestationServiceGetUploadCredsResponse_Result{Backend: bizCASBackendToPb(backend)}
 	if backend.SecretName != "" {
-		ref := &biz.CASCredsOpts{BackendType: string(backend.Provider), SecretPath: backend.SecretName, Role: casJWT.Uploader, MaxBytes: backend.Limits.MaxBytes, OrgID: backend.OrganizationID}
+		ref := &biz.CASCredsOpts{
+			BackendType: string(backend.Provider), SecretPath: backend.SecretName, Role: casJWT.Uploader, MaxBytes: backend.Limits.MaxBytes, OrgID: backend.OrganizationID,
+			// The project of the run, not one that the client sends: the push looks for its upload receipts
+			ProjectID:      wRun.Workflow.ProjectID,
+			SourceInternal: resolveSourceInternal(req.GetSourceInternal(), entities.CurrentAPIToken(ctx)),
+		}
 		t, err := s.casCredsUseCase.GenerateTemporaryCredentials(ref)
 		if err != nil {
 			return nil, handleUseCaseErr(ctx, err, s.log)

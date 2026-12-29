@@ -101,7 +101,9 @@ func (s *ByteStreamService) Write(stream bytestream.ByteStream_WriteServer) erro
 		return err
 	}
 
-	if exists {
+	// The digest alone does not show that the client has the content. A project that
+	// uploads an existing artifact for the first time must send all of it.
+	if exists && s.hasReceipt(ctx, storageBackend, info, req.resource.Digest) {
 		s.log.Infow("msg", "artifact already exists", "digest", req.resource.Digest)
 		if existenceKey != "" || s.audit.shouldEmit(info) {
 			// the stored size is not known at the dedup point, look it up best-effort.
@@ -117,13 +119,13 @@ func (s *ByteStreamService) Write(stream bytestream.ByteStream_WriteServer) erro
 		return stream.SendAndClose(&bytestream.WriteResponse{})
 	}
 
-	s.log.Infow("msg", "artifact does not exist, uploading", "digest", req.resource.Digest, "name", req.resource.FileName)
+	s.log.Infow("msg", "receiving artifact", "exists", exists, "digest", req.resource.Digest, "name", req.resource.FileName)
 
 	// Spill the upload to local disk, verify its SHA256 against the declared
 	// digest, and only then hand the verified file to the backend. The canonical
 	// key can therefore never hold content that does not hash to its digest, and
 	// CAS memory stays bounded because the artifact lives on disk.
-	committedSize, err := s.spillVerifyUpload(ctx, stream, storageBackend, req, info.MaxBytes)
+	committedSize, err := s.spillVerifyUpload(ctx, stream, storageBackend, req, info, exists)
 
 	// Classify the outcome. The error may come from several distinct stages,
 	// which must be treated differently:
@@ -167,9 +169,27 @@ func (s *ByteStreamService) Write(stream bytestream.ByteStream_WriteServer) erro
 			FileName:    req.resource.FileName,
 			BackendType: info.BackendType,
 		},
+		// the content was verified, but the storage already had it
+		Skipped: exists,
 	}, info)
 
 	return stream.SendAndClose(&bytestream.WriteResponse{CommittedSize: committedSize})
+}
+
+// hasReceipt reports if the project of the token already uploaded the artifact. A token
+// with no project needs no receipt. A failed lookup is a no, so the content is verified again.
+func (s *ByteStreamService) hasReceipt(ctx context.Context, b backend.ReceiptStore, info *casJWT.Claims, digest string) bool {
+	if info.ProjectID == "" {
+		return true
+	}
+
+	ok, err := b.HasReceipt(ctx, info.ProjectID, digest)
+	if err != nil {
+		s.log.Warnw("msg", "upload receipt lookup failed, verifying the content", "digest", digest, "project", info.ProjectID, "error", err)
+		return false
+	}
+
+	return ok
 }
 
 // backendExists loads the backend of the token and checks if digest exists in
@@ -213,7 +233,8 @@ func (s *ByteStreamService) dispatchSkippedUpload(info *casJWT.Claims, resource 
 }
 
 // spillVerifyUpload stages an upload on local disk, verifies its digest, and
-// stores it. The client's bytes are streamed into a temporary file and hashed in
+// stores it unless exists, then saves the upload receipt of the project of the
+// token. The client's bytes are streamed into a temporary file and hashed in
 // the same pass; the file is handed to the backend only once the hash matches the
 // client-declared digest, so unverified bytes never reach the canonical key.
 // Staging on disk keeps this service's memory use independent of artifact size.
@@ -222,9 +243,9 @@ func (s *ByteStreamService) dispatchSkippedUpload(info *casJWT.Claims, resource 
 // *digestMismatchError; a backend Upload failure as a *backendUploadError; spill
 // errors (client disconnect, exceeded size cap, staging-disk write failure) are
 // returned unwrapped for the caller to classify.
-func (s *ByteStreamService) spillVerifyUpload(ctx context.Context, stream bytestream.ByteStream_WriteServer, storageBackend backend.Uploader, req *writeRequest, maxBytes int64) (int64, error) {
+func (s *ByteStreamService) spillVerifyUpload(ctx context.Context, stream bytestream.ByteStream_WriteServer, storageBackend backend.UploaderDownloader, req *writeRequest, info *casJWT.Claims, exists bool) (int64, error) {
 	f, size, err := s.stageAndVerify(stagingUpload, req.resource.Digest, func(w io.Writer) error {
-		return spillStream(ctx, stream, w, req.GetData(), maxBytes, s.log, req.resource.Digest, s.paceHook)
+		return spillStream(ctx, stream, w, req.GetData(), info.MaxBytes, s.log, req.resource.Digest, s.paceHook)
 	})
 	if err != nil {
 		return 0, err
@@ -232,12 +253,20 @@ func (s *ByteStreamService) spillVerifyUpload(ctx context.Context, stream bytest
 	// Closing the unlinked staging file is the whole cleanup: it frees the space.
 	defer s.closeStagingFile(f)
 
-	s.log.Infow("msg", "artifact verified, uploading now to backend", "name", req.resource.FileName, "digest", req.resource.Digest, "size", size)
-	// IMPORTANT: hand the *os.File to Upload unwrapped. Wrapping it (io.TeeReader,
-	// io.LimitReader, a progress reader) hides io.ReaderAt/io.Seeker and silently
-	// forces the object-store SDK back onto in-memory multipart buffering.
-	if err := storageBackend.Upload(ctx, f, req.resource); err != nil {
-		return 0, &backendUploadError{err}
+	if !exists {
+		s.log.Infow("msg", "artifact verified, uploading now to backend", "name", req.resource.FileName, "digest", req.resource.Digest, "size", size)
+		// IMPORTANT: hand the *os.File to Upload unwrapped. Wrapping it (io.TeeReader,
+		// io.LimitReader, a progress reader) hides io.ReaderAt/io.Seeker and silently
+		// forces the object-store SDK back onto in-memory multipart buffering.
+		if err := storageBackend.Upload(ctx, f, req.resource); err != nil {
+			return 0, &backendUploadError{err}
+		}
+	}
+
+	if info.ProjectID != "" {
+		if err := storageBackend.SaveReceipt(ctx, info.ProjectID, req.resource.Digest); err != nil {
+			return 0, &backendUploadError{fmt.Errorf("saving upload receipt: %w", err)}
+		}
 	}
 
 	return size, nil

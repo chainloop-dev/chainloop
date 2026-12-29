@@ -90,8 +90,14 @@ func TestBackend_KeyDerivedFromRequestingOrg(t *testing.T) {
 	assert.Equal(t, "org-B/sha256:deadbeef", keyB)
 	assert.NotEqual(t, keyA, keyB, "same digest must produce distinct keys across tenants")
 
+	receiptKey, err := b.receiptKeyFor(ctxA, "project-a", digest)
+	require.NoError(t, err)
+	assert.Equal(t, "org-A/receipt-project-project-a-deadbeef", receiptKey)
+
 	ctx := jwtmiddleware.NewContext(context.Background(), &robotaccount.Claims{StoredSecretID: "foo", BackendType: "BT", Role: robotaccount.Downloader})
 	_, err = b.keyFor(ctx, digest)
+	require.ErrorIs(t, err, ErrMissingRequestingOrg)
+	_, err = b.receiptKeyFor(ctx, "project-a", digest)
 	require.ErrorIs(t, err, ErrMissingRequestingOrg)
 }
 

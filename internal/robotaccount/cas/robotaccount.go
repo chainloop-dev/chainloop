@@ -57,6 +57,9 @@ type Claims struct {
 	// The CAS rejects reads and writes of any other digest. An empty value keeps the
 	// token valid for every artifact in the backend.
 	Digest string `json:"digest,omitempty"`
+	// ProjectID, when set, is the project that uploads or reads the artifact. The CAS
+	// keeps a receipt of the uploads of each project, see backend.ReceiptStore.
+	ProjectID string `json:"project-id,omitempty"`
 }
 
 type Role string
@@ -137,6 +140,13 @@ func WithSourceInternal() GenerateOpt {
 func WithDigest(digest string) GenerateOpt {
 	return func(c *Claims) {
 		c.Digest = digest
+	}
+}
+
+// WithProjectID sets the project that the CAS writes and looks up upload receipts for
+func WithProjectID(projectID string) GenerateOpt {
+	return func(c *Claims) {
+		c.ProjectID = projectID
 	}
 }
 

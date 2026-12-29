@@ -253,6 +253,62 @@ func (b *Backend) Download(_ context.Context, w io.Writer, digest string) error 
 	return nil
 }
 
+// receiptContent is the layer of a receipt image, since a registry can not store an empty file
+const receiptContent = "chainloop upload receipt"
+
+func (b *Backend) receiptRef(projectID, digest string) (name.Reference, error) {
+	receipt, err := backend.ReceiptName(projectID, digest)
+	if err != nil {
+		return nil, err
+	}
+
+	ref, err := name.ParseReference(b.resourcePath(receipt))
+	if err != nil {
+		return nil, errorsx.Errorf("parsing reference: %w", err)
+	}
+
+	return ref, nil
+}
+
+// SaveReceipt implements backend.ReceiptStore
+func (b *Backend) SaveReceipt(ctx context.Context, projectID, digest string) error {
+	ref, err := b.receiptRef(projectID, digest)
+	if err != nil {
+		return err
+	}
+
+	img, err := craftImage([]byte(receiptContent), &pb.CASResource{FileName: "receipt", Digest: digest})
+	if err != nil {
+		return fmt.Errorf("crafting image: %w", err)
+	}
+
+	if err := remote.Write(ref, img, remote.WithAuthFromKeychain(b.keychain), remote.WithContext(ctx)); err != nil {
+		return errorsx.Errorf("saving upload receipt: %w", err)
+	}
+
+	return nil
+}
+
+// HasReceipt implements backend.ReceiptStore. Only a 404 means that there is no receipt:
+// some registries give 401 or 403 for a missing repository, which is an error here.
+func (b *Backend) HasReceipt(ctx context.Context, projectID, digest string) (bool, error) {
+	ref, err := b.receiptRef(projectID, digest)
+	if err != nil {
+		return false, err
+	}
+
+	if _, err := remote.Get(ref, remote.WithAuthFromKeychain(b.keychain), remote.WithContext(ctx)); err != nil {
+		var e *transport.Error
+		if errors.As(err, &e) && e.StatusCode == http.StatusNotFound {
+			return false, nil
+		}
+
+		return false, errorsx.Errorf("reading upload receipt: %w", err)
+	}
+
+	return true, nil
+}
+
 // validateImage checks that the image was crafted by chainloop and contains the expected content
 func validateImage(img v1.Image, digest string) error {
 	// Review required annotations

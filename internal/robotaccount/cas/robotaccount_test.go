@@ -156,9 +156,11 @@ func TestGenerateJWT(t *testing.T) {
 		name               string
 		opts               []GenerateOpt
 		wantSourceInternal bool
+		wantProjectID      string
 	}{
 		{name: "default, client traffic"},
 		{name: "internal controlplane traffic", opts: []GenerateOpt{WithSourceInternal()}, wantSourceInternal: true},
+		{name: "project", opts: []GenerateOpt{WithProjectID("project-uuid")}, wantProjectID: "project-uuid"},
 	}
 
 	for _, tc := range tests {
@@ -182,6 +184,7 @@ func TestGenerateJWT(t *testing.T) {
 			assert.Equal(t, claims.MaxBytes, int64(123))
 			assert.Equal(t, "org-uuid", claims.OrgID)
 			assert.Equal(t, tc.wantSourceInternal, claims.SourceInternal)
+			assert.Equal(t, tc.wantProjectID, claims.ProjectID)
 			assert.WithinDuration(t, time.Now(), claims.ExpiresAt.Time, 10*time.Second)
 		})
 	}

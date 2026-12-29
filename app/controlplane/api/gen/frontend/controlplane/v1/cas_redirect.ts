@@ -7,7 +7,11 @@ export const protobufPackage = "controlplane.v1";
 
 export interface GetDownloadURLRequest {
   digest: string;
-  /** scope the token in the URL to the requested digest, so the CAS rejects reads of any other artifact */
+  /**
+   * no longer has an effect, the token in the URL is always scoped to the requested digest
+   *
+   * @deprecated
+   */
   scopeToDigest: boolean;
 }
 

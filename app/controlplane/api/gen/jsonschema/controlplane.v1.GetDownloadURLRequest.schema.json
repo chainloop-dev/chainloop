@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "patternProperties": {
     "^(scopeToDigest)$": {
-      "description": "scope the token in the URL to the requested digest, so the CAS rejects reads of any other artifact",
+      "description": "no longer has an effect, the token in the URL is always scoped to the requested digest",
       "type": "boolean"
     }
   },
@@ -14,7 +14,7 @@
       "type": "string"
     },
     "scope_to_digest": {
-      "description": "scope the token in the URL to the requested digest, so the CAS rejects reads of any other artifact",
+      "description": "no longer has an effect, the token in the URL is always scoped to the requested digest",
       "type": "boolean"
     }
   },

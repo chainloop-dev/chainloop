@@ -22,6 +22,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -47,6 +48,7 @@ const (
 	digestProjectA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	digestProjectB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	digestOrgWide  = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	digestUnmapped = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
 )
 
 // Regression tests for PFM-6716: a project-scoped API token must not be able to resolve a CAS
@@ -205,57 +207,85 @@ func (s *casDownloadRBACIntegrationSuite) TestCASCredentialsGet() {
 	})
 }
 
-// SEC-634: callers can ask for a CAS token that can only access the requested digest
+// Download credentials are always scoped to the requested digest, whether or not the caller asks for
+// it. Upload credentials are scoped on request only (SEC-634).
 func (s *casDownloadRBACIntegrationSuite) TestDigestScopedTokens() {
-	ctx := s.ctxForToken(s.orgToken)
+	const (
+		downloader = pb.CASCredentialsServiceGetRequest_ROLE_DOWNLOADER
+		uploader   = pb.CASCredentialsServiceGetRequest_ROLE_UPLOADER
+	)
 
-	testCases := []struct {
-		name          string
-		scopeToDigest bool
-		wantDigest    string
+	credentialsCases := []struct {
+		name           string
+		token          *biz.APIToken
+		role           pb.CASCredentialsServiceGetRequest_Role
+		digest         string
+		scopeToDigest  bool
+		wantDigest     string
+		wantBadRequest bool
 	}{
-		{name: "token is not scoped by default"},
-		{name: "token scoped to the requested digest", scopeToDigest: true, wantDigest: digestProjectA},
+		{name: "downloader is scoped by default", token: s.projectToken, role: downloader, digest: digestProjectA, wantDigest: digestProjectA},
+		{name: "downloader, scope requested", token: s.projectToken, role: downloader, digest: digestProjectA, scopeToDigest: true, wantDigest: digestProjectA},
+		{name: "uploader is not scoped by default", token: s.orgToken, role: uploader, digest: digestProjectA},
+		{name: "uploader, scope requested", token: s.orgToken, role: uploader, digest: digestProjectA, scopeToDigest: true, wantDigest: digestProjectA},
+		{name: "uploader does not require a digest", token: s.orgToken, role: uploader},
+		{name: "scoped uploader requires a digest", token: s.orgToken, role: uploader, scopeToDigest: true, wantBadRequest: true},
+		{name: "invalid digest", token: s.orgToken, role: uploader, digest: "sha256:nothex", scopeToDigest: true, wantBadRequest: true},
 	}
 
-	for _, tc := range testCases {
-		s.Run("GetDownloadURL: "+tc.name, func() {
-			resp, err := s.redirectSvc.GetDownloadURL(ctx, &pb.GetDownloadURLRequest{Digest: digestProjectA, ScopeToDigest: tc.scopeToDigest})
+	for _, tc := range credentialsCases {
+		s.Run("CASCredentialsService.Get: "+tc.name, func() {
+			resp, err := s.credentialsSvc.Get(s.ctxForToken(tc.token), &pb.CASCredentialsServiceGetRequest{
+				Digest:        tc.digest,
+				Role:          tc.role,
+				ScopeToDigest: tc.scopeToDigest,
+			})
+			if tc.wantBadRequest {
+				s.True(kerrors.IsBadRequest(err), "expected bad request, got %v", err)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tc.wantDigest, s.casClaims(resp.GetResult().GetToken()).Digest)
+		})
+	}
+
+	for _, scopeToDigest := range []bool{false, true} {
+		s.Run(fmt.Sprintf("GetDownloadURL: scope_to_digest=%t", scopeToDigest), func() {
+			resp, err := s.redirectSvc.GetDownloadURL(s.ctxForToken(s.projectToken), &pb.GetDownloadURLRequest{
+				Digest:        digestProjectA,
+				ScopeToDigest: scopeToDigest, //nolint:staticcheck // old clients still send the deprecated field
+			})
 			s.Require().NoError(err)
 
 			u, err := url.Parse(resp.GetResult().GetUrl())
 			s.Require().NoError(err)
-			s.Equal(tc.wantDigest, s.casClaims(u.Query().Get("t")).Digest)
+			s.Equal(digestProjectA, s.casClaims(u.Query().Get("t")).Digest)
 		})
-
-		for _, role := range []pb.CASCredentialsServiceGetRequest_Role{pb.CASCredentialsServiceGetRequest_ROLE_DOWNLOADER, pb.CASCredentialsServiceGetRequest_ROLE_UPLOADER} {
-			s.Run("CASCredentialsService.Get "+role.String()+": "+tc.name, func() {
-				resp, err := s.credentialsSvc.Get(ctx, &pb.CASCredentialsServiceGetRequest{
-					Digest:        digestProjectA,
-					Role:          role,
-					ScopeToDigest: tc.scopeToDigest,
-				})
-				s.Require().NoError(err)
-				s.Equal(tc.wantDigest, s.casClaims(resp.GetResult().GetToken()).Digest)
-			})
-		}
 	}
+}
 
-	s.Run("CASCredentialsService.Get: scoped token requires a digest", func() {
-		_, err := s.credentialsSvc.Get(ctx, &pb.CASCredentialsServiceGetRequest{
-			Role:          pb.CASCredentialsServiceGetRequest_ROLE_DOWNLOADER,
-			ScopeToDigest: true,
-		})
+// An organization admin falls back to the default backend when no mapping is found, so the digest
+// requirement and the scope must hold on that path too.
+func (s *casDownloadRBACIntegrationSuite) TestDownloaderCredentialsDefaultBackendFallback() {
+	ctx := context.Background()
+	user, err := s.User.UpsertByEmail(ctx, "cas-admin@example.test", nil)
+	s.Require().NoError(err)
+	_, err = s.Membership.Create(ctx, s.org.ID, user.ID, biz.WithMembershipRole(authz.RoleAdmin), biz.WithCurrentMembership())
+	s.Require().NoError(err)
+
+	ctx = entities.WithCurrentOrg(ctx, &entities.Org{ID: s.org.ID, Name: s.org.Name})
+	ctx = entities.WithCurrentUser(ctx, &entities.User{ID: user.ID, Email: user.Email})
+	ctx = usercontext.WithAuthzSubject(ctx, string(authz.RoleAdmin))
+
+	s.Run("a digest is required", func() {
+		_, err := s.credentialsSvc.Get(ctx, &pb.CASCredentialsServiceGetRequest{Role: pb.CASCredentialsServiceGetRequest_ROLE_DOWNLOADER})
 		s.True(kerrors.IsBadRequest(err), "expected bad request, got %v", err)
 	})
 
-	s.Run("CASCredentialsService.Get: invalid digest", func() {
-		_, err := s.credentialsSvc.Get(ctx, &pb.CASCredentialsServiceGetRequest{
-			Digest:        "sha256:nothex",
-			Role:          pb.CASCredentialsServiceGetRequest_ROLE_UPLOADER,
-			ScopeToDigest: true,
-		})
-		s.True(kerrors.IsBadRequest(err), "expected bad request, got %v", err)
+	s.Run("the token is scoped to a digest with no mapping", func() {
+		resp, err := s.credentialsSvc.Get(ctx, &pb.CASCredentialsServiceGetRequest{Role: pb.CASCredentialsServiceGetRequest_ROLE_DOWNLOADER, Digest: digestUnmapped})
+		s.Require().NoError(err)
+		s.Equal(digestUnmapped, s.casClaims(resp.GetResult().GetToken()).Digest)
 	})
 }
 

@@ -205,22 +205,15 @@ type CASMappingLookupRef struct {
 	Name, Digest string
 }
 
-// LookupDigestsInAttestation returns a list of references to the materials that have been uploaded to CAS
-// as well as the attestation digest itself
-func (uc *CASMappingUseCase) LookupDigestsInAttestation(att *dsse.Envelope, digest cr_v1.Hash) ([]*CASMappingLookupRef, error) {
-	// Extract the materials that have been uploaded too
+// LookupDigestsInAttestation returns the references that the client says it uploaded to CAS.
+// It does not include the attestation itself, which the control plane uploads.
+func (uc *CASMappingUseCase) LookupDigestsInAttestation(att *dsse.Envelope) ([]*CASMappingLookupRef, error) {
 	predicate, err := chainloop.ExtractPredicate(att)
 	if err != nil {
 		return nil, fmt.Errorf("extracting predicate: %w", err)
 	}
 
-	references := []*CASMappingLookupRef{
-		{
-			Name:   "attestation",
-			Digest: digest.String(),
-		},
-	}
-
+	references := make([]*CASMappingLookupRef, 0)
 	for _, material := range predicate.GetMaterials() {
 		if material.UploadedToCAS {
 			references = append(references, &CASMappingLookupRef{
