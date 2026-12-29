@@ -84,3 +84,26 @@ func TestRegisterAndSave_HidesIntegrationError(t *testing.T) {
 		})
 	}
 }
+
+// TestRegisterAndSave_PluginStops checks that a plugin whose process stops during
+// the registration, and so has no description anymore, returns a normal error.
+func TestRegisterAndSave_PluginStops(t *testing.T) {
+	stopped := false
+	i := mocks.NewFanOut(t)
+	i.On("Describe").Return(func() *sdk.IntegrationInfo {
+		if stopped {
+			return nil
+		}
+		return &sdk.IntegrationInfo{ID: "my-plugin", RegistrationJSONSchema: []byte("{}")}
+	})
+	i.On("Register", mock.Anything, mock.Anything).Run(func(mock.Arguments) { stopped = true }).
+		Return(nil, errors.New("connection closed"))
+
+	var logs bytes.Buffer
+	uc := NewIntegrationUseCase(&NewIntegrationUseCaseOpts{Logger: log.NewStdLogger(&logs)})
+	_, err := uc.RegisterAndSave(t.Context(), uuid.NewString(), "name", "", i, &structpb.Struct{})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), errMsgIntegrationRegister)
+	assert.Contains(t, logs.String(), "my-plugin")
+}

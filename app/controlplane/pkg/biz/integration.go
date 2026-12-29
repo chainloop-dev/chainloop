@@ -171,9 +171,11 @@ func (uc *IntegrationUseCase) RegisterAndSave(ctx context.Context, orgID, name, 
 		return nil, NewErrValidation(err)
 	}
 
+	// Read it before the registration, because a plugin that stops has no description
+	kind := i.Describe().ID
 	registrationResponse, err := i.Register(ctx, &sdk.RegistrationRequest{Payload: pluginRequest})
 	if err != nil {
-		uc.logger.Warnw("msg", "integration registration failed", "kind", i.Describe().ID, "orgID", orgID, "category", integrationErrorCategory(err))
+		uc.logger.Warnw("msg", "integration registration failed", "kind", kind, "orgID", orgID, "category", integrationErrorCategory(err))
 		return nil, NewErrValidationStr(errMsgIntegrationRegister)
 	}
 
@@ -189,7 +191,7 @@ func (uc *IntegrationUseCase) RegisterAndSave(ctx context.Context, orgID, name, 
 	// Persist the integration configuration
 	reg, err := uc.integrationRepo.Create(ctx, &IntegrationCreateOpts{
 		Name:  name,
-		OrgID: orgUUID, Kind: i.Describe().ID, Description: description,
+		OrgID: orgUUID, Kind: kind, Description: description,
 		SecretName: secretID, Config: registrationResponse.Configuration,
 	})
 	if err != nil {
