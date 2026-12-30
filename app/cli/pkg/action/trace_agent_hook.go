@@ -389,12 +389,40 @@ func HandleAgentPreToolUse(provider trace.Provider, log zerolog.Logger) error {
 		return nil
 	}
 
+	// A batch can hold a file tool and a shell command. The shell command
+	// gets one worktree snapshot for the batch, and the files are
+	// snapshotted one by one below.
+	if input.Command != "" && provider.IsFileWritingTool(input.ToolName) {
+		handleBatchShellPreToolUse(provider, input, log)
+	}
+
 	for _, fileInput := range fileHookInputs(input) {
 		if err := handleAgentPreToolUse(provider, fileInput, log); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// handleBatchShellPreToolUse snapshots the worktree for the shell command of
+// a batch that also runs a file tool.
+func handleBatchShellPreToolUse(provider trace.Provider, input *trace.HookInput, log zerolog.Logger) {
+	store, repoRoot, err := state.Locate()
+	if err != nil {
+		log.Debug().Err(err).Msg("pre-tool-use: no trace state located for batch command")
+		return
+	}
+	ensureSessionTracked(provider, store, repoRoot, input, log)
+	snapshotShellCommand(provider, store, repoRoot, input, log)
+}
+
+// snapshotShellCommand snapshots the whole worktree so the post hook can diff
+// it and attribute the command's file changes to the AI. It registers the
+// checkouts the command names first, so the snapshot covers them.
+func snapshotShellCommand(provider trace.Provider, store *state.Store, repoRoot string, input *trace.HookInput, log zerolog.Logger) {
+	registerCommandCheckouts(provider, input, repoRoot, log)
+	captureWorktreeSnapshot(store, repoRoot, shellCallKey(input), log)
+	tagShellCommand(provider, input, log)
 }
 
 func handleAgentPreToolUse(provider trace.Provider, input *trace.HookInput, log zerolog.Logger) error {
@@ -411,12 +439,7 @@ func handleAgentPreToolUse(provider trace.Provider, input *trace.HookInput, log 
 
 	switch {
 	case provider.IsCommandTool(input.ToolName):
-		// Shell command: snapshot the whole worktree so the post hook can diff
-		// it and attribute the command's file changes to the AI. Register the
-		// checkouts the command names first, so the snapshot covers them.
-		registerCommandCheckouts(provider, input, repoRoot, log)
-		captureWorktreeSnapshot(store, repoRoot, shellCallKey(input), log)
-		tagShellCommand(provider, input, log)
+		snapshotShellCommand(provider, store, repoRoot, input, log)
 	case provider.IsFileWritingTool(input.ToolName):
 		if input.FilePath == "" {
 			log.Debug().Str("tool", input.ToolName).Msg("pre-tool-use: file-writing tool produced no file path, skipping")
