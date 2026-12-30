@@ -102,6 +102,9 @@ cannot use them with --local. You can use --require-trace with --local.`,
 			if err != nil {
 				return err
 			}
+			if trace.IsUserLevelRoot(repoRoot) {
+				return fmt.Errorf("refusing to install agent hooks in user-level directory %q; run trace init inside a project repository", repoRoot)
+			}
 
 			// Local mode contacts no control plane, so the control-plane
 			// identity and workflow flags are contradictions rather than extra

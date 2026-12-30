@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/config"
 	tracegit "github.com/chainloop-dev/chainloop/app/cli/internal/trace/git"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
@@ -96,6 +97,9 @@ func newTraceRunCmd() *cobra.Command {
 				if cwdErr != nil {
 					return fmt.Errorf("get working directory: %w", cwdErr)
 				}
+				if trace.IsUserLevelRoot(cwd) {
+					return fmt.Errorf("refusing to install agent hooks in user-level directory %q; run trace run inside a project repository", cwd)
+				}
 
 				stateDir, dirErr := state.NonGitDir(cwd)
 				if dirErr != nil {
@@ -105,6 +109,9 @@ func newTraceRunCmd() *cobra.Command {
 				store, repoRoot = state.NewOutOfTreeStore(stateDir), cwd
 				logger.Info().Msg("no git repository found; recording the session without commit attribution")
 			default:
+				if trace.IsUserLevelRoot(repoRoot) {
+					return fmt.Errorf("refusing to install agent hooks in user-level directory %q; run trace run inside a project repository", repoRoot)
+				}
 				store = state.NewRepoStore(gitDir, repoRoot)
 			}
 
