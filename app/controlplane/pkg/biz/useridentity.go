@@ -47,7 +47,7 @@ func (e *ErrLoginRefused) Error() string {
 
 const (
 	loginRefusedNoEmail = "your identity provider did not send an email address, please contact your administrator"
-	loginRefusedNoMatch = "this login can not be matched to a Chainloop account, please contact your administrator"
+	loginRefusedNoMatch = "we could not log you in with this login method. If you have used Chainloop before with a different one, please log in with that one. Otherwise, contact your administrator"
 )
 
 // UpsertByIdentity finds or creates the user of an external identity.
