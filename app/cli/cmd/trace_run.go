@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/chainloop-dev/chainloop/app/cli/internal/trace"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/config"
 	tracegit "github.com/chainloop-dev/chainloop/app/cli/internal/trace/git"
 	"github.com/chainloop-dev/chainloop/app/cli/internal/trace/state"
@@ -106,6 +107,19 @@ func newTraceRunCmd() *cobra.Command {
 				logger.Info().Msg("no git repository found; recording the session without commit attribution")
 			default:
 				store = state.NewRepoStore(gitDir, repoRoot)
+			}
+
+			// Refuse a user-level root before flag validation or
+			// ensureActionOpts: the control-plane setup can prompt and save
+			// organization state, and neither should happen for a run that
+			// is going to be refused. TraceRun repeats the check as a
+			// safeguard for direct callers.
+			userLevel, err := trace.IsUserLevelRoot(repoRoot)
+			if err != nil {
+				return fmt.Errorf("check repository root: %w", err)
+			}
+			if userLevel {
+				return fmt.Errorf("refusing to trace in %q: that is a user-level directory, so the agent hooks would load in every session; run `chainloop trace run` inside a project repository instead", repoRoot)
 			}
 
 			// The mode comes from --local only. trace run does not read

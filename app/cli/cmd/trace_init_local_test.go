@@ -137,6 +137,26 @@ func TestTraceInitLocal(t *testing.T) {
 	})
 }
 
+// TestTraceInitRefusesUserLevelRoot covers the command-level guard: a Git
+// repository rooted at HOME must be refused before init prompts or writes
+// hooks or configuration into the user's agent setup.
+func TestTraceInitRefusesUserLevelRoot(t *testing.T) {
+	home := t.TempDir()
+	gitInit(t, home)
+	t.Setenv("HOME", home)
+
+	err := runTraceInit(t, home, "--local", "--claude")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "user-level directory")
+
+	_, statErr := os.Stat(filepath.Join(home, claudeSettings))
+	assert.True(t, os.IsNotExist(statErr), "no agent hooks may be installed under home")
+	_, statErr = os.Stat(filepath.Join(home, chainloopYMLName))
+	assert.True(t, os.IsNotExist(statErr), "no Chainloop configuration may be written under home")
+	_, statErr = os.Stat(filepath.Join(home, ".git", "chainloop-trace"))
+	assert.True(t, os.IsNotExist(statErr), "no trace state may be created under home")
+}
+
 // TestTraceInitInvalidStorage covers the guard that a control-plane init over an
 // invalid traceStorage fails before installing hooks, so init never reports
 // success for a repository whose every pre-push would then error, while an
