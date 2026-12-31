@@ -18,6 +18,10 @@ package biz_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,14 +30,21 @@ import (
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/authz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/testhelpers"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/pagination"
+	"github.com/chainloop-dev/chainloop/pkg/attestation/renderer/chainloop"
 	"github.com/chainloop-dev/chainloop/pkg/credentials"
 	creds "github.com/chainloop-dev/chainloop/pkg/credentials/mocks"
+	"github.com/go-kratos/kratos/v2/log"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/uuid"
+	"github.com/secure-systems-lab/go-securesystemslib/dsse"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"golang.org/x/sync/errgroup"
 )
 
 func (s *referrerIntegrationTestSuite) TestExtractAndPersistsDependentAttestation() {
@@ -94,6 +105,151 @@ func (s *referrerIntegrationTestSuite) TestExtractAndPersistsConcurrency() {
 		s.Len(got.WorkflowIDs, 2)
 		s.ElementsMatch([]uuid.UUID{s.workflow2.ID, s.workflow1.ID}, got.WorkflowIDs)
 	})
+}
+
+// Attestations that share materials write the same rows, and the client chooses the order of the
+// materials. The writes must not deadlock. Each round has new materials, to contend on the inserts too.
+func (s *referrerIntegrationTestSuite) TestExtractAndPersistsConcurrencySharedMaterials() {
+	ctx := context.Background()
+	const rounds, attestations, materials = 5, 20, 300
+
+	page, err := pagination.NewCursor("", attestations+1)
+	s.Require().NoError(err)
+
+	for round := range rounds {
+		shared := digestRange(round*materials+1, materials)
+		start := make(chan struct{})
+
+		var g errgroup.Group
+		for i := range attestations {
+			ordered := slices.Clone(shared)
+			if i%2 == 0 {
+				slices.Reverse(ordered)
+			}
+			envelope, h := envelopeWithMaterials(s.T(), round*attestations+i+1, ordered)
+			g.Go(func() error {
+				<-start
+				return s.Referrer.ExtractAndPersist(ctx, envelope, h, s.workflow1.ID.String())
+			})
+		}
+		close(start)
+		s.Require().NoError(g.Wait())
+
+		got, _, err := s.Referrer.GetFromRoot(ctx, shared[0], "SARIF", []uuid.UUID{s.org1UUID}, nil, page)
+		s.Require().NoError(err)
+		s.Len(got.References, attestations)
+	}
+}
+
+func (s *referrerIntegrationTestSuite) TestExtractAndPersistsKeepsExistingReferrers() {
+	ctx := context.Background()
+	orgs := []uuid.UUID{s.org1UUID}
+
+	envelope, h := envelopeWithMaterials(s.T(), 1, digestRange(1, 5))
+	s.Require().NoError(s.Referrer.ExtractAndPersist(ctx, envelope, h, s.workflow1.ID.String()))
+	before, _, err := s.Referrer.GetFromRoot(ctx, testDigest(0, 3), "SARIF", orgs, nil, nil)
+	s.Require().NoError(err)
+
+	// Another attestation shares the materials 3 to 5 and lists one of them twice
+	envelope, h = envelopeWithMaterials(s.T(), 2, append(digestRange(3, 5), testDigest(0, 3)))
+	s.Require().NoError(s.Referrer.ExtractAndPersist(ctx, envelope, h, s.workflow1.ID.String()))
+
+	after, _, err := s.Referrer.GetFromRoot(ctx, testDigest(0, 3), "SARIF", orgs, nil, nil)
+	s.Require().NoError(err)
+	s.Equal(before.ID, after.ID)
+	s.Equal(before.CreatedAt, after.CreatedAt)
+
+	digests := make([]string, 0, len(after.References))
+	for _, r := range after.References {
+		digests = append(digests, r.Digest)
+	}
+	s.ElementsMatch([]string{testDigest(1, 0), testDigest(2, 0)}, digests)
+
+	att, _, err := s.Referrer.GetFromRoot(ctx, h.String(), "ATTESTATION", orgs, nil, nil)
+	s.Require().NoError(err)
+	s.Len(att.References, 5)
+}
+
+// More materials than one statement takes
+func (s *referrerIntegrationTestSuite) TestExtractAndPersistsMoreMaterialsThanOneChunk() {
+	ctx := context.Background()
+	const materials = 1200
+
+	envelope, h := envelopeWithMaterials(s.T(), 1, digestRange(1, materials))
+	s.Require().NoError(s.Referrer.ExtractAndPersist(ctx, envelope, h, s.workflow1.ID.String()))
+
+	page, err := pagination.NewCursor("", materials+1)
+	s.Require().NoError(err)
+	got, _, err := s.Referrer.GetFromRoot(ctx, h.String(), "ATTESTATION", []uuid.UUID{s.org1UUID}, nil, page)
+	s.Require().NoError(err)
+	s.Len(got.References, materials)
+}
+
+// One round trip to the database per material makes a large attestation reach the request timeout
+func (s *referrerIntegrationTestSuite) TestExtractAndPersistsRoundTrips() {
+	ctx := context.Background()
+	traced, spans := newTracedData(s.T(), s.DB)
+	logger := log.NewStdLogger(io.Discard)
+	uc, err := biz.NewReferrerUseCase(data.NewReferrerRepo(traced, s.Repos.Workflow, logger), s.Repos.Workflow, s.Membership, logger)
+	s.Require().NoError(err)
+
+	roundTrips := func(attestation int, materials []string) int {
+		envelope, h := envelopeWithMaterials(s.T(), attestation, materials)
+		spans.Reset()
+		s.Require().NoError(uc.ExtractAndPersist(ctx, envelope, h, s.workflow1.ID.String()))
+
+		return len(spans.Ended())
+	}
+
+	want := roundTrips(1, digestRange(1000, 10))
+	s.Positive(want)
+	s.Equal(want, roundTrips(2, digestRange(2000, 150)))
+}
+
+// newTracedData connects to the test database with a recorder that gets one span per statement, and
+// one per start and end of a transaction.
+func newTracedData(t *testing.T, db *testhelpers.TestDatabase) (*data.Data, *tracetest.SpanRecorder) {
+	t.Helper()
+
+	spans := tracetest.NewSpanRecorder()
+	traced, cleanup, err := data.NewData(testhelpers.NewDataConfig(testhelpers.NewConfData(db, t)),
+		sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)), log.NewStdLogger(io.Discard))
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+
+	return traced, spans
+}
+
+func testDigest(prefix, n int) string {
+	return fmt.Sprintf("sha256:%032d%032d", prefix, n)
+}
+
+func digestRange(from, count int) []string {
+	res := make([]string, 0, count)
+	for n := from; n < from+count; n++ {
+		res = append(res, testDigest(0, n))
+	}
+
+	return res
+}
+
+// envelopeWithMaterials returns an attestation with one SARIF material per digest
+func envelopeWithMaterials(t *testing.T, attestation int, digests []string) (*dsse.Envelope, v1.Hash) {
+	t.Helper()
+
+	materials := make([]string, 0, len(digests))
+	for i, d := range digests {
+		materials = append(materials, fmt.Sprintf(`{"name": "report.sarif", "digest": {"sha256": %q}, "annotations": {
+			"chainloop.material.name": "material-%d", "chainloop.material.type": "SARIF", "chainloop.material.cas": true}}`,
+			strings.TrimPrefix(d, "sha256:"), i))
+	}
+	payload := fmt.Sprintf(`{"type": "https://in-toto.io/Statement/v1", "predicate_type": %q, "predicate": {"metadata": {}, "materials": [%s]}}`,
+		chainloop.PredicateTypeV02, strings.Join(materials, ","))
+
+	h, err := v1.NewHash(testDigest(attestation, 0))
+	require.NoError(t, err)
+
+	return &dsse.Envelope{PayloadType: "application/vnd.in-toto+json", Payload: base64.StdEncoding.EncodeToString([]byte(payload))}, h
 }
 
 func (s *referrerIntegrationTestSuite) TestExtractAndPersists() {

@@ -173,6 +173,10 @@ func orgScopedQuery(client *ent.Client, orgID uuid.UUID) *ent.OrganizationQuery 
 	return client.Organization.Query().Where(organization.ID(orgID), organization.DeletedAtIsNil())
 }
 
+// bulkChunkSize is the maximum number of rows in one bulk statement. Postgres accepts at most
+// 65,535 bind parameters in a statement, so this leaves room for 65 columns in each row.
+const bulkChunkSize = 1000
+
 // WithTx initiates a transaction and wraps the DB function
 func WithTx(ctx context.Context, client *ent.Client, fn func(tx *ent.Tx) error) error {
 	tx, err := client.Tx(ctx)

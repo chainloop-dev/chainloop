@@ -18,6 +18,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
@@ -52,11 +53,64 @@ func (r *CASMappingRepo) Create(ctx context.Context, digest string, casBackendID
 	ctx, span := otelx.Start(ctx, casMappingRepoTracer, "CASMappingRepo.Create")
 	defer span.End()
 
+	orgID, err := r.validateTarget(ctx, casBackendID, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	mapping, err := newCASMappingCreate(r.data.DB.CASMapping, digest, casBackendID, orgID, opts).Save(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create casMapping: %w", err)
+	}
+
+	// reload to get the edges
+	return r.findByID(ctx, mapping.ID)
+}
+
+func (r *CASMappingRepo) CreateBulk(ctx context.Context, digests []string, casBackendID uuid.UUID, opts *biz.CASMappingCreateOpts) error {
+	ctx, span := otelx.Start(ctx, casMappingRepoTracer, "CASMappingRepo.CreateBulk")
+	defer span.End()
+
+	orgID, err := r.validateTarget(ctx, casBackendID, opts)
+	if err != nil {
+		return err
+	}
+
+	return WithTx(ctx, r.data.DB, func(tx *ent.Tx) error {
+		for chunk := range slices.Chunk(digests, bulkChunkSize) {
+			builders := make([]*ent.CASMappingCreate, 0, len(chunk))
+			for _, digest := range chunk {
+				builders = append(builders, newCASMappingCreate(tx.CASMapping, digest, casBackendID, orgID, opts))
+			}
+
+			if err := tx.CASMapping.CreateBulk(builders...).Exec(ctx); err != nil {
+				return fmt.Errorf("failed to create casMappings: %w", err)
+			}
+		}
+
+		return nil
+	})
+}
+
+func newCASMappingCreate(client *ent.CASMappingClient, digest string, casBackendID, orgID uuid.UUID, opts *biz.CASMappingCreateOpts) *ent.CASMappingCreate {
+	create := client.Create().SetDigest(digest).SetCasBackendID(casBackendID).SetOrganizationID(orgID)
+	if opts != nil {
+		create.SetNillableProjectID(opts.ProjectID).
+			SetNillableProductID(opts.ProductID).
+			SetNillableWorkflowRunID(opts.WorkflowRunID)
+	}
+
+	return create
+}
+
+// validateTarget checks that the backend, workflow run and project of a mapping exist, and returns
+// the organization of the backend, which is the one that owns the mapping.
+func (r *CASMappingRepo) validateTarget(ctx context.Context, casBackendID uuid.UUID, opts *biz.CASMappingCreateOpts) (uuid.UUID, error) {
 	casBackend, err := r.casBackendrepo.FindByID(ctx, casBackendID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to find cas backend: %w", err)
+		return uuid.Nil, fmt.Errorf("failed to find cas backend: %w", err)
 	} else if casBackend == nil {
-		return nil, fmt.Errorf("cas backend not found")
+		return uuid.Nil, fmt.Errorf("cas backend not found")
 	}
 
 	// workflow_run_id has no DB-level foreign key, so validate the referenced run exists to avoid
@@ -64,9 +118,9 @@ func (r *CASMappingRepo) Create(ctx context.Context, digest string, casBackendID
 	if opts != nil && opts.WorkflowRunID != nil {
 		exists, err := r.data.DB.WorkflowRun.Query().Where(workflowrun.ID(*opts.WorkflowRunID)).Exist(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("failed to check workflow run: %w", err)
+			return uuid.Nil, fmt.Errorf("failed to check workflow run: %w", err)
 		} else if !exists {
-			return nil, biz.NewErrNotFound("workflow run")
+			return uuid.Nil, biz.NewErrNotFound("workflow run")
 		}
 	}
 
@@ -82,30 +136,13 @@ func (r *CASMappingRepo) Create(ctx context.Context, digest string, casBackendID
 			project.DeletedAtIsNil(),
 		).Exist(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("failed to check project: %w", err)
+			return uuid.Nil, fmt.Errorf("failed to check project: %w", err)
 		} else if !exists {
-			return nil, biz.NewErrNotFound(fmt.Sprintf("project %s in organization %s", opts.ProjectID, casBackend.OrganizationID))
+			return uuid.Nil, biz.NewErrNotFound(fmt.Sprintf("project %s in organization %s", opts.ProjectID, casBackend.OrganizationID))
 		}
 	}
 
-	query := r.data.DB.CASMapping.Create().
-		SetDigest(digest).
-		SetCasBackendID(casBackendID).
-		SetOrganizationID(casBackend.OrganizationID)
-
-	if opts != nil {
-		query.SetNillableProjectID(opts.ProjectID).
-			SetNillableProductID(opts.ProductID).
-			SetNillableWorkflowRunID(opts.WorkflowRunID)
-	}
-
-	mapping, err := query.Save(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create casMapping: %w", err)
-	}
-
-	// reload to get the edges
-	return r.findByID(ctx, mapping.ID)
+	return casBackend.OrganizationID, nil
 }
 
 // FindByDigestInOrgs returns a single CAS mapping for the digest that is reachable through one of

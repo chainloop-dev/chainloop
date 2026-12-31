@@ -17,6 +17,7 @@ package data
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -69,48 +70,88 @@ func (r *ReferrerRepo) Save(ctx context.Context, referrers []*biz.Referrer, work
 		return biz.NewErrNotFound("workflow")
 	}
 
-	storedMap := make(storedReferrerMap)
+	// The order is the same in all the requests, so that concurrent ones that share referrers wait
+	// for each other and do not deadlock.
+	referrers = slices.SortedFunc(slices.Values(referrers), func(a, b *biz.Referrer) int {
+		return cmp.Compare(a.MapID(), b.MapID())
+	})
+	referrers = slices.CompactFunc(referrers, func(a, b *biz.Referrer) bool { return a.MapID() == b.MapID() })
 
-	for _, ref := range referrers {
-		// Check if it exists already, if not create it
-		storedID, err := r.data.DB.Referrer.Create().
-			SetDigest(ref.Digest).SetKind(ref.Kind).SetDownloadable(ref.Downloadable).
-			SetMetadata(ref.Metadata).SetAnnotations(ref.Annotations).
-			AddWorkflowIDs(workflowID).
-			OnConflictColumns(
-				referrer.FieldDigest, referrer.FieldKind,
-			).UpdateNewValues().ID(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to create referrer: %w", err)
-		}
-
-		storedRef, err := r.data.DB.Referrer.Query().Select(referrer.FieldID, referrer.FieldCreatedAt).Where(referrer.ID(storedID)).First(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to load referrer: %w", err)
-		}
-
-		// Store it in the map
-		storedMap[ref.MapID()] = storedRef
+	storedMap, err := r.upsertReferrers(ctx, referrers, workflowID)
+	if err != nil {
+		return err
 	}
 
-	// 2 - define the relationship between referrers
+	return r.upsertReferences(ctx, referrers, storedMap, wf.OrgID)
+}
+
+// upsertReferrers creates the referrers that do not exist yet, attaches all of them to the workflow
+// and returns them as stored
+func (r *ReferrerRepo) upsertReferrers(ctx context.Context, referrers []*biz.Referrer, workflowID uuid.UUID) (storedReferrerMap, error) {
+	storedMap := make(storedReferrerMap, len(referrers))
+
+	for chunk := range slices.Chunk(referrers, bulkChunkSize) {
+		builders := make([]*ent.ReferrerCreate, 0, len(chunk))
+		digests := make([]string, 0, len(chunk))
+		for _, ref := range chunk {
+			digests = append(digests, ref.Digest)
+			builders = append(builders, r.data.DB.Referrer.Create().
+				SetDigest(ref.Digest).SetKind(ref.Kind).SetDownloadable(ref.Downloadable).
+				SetMetadata(ref.Metadata).SetAnnotations(ref.Annotations).
+				AddWorkflowIDs(workflowID))
+		}
+
+		// An existing row keeps its values. The update only makes the database return its ID, to attach the
+		// workflow. It must not set a key column: that lock deadlocks with concurrent foreign key checks.
+		if err := r.data.DB.Referrer.CreateBulk(builders...).
+			OnConflictColumns(referrer.FieldDigest, referrer.FieldKind).
+			Update(func(u *ent.ReferrerUpsert) { u.SetIgnore(referrer.FieldDownloadable) }).
+			Exec(ctx); err != nil {
+			return nil, fmt.Errorf("failed to create referrers: %w", err)
+		}
+
+		stored, err := r.data.DB.Referrer.Query().
+			Select(referrer.FieldID, referrer.FieldCreatedAt, referrer.FieldDigest, referrer.FieldKind).
+			Where(referrer.DigestIn(digests...)).All(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load referrers: %w", err)
+		}
+
+		// A digest can also have referrers of other kinds, which are not part of the input
+		byMapID := make(storedReferrerMap, len(stored))
+		for _, ref := range stored {
+			byMapID[(&biz.Referrer{Digest: ref.Digest, Kind: ref.Kind}).MapID()] = ref
+		}
+
+		for _, ref := range chunk {
+			storedRef, ok := byMapID[ref.MapID()]
+			if !ok {
+				return nil, fmt.Errorf("referrer %v not found", ref)
+			}
+
+			storedMap[ref.MapID()] = storedRef
+		}
+	}
+
+	return storedMap, nil
+}
+
+func (r *ReferrerRepo) upsertReferences(ctx context.Context, referrers []*biz.Referrer, storedMap storedReferrerMap, orgID uuid.UUID) error {
+	var references []*ent.ReferrerReferenceCreate
 	for _, parentRef := range referrers {
-		// This is the current item stored in DB
 		parent := storedMap[parentRef.MapID()]
-		// Iterate on the items it refers to (references)
-		references := make([]*ent.ReferrerReferenceCreate, 0, len(parentRef.References))
-		seen := make(map[uuid.UUID]bool, len(parentRef.References))
+		seen := make(map[uuid.UUID]struct{}, len(parentRef.References))
 		for _, ref := range parentRef.References {
-			// and find it in the DB
 			target, ok := storedMap[ref.MapID()]
 			if !ok {
 				return fmt.Errorf("referrer %v not found", ref)
 			}
+
 			// An upsert cannot touch the same row twice in one statement
-			if seen[target.ID] {
+			if _, ok := seen[target.ID]; ok {
 				continue
 			}
-			seen[target.ID] = true
+			seen[target.ID] = struct{}{}
 
 			// The reference carries the creation time of the referrer it points to and the
 			// organization of the attestation being stored, so that the references of a referrer
@@ -119,20 +160,18 @@ func (r *ReferrerRepo) Save(ctx context.Context, referrers []*biz.Referrer, work
 				SetReferrerID(parent.ID).
 				SetReferredByID(target.ID).
 				SetCreatedAt(target.CreatedAt).
-				SetOrganizationID(wf.OrgID))
+				SetOrganizationID(orgID))
 		}
+	}
 
-		if len(references) == 0 {
-			continue
-		}
-
-		// Create the relationship. A reference that exists already keeps its organization if it
-		// was stored in the same one. If an attestation in another organization stores it again,
-		// for example the same attestation pushed to a run in another organization, the reference
-		// belongs to both: it loses its organization, so that it is read in every organization.
-		// A reference with no organization is left as it is, so storing it again writes nothing.
-		storedOrg := referrerreference.Table + "." + referrerreference.FieldOrganizationID
-		if err := r.data.DB.ReferrerReference.CreateBulk(references...).
+	// A reference that exists already keeps its organization if it was stored in the same one. If an
+	// attestation in another organization stores it again, for example the same attestation pushed to
+	// a run in another organization, the reference belongs to both: it loses its organization, so that
+	// it is read in every organization. A reference with no organization is left as it is, so storing
+	// it again writes nothing.
+	storedOrg := referrerreference.Table + "." + referrerreference.FieldOrganizationID
+	for chunk := range slices.Chunk(references, bulkChunkSize) {
+		if err := r.data.DB.ReferrerReference.CreateBulk(chunk...).
 			OnConflict(
 				sql.ConflictColumns(referrerreference.FieldReferrerID, referrerreference.FieldReferredByID),
 				sql.UpdateWhere(sql.ExprP(fmt.Sprintf("%s IS NOT NULL AND %s IS DISTINCT FROM excluded.%s",
@@ -140,7 +179,7 @@ func (r *ReferrerRepo) Save(ctx context.Context, referrers []*biz.Referrer, work
 			).
 			Update(func(u *ent.ReferrerReferenceUpsert) { u.ClearOrganizationID() }).
 			Exec(ctx); err != nil {
-			return fmt.Errorf("failed to create referrer relationship: %w", err)
+			return fmt.Errorf("failed to create referrer relationships: %w", err)
 		}
 	}
 

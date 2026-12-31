@@ -18,6 +18,7 @@ package biz
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/chainloop-dev/chainloop/pkg/attestation/renderer/chainloop"
@@ -49,6 +50,8 @@ type CASMapping struct {
 type CASMappingRepo interface {
 	// Create a mapping with an optional workflow run id
 	Create(ctx context.Context, digest string, casBackendID uuid.UUID, opts *CASMappingCreateOpts) (*CASMapping, error)
+	// CreateBulk creates one mapping per digest, all with the same backend and options. It creates all of them or none.
+	CreateBulk(ctx context.Context, digests []string, casBackendID uuid.UUID, opts *CASMappingCreateOpts) error
 	// FindByDigestInOrgs returns a single accessible mapping for the digest within the given orgs
 	// (honouring the RBAC scopes), preferring the default backend. Returns (nil, nil) when none exists.
 	FindByDigestInOrgs(ctx context.Context, digest string, orgs []uuid.UUID, scopes RBACScopes) (*CASMapping, error)
@@ -86,22 +89,52 @@ func (uc *CASMappingUseCase) Create(ctx context.Context, digest string, casBacke
 	ctx, span := otelx.Start(ctx, casMappingTracer, "CASMappingUseCase.Create")
 	defer span.End()
 
-	casBackendUUID, err := uuid.Parse(casBackendID)
+	casBackendUUID, err := validateMappingInput([]string{digest}, casBackendID, opts)
 	if err != nil {
-		return nil, NewErrInvalidUUID(err)
+		return nil, err
 	}
 
-	if err := validateDigest(digest); err != nil {
-		return nil, err
+	return uc.repo.Create(ctx, digest, casBackendUUID, opts)
+}
+
+// CreateBulk creates one mapping per unique digest, all with the same backend and options
+func (uc *CASMappingUseCase) CreateBulk(ctx context.Context, digests []string, casBackendID string, opts *CASMappingCreateOpts) error {
+	ctx, span := otelx.Start(ctx, casMappingTracer, "CASMappingUseCase.CreateBulk")
+	defer span.End()
+
+	casBackendUUID, err := validateMappingInput(digests, casBackendID, opts)
+	if err != nil {
+		return err
+	}
+
+	if len(digests) == 0 {
+		return nil
+	}
+
+	unique := slices.Compact(slices.Sorted(slices.Values(digests)))
+
+	return uc.repo.CreateBulk(ctx, unique, casBackendUUID, opts)
+}
+
+func validateMappingInput(digests []string, casBackendID string, opts *CASMappingCreateOpts) (uuid.UUID, error) {
+	casBackendUUID, err := uuid.Parse(casBackendID)
+	if err != nil {
+		return uuid.Nil, NewErrInvalidUUID(err)
+	}
+
+	for _, digest := range digests {
+		if err := validateDigest(digest); err != nil {
+			return uuid.Nil, err
+		}
 	}
 
 	// The download filter grants access on either scope, so a mapping carrying both would be
 	// reachable by members of the project AND members of the unrelated product.
 	if opts != nil && opts.ProjectID != nil && opts.ProductID != nil {
-		return nil, NewErrValidationStr("a mapping cannot be scoped to a project and a product at once")
+		return uuid.Nil, NewErrValidationStr("a mapping cannot be scoped to a project and a product at once")
 	}
 
-	return uc.repo.Create(ctx, digest, casBackendUUID, opts)
+	return casBackendUUID, nil
 }
 
 // validateDigest makes sure the digest is a valid sha256 sum

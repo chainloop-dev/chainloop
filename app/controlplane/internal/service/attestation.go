@@ -503,14 +503,17 @@ func (s *AttestationService) storeAttestation(ctx context.Context, bundle []byte
 	if !casBackend.Inline {
 		// Store the mappings in the DB. The attestation needs no receipt, the control plane uploads it.
 		references = append(references, &biz.CASMappingLookupRef{Name: "attestation", Digest: digest.String()})
+		digests := make([]string, 0, len(references))
 		for _, ref := range references {
 			s.log.Infow("msg", "creating CAS mapping", "name", ref.Name, "digest", ref.Digest, "project", wf.ProjectID.String(), "workflowRun", workflowRunID, "casBackend", casBackend.ID.String())
-			if _, err := s.casMappingUseCase.Create(ctx, ref.Digest, casBackend.ID.String(), &biz.CASMappingCreateOpts{
-				WorkflowRunID: &wfRun.ID,
-				ProjectID:     &wf.ProjectID,
-			}); err != nil {
-				return nil, handleUseCaseErr(ctx, err, s.log)
-			}
+			digests = append(digests, ref.Digest)
+		}
+
+		if err := s.casMappingUseCase.CreateBulk(ctx, digests, casBackend.ID.String(), &biz.CASMappingCreateOpts{
+			WorkflowRunID: &wfRun.ID,
+			ProjectID:     &wf.ProjectID,
+		}); err != nil {
+			return nil, handleUseCaseErr(ctx, err, s.log)
 		}
 	}
 

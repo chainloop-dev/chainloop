@@ -289,6 +289,7 @@ See [AI_POLICY.md](AI_POLICY.md) for the full AI contribution policy.
 - If you are writing go code, adhere to best practices such as the ones in effective-go, or others. This could include, error handling patterns, interface design, package organization, concurrency patterns, etc.
 - avoid unmarshalling JSON/YAML into empty interfaces (`interface{}`/`any`) for data access — prefer typed structs, which give type safety and don't let unexpected fields pass through silently. The one accepted exception is feeding a JSON-Schema validator (e.g. `internal/schemavalidators`), which consumes generically-decoded JSON; decode into `any` only for that call and use a typed struct for everything else.
 - When writing tests, use table-driven tests whenever possible
+- Put control plane integration tests in the biz layer (`app/controlplane/pkg/biz/*_integration_test.go`), in the existing suite of the use case when there is one. Use `testhelpers.UseCasesEachTestSuite`, and call and assert through the use cases, not through the repositories or ent. Add an integration test to `app/controlplane/pkg/data` only for behavior that no use case can reach, for example a migration, a backfill or a raw column value.
 - When implementing new functionality, follow TDD: write failing tests first, then implement the code to make them pass
 - do not change previous migrations, they are immutable
 - if you add any new dependency to a constructor, remember to run wire ./...
