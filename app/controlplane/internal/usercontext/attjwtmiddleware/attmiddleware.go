@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	v1 "github.com/chainloop-dev/chainloop/app/controlplane/api/controlplane/v1"
 	conf "github.com/chainloop-dev/chainloop/app/controlplane/internal/conf/controlplane/config/v1"
@@ -347,6 +348,16 @@ func WithJWTMulti(l log.Logger, opts ...JWTOption) middleware.Middleware {
 	}
 }
 
+// federatedAuthTimeout bounds the outbound token-verification request so a
+// half-open upstream (accepts the connection but never responds) cannot pin the
+// handler goroutine and its socket indefinitely (PFM-8809).
+const federatedAuthTimeout = 5 * time.Second
+
+// federatedAuthClient is reused across calls to preserve connection pooling. Its
+// Timeout is a backstop in addition to the request context threaded into each
+// call, so the outbound request is bounded even if the context carries no deadline.
+var federatedAuthClient = &http.Client{Timeout: federatedAuthTimeout}
+
 // callFederatedProvider calls the federated provider to verify the token
 // it returns the claims of the token if the token is valid and verified
 func callFederatedProvider(ctx context.Context, verifyURL string, jwtToken, orgName string, claimsCache cache.Cache[*jwt.MapClaims]) (*jwt.MapClaims, error) {
@@ -355,7 +366,6 @@ func callFederatedProvider(ctx context.Context, verifyURL string, jwtToken, orgN
 		return claims, nil
 	}
 
-	client := &http.Client{}
 	reqBody := &bytes.Buffer{}
 	err := json.NewEncoder(reqBody).Encode(map[string]string{
 		"token":    jwtToken,
@@ -365,13 +375,13 @@ func callFederatedProvider(ctx context.Context, verifyURL string, jwtToken, orgN
 		return nil, fmt.Errorf("failed to encode request body: %w", err)
 	}
 
-	req, err := http.NewRequest(http.MethodPost, verifyURL, reqBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, verifyURL, reqBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := client.Do(req)
+	resp, err := federatedAuthClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}

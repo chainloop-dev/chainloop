@@ -29,6 +29,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	testProviderName = "test"
+	testToken        = "test-token"
+)
+
 func TestResolveHTTPStatusHandling(t *testing.T) {
 	testCases := []struct {
 		name       string
@@ -88,11 +93,11 @@ func TestResolveHTTPStatusHandling(t *testing.T) {
 			defer server.Close()
 
 			provider := &PolicyProvider{
-				name: "test",
+				name: testProviderName,
 				url:  server.URL,
 			}
 
-			_, _, err := provider.Resolve("test-policy", "", ProviderAuthOpts{Token: "test-token"})
+			_, _, err := provider.Resolve(t.Context(), "test-policy", "", ProviderAuthOpts{Token: testToken})
 			require.Error(t, err)
 
 			if tc.wantErr != nil {
@@ -121,9 +126,9 @@ func TestResolveTransportFailureRecordsStack(t *testing.T) {
 	// Close the server so that the request fails in the transport.
 	server.Close()
 
-	provider := &PolicyProvider{name: "test", url: server.URL}
+	provider := &PolicyProvider{name: testProviderName, url: server.URL}
 
-	_, _, err := provider.Resolve("test-policy", "", ProviderAuthOpts{Token: "test-token"})
+	_, _, err := provider.Resolve(t.Context(), "test-policy", "", ProviderAuthOpts{Token: testToken})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "error executing policy request")
 	assert.True(t, errorsx.HasStack(err))
@@ -169,11 +174,11 @@ func TestResolveGroupHTTPStatusHandling(t *testing.T) {
 			defer server.Close()
 
 			provider := &PolicyProvider{
-				name: "test",
+				name: testProviderName,
 				url:  server.URL,
 			}
 
-			_, _, err := provider.ResolveGroup("test-group", "", ProviderAuthOpts{Token: "test-token"})
+			_, _, err := provider.ResolveGroup(t.Context(), "test-group", "", ProviderAuthOpts{Token: testToken})
 			require.Error(t, err)
 			assert.ErrorIs(t, err, tc.wantErr)
 			if tc.wantMsg != "" {
@@ -222,12 +227,12 @@ func TestProviderForwardsCLIVersionHeader(t *testing.T) {
 			}))
 			defer server.Close()
 
-			provider := &PolicyProvider{name: "test", url: server.URL}
-			authOpts := ProviderAuthOpts{Token: "test-token", CLIVersion: tc.cliVersion}
+			provider := &PolicyProvider{name: testProviderName, url: server.URL}
+			authOpts := ProviderAuthOpts{Token: testToken, CLIVersion: tc.cliVersion}
 
-			_, _, _ = provider.Resolve("p1", "", authOpts)
-			_, _, _ = provider.ResolveGroup("g1", "", authOpts)
-			_ = provider.ValidateAttachment(&schemaapi.PolicyAttachment{}, authOpts)
+			_, _, _ = provider.Resolve(t.Context(), "p1", "", authOpts)
+			_, _, _ = provider.ResolveGroup(t.Context(), "g1", "", authOpts)
+			_ = provider.ValidateAttachment(t.Context(), &schemaapi.PolicyAttachment{}, authOpts)
 
 			assert.Equal(t, tc.wantHeader, resolveHeader, "Resolve")
 			assert.Equal(t, tc.wantHeader, groupHeader, "ResolveGroup")
@@ -274,12 +279,12 @@ func TestResolveForwardsIgnoreCLICompatibility(t *testing.T) {
 			}))
 			defer server.Close()
 
-			provider := &PolicyProvider{name: "test", url: server.URL}
-			authOpts := ProviderAuthOpts{Token: "test-token"}
+			provider := &PolicyProvider{name: testProviderName, url: server.URL}
+			authOpts := ProviderAuthOpts{Token: testToken}
 
-			_, _, err := provider.Resolve("p1", "", authOpts, tc.opts...)
+			_, _, err := provider.Resolve(t.Context(), "p1", "", authOpts, tc.opts...)
 			require.NoError(t, err)
-			_, _, err = provider.ResolveGroup("g1", "", authOpts, tc.opts...)
+			_, _, err = provider.ResolveGroup(t.Context(), "g1", "", authOpts, tc.opts...)
 			require.NoError(t, err)
 
 			assert.Equal(t, tc.wantParam, policyParam, "Resolve")
@@ -339,11 +344,11 @@ func TestValidateAttachmentHTTPStatusHandling(t *testing.T) {
 			defer server.Close()
 
 			provider := &PolicyProvider{
-				name: "test",
+				name: testProviderName,
 				url:  server.URL,
 			}
 
-			err := provider.ValidateAttachment(nil, ProviderAuthOpts{Token: "test-token"})
+			err := provider.ValidateAttachment(t.Context(), nil, ProviderAuthOpts{Token: testToken})
 			if tc.errNil {
 				assert.NoError(t, err)
 				return
