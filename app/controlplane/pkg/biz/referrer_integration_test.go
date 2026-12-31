@@ -21,6 +21,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -106,8 +107,8 @@ func (s *referrerIntegrationTestSuite) TestExtractAndPersistsConcurrency() {
 	})
 }
 
-// Attestations that share materials write the same rows. Without a common order they deadlock. Only
-// rows that do not exist yet are contended, so each round has new ones.
+// Attestations that share materials write the same rows, and the client chooses the order of the
+// materials. The writes must not deadlock. Each round has new materials, to contend on the inserts too.
 func (s *referrerIntegrationTestSuite) TestExtractAndPersistsConcurrencySharedMaterials() {
 	ctx := context.Background()
 	const rounds, attestations, materials = 5, 20, 300
@@ -121,7 +122,11 @@ func (s *referrerIntegrationTestSuite) TestExtractAndPersistsConcurrencySharedMa
 
 		var g errgroup.Group
 		for i := range attestations {
-			envelope, h := envelopeWithMaterials(s.T(), round*attestations+i+1, shared)
+			ordered := slices.Clone(shared)
+			if i%2 == 0 {
+				slices.Reverse(ordered)
+			}
+			envelope, h := envelopeWithMaterials(s.T(), round*attestations+i+1, ordered)
 			g.Go(func() error {
 				<-start
 				return s.Referrer.ExtractAndPersist(ctx, envelope, h, s.workflow1.ID.String())

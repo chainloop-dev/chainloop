@@ -77,38 +77,17 @@ func (r *ReferrerRepo) Save(ctx context.Context, referrers []*biz.Referrer, work
 	})
 	referrers = slices.CompactFunc(referrers, func(a, b *biz.Referrer) bool { return a.MapID() == b.MapID() })
 
-	storedMap, err := r.upsertReferrers(ctx, referrers)
+	storedMap, err := r.upsertReferrers(ctx, referrers, workflowID)
 	if err != nil {
-		return err
-	}
-
-	if err := r.attachWorkflow(ctx, storedMap, workflowID); err != nil {
 		return err
 	}
 
 	return r.upsertReferences(ctx, referrers, storedMap, wf.OrgID)
 }
 
-// Plain SQL because ent cannot order the rows of a many-to-many insert
-var attachWorkflowQuery = fmt.Sprintf(`INSERT INTO %s (%s, %s)
-SELECT id, $1 FROM unnest($2::uuid[]) AS id ORDER BY id
-ON CONFLICT DO NOTHING`, referrer.WorkflowsTable, referrer.WorkflowsPrimaryKey[0], referrer.WorkflowsPrimaryKey[1])
-
-func (r *ReferrerRepo) attachWorkflow(ctx context.Context, storedMap storedReferrerMap, workflowID uuid.UUID) error {
-	ids := make([]string, 0, len(storedMap))
-	for _, ref := range storedMap {
-		ids = append(ids, ref.ID.String())
-	}
-
-	if _, err := r.data.SQLDB.ExecContext(ctx, attachWorkflowQuery, workflowID, ids); err != nil {
-		return fmt.Errorf("failed to attach referrers to workflow: %w", err)
-	}
-
-	return nil
-}
-
-// upsertReferrers creates the referrers that do not exist yet and returns all of them as stored
-func (r *ReferrerRepo) upsertReferrers(ctx context.Context, referrers []*biz.Referrer) (storedReferrerMap, error) {
+// upsertReferrers creates the referrers that do not exist yet, attaches all of them to the workflow
+// and returns them as stored
+func (r *ReferrerRepo) upsertReferrers(ctx context.Context, referrers []*biz.Referrer, workflowID uuid.UUID) (storedReferrerMap, error) {
 	storedMap := make(storedReferrerMap, len(referrers))
 
 	for chunk := range slices.Chunk(referrers, bulkChunkSize) {
@@ -118,14 +97,16 @@ func (r *ReferrerRepo) upsertReferrers(ctx context.Context, referrers []*biz.Ref
 			digests = append(digests, ref.Digest)
 			builders = append(builders, r.data.DB.Referrer.Create().
 				SetDigest(ref.Digest).SetKind(ref.Kind).SetDownloadable(ref.Downloadable).
-				SetMetadata(ref.Metadata).SetAnnotations(ref.Annotations))
+				SetMetadata(ref.Metadata).SetAnnotations(ref.Annotations).
+				AddWorkflowIDs(workflowID))
 		}
 
-		// All the fields are immutable, so there is nothing to update in an existing row. An update
-		// would lock it, and deadlock with the foreign key checks of concurrent requests.
+		// An existing row keeps its values. The update only makes the database return its ID, to attach the
+		// workflow. It must not set a key column: that lock deadlocks with concurrent foreign key checks.
 		if err := r.data.DB.Referrer.CreateBulk(builders...).
 			OnConflictColumns(referrer.FieldDigest, referrer.FieldKind).
-			DoNothing().Exec(ctx); err != nil {
+			Update(func(u *ent.ReferrerUpsert) { u.SetIgnore(referrer.FieldDownloadable) }).
+			Exec(ctx); err != nil {
 			return nil, fmt.Errorf("failed to create referrers: %w", err)
 		}
 
