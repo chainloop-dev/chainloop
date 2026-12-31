@@ -17,11 +17,13 @@ package policies
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	schemaapi "github.com/chainloop-dev/chainloop/app/controlplane/api/workflowcontract/v1"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/unmarshal"
@@ -106,10 +108,21 @@ func (e *UnexpectedStatusError) Error() string {
 	return fmt.Sprintf("expected status code 200 but got %d", e.StatusCode)
 }
 
+// policyProviderTimeout backstops the outbound call to the policy provider so a
+// half-open upstream cannot pin the handler goroutine and its socket indefinitely
+// (PFM-8809). It is >= the inbound server deadline so that, with the request
+// context threaded through, the inbound deadline is the effective bound and a
+// healthy-but-slow fetch is never shortened.
+const policyProviderTimeout = 30 * time.Second
+
+// policyHTTPClient replaces http.DefaultClient so the outbound call is bounded by
+// a Timeout in addition to the request context carried by each request.
+var policyHTTPClient = &http.Client{Timeout: policyProviderTimeout}
+
 // doRequest sends req to the policy provider. A transport failure records the
 // stack of the caller, so Sentry groups it by the request that failed.
 func doRequest(req *http.Request) (*http.Response, error) {
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := policyHTTPClient.Do(req)
 	if err != nil {
 		return nil, errorsx.Errorf("error executing policy request: %w", err)
 	}
@@ -147,7 +160,7 @@ func WithIgnoreCLICompatibility() ResolveOption {
 
 // Resolve calls the remote provider for retrieving a policy.
 // See WithIgnoreCLICompatibility for the available resolution options.
-func (p *PolicyProvider) Resolve(policyName, policyOrgName string, authOpts ProviderAuthOpts, opts ...ResolveOption) (*schemaapi.Policy, *PolicyReference, error) {
+func (p *PolicyProvider) Resolve(ctx context.Context, policyName, policyOrgName string, authOpts ProviderAuthOpts, opts ...ResolveOption) (*schemaapi.Policy, *PolicyReference, error) {
 	if policyName == "" || authOpts.Token == "" {
 		return nil, nil, fmt.Errorf("both policyname and auth opts are mandatory")
 	}
@@ -166,7 +179,7 @@ func (p *PolicyProvider) Resolve(policyName, policyOrgName string, authOpts Prov
 	}
 	// we want to override the orgName with the one in the response
 	// since we might have resolved it implicitly
-	providerDigest, orgName, err := p.queryProvider(url, digest, policyOrgName, authOpts, &policy, opts...)
+	providerDigest, orgName, err := p.queryProvider(ctx, url, digest, policyOrgName, authOpts, &policy, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to resolve policy: %w", err)
 	}
@@ -174,7 +187,7 @@ func (p *PolicyProvider) Resolve(policyName, policyOrgName string, authOpts Prov
 	return &policy, createRef(url, policyName, providerDigest, orgName), nil
 }
 
-func (p *PolicyProvider) ValidateAttachment(att *schemaapi.PolicyAttachment, authOpts ProviderAuthOpts) error {
+func (p *PolicyProvider) ValidateAttachment(ctx context.Context, att *schemaapi.PolicyAttachment, authOpts ProviderAuthOpts) error {
 	endpoint, err := url.JoinPath(p.url, policiesEndpoint, validateAction)
 	if err != nil {
 		return fmt.Errorf("invalid url: %w", err)
@@ -198,7 +211,7 @@ func (p *PolicyProvider) ValidateAttachment(att *schemaapi.PolicyAttachment, aut
 		return fmt.Errorf("error serializing policy validation request: %w", err)
 	}
 
-	req, err := http.NewRequest("POST", url.String(), bytes.NewReader(reqBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", url.String(), bytes.NewReader(reqBody))
 	if err != nil {
 		return fmt.Errorf("error creating policy request: %w", err)
 	}
@@ -248,7 +261,7 @@ func (p *PolicyProvider) ValidateAttachment(att *schemaapi.PolicyAttachment, aut
 
 // ResolveGroup calls remote provider for retrieving a policy group definition.
 // See WithIgnoreCLICompatibility for the available resolution options.
-func (p *PolicyProvider) ResolveGroup(groupName, groupOrgName string, authOpts ProviderAuthOpts, opts ...ResolveOption) (*schemaapi.PolicyGroup, *PolicyReference, error) {
+func (p *PolicyProvider) ResolveGroup(ctx context.Context, groupName, groupOrgName string, authOpts ProviderAuthOpts, opts ...ResolveOption) (*schemaapi.PolicyGroup, *PolicyReference, error) {
 	if groupName == "" || authOpts.Token == "" {
 		return nil, nil, fmt.Errorf("both policyname and token are mandatory")
 	}
@@ -267,7 +280,7 @@ func (p *PolicyProvider) ResolveGroup(groupName, groupOrgName string, authOpts P
 	}
 	// we want to override the orgName with the one in the response
 	// since we might have resolved it implicitly
-	providerDigest, orgName, err := p.queryProvider(url, digest, groupOrgName, authOpts, &group, opts...)
+	providerDigest, orgName, err := p.queryProvider(ctx, url, digest, groupOrgName, authOpts, &group, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to resolve group: %w", err)
 	}
@@ -276,7 +289,7 @@ func (p *PolicyProvider) ResolveGroup(groupName, groupOrgName string, authOpts P
 }
 
 // returns digest, orgname, error
-func (p *PolicyProvider) queryProvider(url *url.URL, digest, orgName string, authOpts ProviderAuthOpts, out proto.Message, opts ...ResolveOption) (string, string, error) {
+func (p *PolicyProvider) queryProvider(ctx context.Context, url *url.URL, digest, orgName string, authOpts ProviderAuthOpts, out proto.Message, opts ...ResolveOption) (string, string, error) {
 	options := newResolveOptions(opts)
 
 	query := url.Query()
@@ -294,7 +307,7 @@ func (p *PolicyProvider) queryProvider(url *url.URL, digest, orgName string, aut
 
 	url.RawQuery = query.Encode()
 
-	req, err := http.NewRequest("GET", url.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url.String(), nil)
 	if err != nil {
 		return "", "", fmt.Errorf("error creating policy request: %w", err)
 	}

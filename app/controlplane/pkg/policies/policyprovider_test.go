@@ -1,5 +1,5 @@
 //
-// Copyright 2024 The Chainloop Authors.
+// Copyright 2024-2026 The Chainloop Authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -136,12 +136,13 @@ func TestResolve_CP9_CrossOrgPolicyFetch_Documentation(t *testing.T) {
 	srvURL, err := url.Parse(srv.URL)
 	require.NoError(t, err)
 
-	provider := &PolicyProvider{name: "test", url: srvURL.String()}
+	provider := &PolicyProvider{name: testProviderName, url: srvURL.String()}
 
 	// Simulate a caller in "attacker-org" requesting a policy from "victim-org".
 	// - policyOrgName = "victim-org"  (attacker-controlled via req.GetOrgName())
 	// - authOpts.OrgName = "attacker-org"  (caller's actual org from requireCurrentOrg)
 	policy, ref, err := provider.Resolve(
+		t.Context(),
 		"secret-policy", // policyName
 		"victim-org",    // policyOrgName — attacker-controlled
 		ProviderAuthOpts{ // authOpts — derived from the caller's actual org

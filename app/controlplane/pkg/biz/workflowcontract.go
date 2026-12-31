@@ -637,7 +637,7 @@ func (uc *WorkflowContractUseCase) ValidatePolicyAttachment(ctx context.Context,
 		return err
 	}
 
-	if err = provider.ValidateAttachment(att, providerAuthOpts(ctx, token, "")); err != nil {
+	if err = provider.ValidateAttachment(ctx, att, providerAuthOpts(ctx, token, "")); err != nil {
 		if errors.Is(err, policies.ErrUnauthorized) {
 			return NewErrUnauthorized(fmt.Errorf("invalid attachment: %w", err))
 		}
@@ -881,7 +881,7 @@ func (uc *WorkflowContractUseCase) GetPolicy(ctx context.Context, providerName, 
 		return nil, err
 	}
 
-	policy, ref, err := provider.Resolve(policyName, policyOrgName, providerAuthOpts(ctx, token, currentOrgName), opts...)
+	policy, ref, err := provider.Resolve(ctx, policyName, policyOrgName, providerAuthOpts(ctx, token, currentOrgName), opts...)
 	if err != nil {
 		if errors.Is(err, policies.ErrNotFound) {
 			return nil, NewErrNotFound(fmt.Sprintf("policy %q", policyName))
@@ -904,7 +904,7 @@ func (uc *WorkflowContractUseCase) GetPolicyGroup(ctx context.Context, providerN
 		return nil, err
 	}
 
-	group, ref, err := provider.ResolveGroup(groupName, groupOrgName, providerAuthOpts(ctx, token, currentOrgName), opts...)
+	group, ref, err := provider.ResolveGroup(ctx, groupName, groupOrgName, providerAuthOpts(ctx, token, currentOrgName), opts...)
 	if err != nil {
 		if errors.Is(err, policies.ErrNotFound) {
 			return nil, NewErrNotFound(fmt.Sprintf("policy group %q", groupName))
