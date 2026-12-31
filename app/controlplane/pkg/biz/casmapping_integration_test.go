@@ -17,13 +17,16 @@ package biz_test
 
 import (
 	"context"
+	"io"
 	"testing"
 	"time"
 
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/authz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz"
 	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/biz/testhelpers"
+	"github.com/chainloop-dev/chainloop/app/controlplane/pkg/data"
 	creds "github.com/chainloop-dev/chainloop/pkg/credentials/mocks"
+	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/uuid"
@@ -565,6 +568,77 @@ func (s *casMappingIntegrationSuite) TestCreate() {
 			}
 		})
 	}
+}
+
+func (s *casMappingIntegrationSuite) TestCreateBulk() {
+	ctx := context.Background()
+	foreignProject, err := s.Project.Create(ctx, s.org2.ID, randomName())
+	s.Require().NoError(err)
+	unknown := uuid.New()
+
+	testCases := []struct {
+		name         string
+		digests      []string
+		casBackendID uuid.UUID
+		opts         *biz.CASMappingCreateOpts
+		wantErr      bool
+	}{
+		{name: "no digests", casBackendID: s.casBackend1.ID},
+		{name: "repeated digest", digests: []string{validDigest, validDigest2, validDigest}, casBackendID: s.casBackend1.ID, opts: &biz.CASMappingCreateOpts{WorkflowRunID: &s.workflowRun.ID, ProjectID: &s.projectID}},
+		{name: "more digests than one statement takes", digests: digestRange(1, 1200), casBackendID: s.casBackend1.ID},
+		{name: "one invalid digest", digests: []string{validDigest3, invalidDigest}, casBackendID: s.casBackend1.ID, wantErr: true},
+		{name: "unknown backend", digests: []string{validDigest3}, casBackendID: unknown, wantErr: true},
+		{name: "unknown workflow run", digests: []string{validDigest3}, casBackendID: s.casBackend1.ID, opts: &biz.CASMappingCreateOpts{WorkflowRunID: &unknown}, wantErr: true},
+		{name: "unknown project", digests: []string{validDigest3}, casBackendID: s.casBackend1.ID, opts: &biz.CASMappingCreateOpts{ProjectID: &unknown}, wantErr: true},
+		{name: "project of another organization", digests: []string{validDigest3}, casBackendID: s.casBackend1.ID, opts: &biz.CASMappingCreateOpts{ProjectID: &foreignProject.ID}, wantErr: true},
+		{name: "project and product at once", digests: []string{validDigest3}, casBackendID: s.casBackend1.ID, opts: &biz.CASMappingCreateOpts{ProjectID: &s.projectID, ProductID: &s.productID}, wantErr: true},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			err := s.CASMapping.CreateBulk(ctx, tc.digests, tc.casBackendID.String(), tc.opts)
+			if tc.wantErr {
+				s.Require().Error(err)
+				got, err := s.CASMapping.ListByDigestInOrg(ctx, validDigest3, s.casBackend1.OrganizationID)
+				s.Require().NoError(err)
+				s.Empty(got)
+				return
+			}
+
+			s.Require().NoError(err)
+			for _, digest := range tc.digests {
+				got, err := s.CASMapping.ListByDigestInOrg(ctx, digest, s.casBackend1.OrganizationID)
+				s.Require().NoError(err)
+				s.Require().Len(got, 1)
+				s.Equal(s.casBackend1.ID, got[0].CASBackend.ID)
+				if tc.opts != nil {
+					s.Equal(deref(tc.opts.WorkflowRunID), got[0].WorkflowRunID)
+					s.Equal(deref(tc.opts.ProjectID), got[0].ProjectID)
+				}
+			}
+		})
+	}
+}
+
+// One round trip to the database per digest makes a large attestation reach the request timeout
+func (s *casMappingIntegrationSuite) TestCreateBulkRoundTrips() {
+	ctx := context.Background()
+	traced, spans := newTracedData(s.T(), s.DB)
+	logger := log.NewStdLogger(io.Discard)
+	uc := biz.NewCASMappingUseCase(data.NewCASMappingRepo(traced, data.NewCASBackendRepo(traced, logger), logger), s.Membership, logger)
+
+	roundTrips := func(digests []string) int {
+		spans.Reset()
+		s.Require().NoError(uc.CreateBulk(ctx, digests, s.casBackend1.ID.String(), &biz.CASMappingCreateOpts{
+			WorkflowRunID: &s.workflowRun.ID, ProjectID: &s.projectID,
+		}))
+
+		return len(spans.Ended())
+	}
+
+	want := roundTrips(digestRange(1000, 10))
+	s.Positive(want)
+	s.Equal(want, roundTrips(digestRange(2000, 150)))
 }
 
 type casMappingIntegrationSuite struct {
