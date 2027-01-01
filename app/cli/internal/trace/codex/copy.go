@@ -106,6 +106,9 @@ func (p *Provider) CopySessionData(store *state.Store, loc trace.SessionLocation
 	scanner := bufio.NewScanner(src)
 	scanner.Buffer(make([]byte, 4096), maxHookPayloadBytes)
 	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return fmt.Errorf("copy Codex session: read rollout header: %w", err)
+		}
 		return errors.New("copy Codex session: missing rollout header")
 	}
 	var header struct {
